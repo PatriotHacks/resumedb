@@ -50,12 +50,14 @@ def create_app(test_config: dict = None) -> Flask:
     app.register_blueprint(recruiter_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(matching_bp)
+    from .views.welcome import bp as welcome_bp
+    app.register_blueprint(welcome_bp)
 
     @app.route("/")
     def home():
         if auth.current_role().value == "uploader":
             return redirect(url_for("uploader.index"))
-        return redirect(url_for("recruiter.library"))
+        return redirect(url_for("welcome.index"))
 
     @app.route("/favicon.ico")
     def favicon():

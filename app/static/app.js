@@ -2,29 +2,6 @@
 (function () {
   "use strict";
 
-  /* ---- Sidebar: menu button expands/collapses it (touch + keyboard) ---- */
-  var sidebar = document.getElementById("sidebar");
-  var toggle = document.querySelector("[data-sidebar-toggle]");
-  if (sidebar && toggle) {
-    function setOpen(open) {
-      sidebar.classList.toggle("is-open", open);
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    }
-    toggle.addEventListener("click", function () {
-      setOpen(!sidebar.classList.contains("is-open"));
-    });
-    // Close on Escape, or when tapping/clicking outside the sidebar.
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && sidebar.classList.contains("is-open")) {
-        setOpen(false);
-        toggle.focus();
-      }
-    });
-    document.addEventListener("pointerdown", function (e) {
-      if (sidebar.classList.contains("is-open") && !sidebar.contains(e.target)) setOpen(false);
-    });
-  }
-
   /* ---- Drag-and-drop file areas ----
      The real <input type=file> covers the drop area (invisible), so clicking,
      tapping, keyboard (Enter/Space) and native drag-and-drop all work. This

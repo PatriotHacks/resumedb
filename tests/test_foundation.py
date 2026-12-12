@@ -58,3 +58,20 @@ def test_favicon_served(client):
     assert resp.status_code == 200
     assert resp.mimetype == "image/svg+xml"
     assert b"<svg" in resp.data
+
+
+def test_welcome_is_default_for_staff_and_highlights_home_only(client):
+    import re
+    for role in ("recruiter", "admin"):
+        as_role(client, role)
+        assert client.get("/").headers["Location"].endswith("/welcome/")
+        page = client.get("/welcome/").get_data(as_text=True)
+        assert "Browse library" in page and "Start a job match" in page
+        assert "Menu" not in page
+        current = re.findall(r'<a class="nav-item"[^>]*aria-current="page"[^>]*>\s*<svg[^>]*icon-(\w+)', page)
+        assert current == ["home"]
+        assert 'href="/welcome/"' in page  # logo + Home link
+        lib = client.get("/recruiter/").get_data(as_text=True)
+        assert re.findall(r'aria-current="page"[^>]*>\s*<svg[^>]*icon-(\w+)', lib) == ["library"]
+    as_role(client, "uploader")
+    assert client.get("/welcome/").status_code == 403
