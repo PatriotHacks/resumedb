@@ -1,0 +1,115 @@
+"""Small text helpers shared by requirement extraction and scoring."""
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from .skills import CERTIFICATIONS, SKILLS
+
+# Characters that count as "part of a word" for whole-word matching. "+" and
+# "#" are included so "C" never matches inside "C++" or "C#".
+_WORD_CHARS = r"A-Za-z0-9+#"
+
+
+@lru_cache(maxsize=2048)
+def term_pattern(term: str) -> "re.Pattern[str]":
+    """Case-insensitive, whole-word regex for a term (spaces match any whitespace)."""
+    body = r"\s+".join(re.escape(part) for part in term.strip().split())
+    return re.compile(rf"(?<![{_WORD_CHARS}]){body}(?![{_WORD_CHARS}])", re.IGNORECASE)
+
+
+def find_any(text: str, terms: Iterable[str]) -> Optional[re.Match]:
+    """First match of any of the terms in text, or None."""
+    for term in terms:
+        if term:
+            m = term_pattern(term).search(text)
+            if m:
+                return m
+    return None
+
+
+def snippet(text: str, match: re.Match, width: int = 45) -> str:
+    """A short, single-line excerpt around a regex match."""
+    start = max(0, match.start() - width)
+    end = min(len(text), match.end() + width)
+    s = " ".join(text[start:end].split())
+    return ("…" if start > 0 else "") + s + ("…" if end < len(text) else "")
+
+
+def _index(table: Dict[str, List[str]]) -> Dict[str, str]:
+    idx = {}
+    for canonical, aliases in table.items():
+        idx[canonical.lower()] = canonical
+        for a in aliases:
+            idx.setdefault(a.lower(), canonical)
+    return idx
+
+
+def canonical_skill(name: str) -> str:
+    """Dictionary name for a skill (e.g. "postgres" -> "PostgreSQL"); unknown names pass through."""
+    return _index(SKILLS).get(name.strip().lower(), name.strip())
+
+
+def skill_aliases(name: str) -> List[str]:
+    """All spellings that count as this skill (just the name itself if not in the dictionary)."""
+    canonical = canonical_skill(name)
+    return [canonical] + SKILLS.get(canonical, [])
+
+
+def canonical_cert(name: str) -> str:
+    return _index(CERTIFICATIONS).get(name.strip().lower(), name.strip())
+
+
+def cert_aliases(name: str) -> List[str]:
+    canonical = canonical_cert(name)
+    return [canonical] + CERTIFICATIONS.get(canonical, [])
+
+
+def find_terms(text: str, table: Dict[str, List[str]]) -> List[str]:
+    """Canonical names from `table` that occur (whole-word) in text, in table order."""
+    return [name for name, aliases in table.items() if find_any(text, [name] + aliases)]
+
+
+# ---- Education -------------------------------------------------------------
+
+EDUCATION_LEVELS = {1: "Bachelor's degree", 2: "Master's degree", 3: "PhD"}
+
+# (level, pattern). Abbreviations are case-sensitive to avoid matching ordinary words.
+_DEGREE_PATTERNS: List[Tuple[int, "re.Pattern[str]"]] = [
+    (3, re.compile(r"\b(ph\.?\s?d|doctorate|doctoral)\b", re.I)),
+    (2, re.compile(r"\bmaster'?s?\b|\bmba\b|\bmsc\b", re.I)),
+    (2, re.compile(r"\bM\.S\.?|\bM\.Sc\b|\bM\.Eng\b|\bMEng\b|\bM\.A\.")),
+    (1, re.compile(r"\bbachelor'?s?\b|\bbsc\b|\bundergraduate degree\b", re.I)),
+    (1, re.compile(r"\bB\.S\.?|\bB\.A\.|\bB\.Sc\b|\bBEng\b|\bB\.Eng\b|\bBS\b|\bBA\b")),
+]
+# A bare "degree in X" with no level is treated as a bachelor's.
+_GENERIC_DEGREE = re.compile(r"\bdegree\b", re.I)
+
+
+def education_level(text: str, allow_generic: bool = False) -> int:
+    """Highest degree level mentioned: 0 none, 1 bachelor, 2 master, 3 PhD."""
+    best = 0
+    for level, pat in _DEGREE_PATTERNS:
+        if level > best and pat.search(text):
+            best = level
+    if not best and allow_generic and _GENERIC_DEGREE.search(text):
+        best = 1
+    return best
+
+
+# ---- Years -----------------------------------------------------------------
+
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+                 "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "fifteen": 15}
+_NUM = r"(\d{1,2}(?:\.\d+)?|" + "|".join(_NUMBER_WORDS) + r")"
+# "5+ years", "5 plus years", "3-5 years", "3 to 5 yrs", "five years"
+YEARS_RE = re.compile(
+    _NUM + r"\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?)\b", re.I)
+# Stricter version for resumes: must be followed by "experience".
+YEARS_EXPERIENCE_RE = re.compile(
+    _NUM + r"\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:\w+\s+){0,2}?experience", re.I)
+
+
+def to_number(s: str) -> float:
+    return float(_NUMBER_WORDS.get(s.lower(), s))

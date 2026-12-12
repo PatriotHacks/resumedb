@@ -1,0 +1,127 @@
+"""Job matching: rank library resumes against a job description.
+
+The single entry point is `match_job()`. Pipeline:
+
+  1. Redact every resume (redact.py) -> CandidateProfile with no identity.
+  2. Turn the job description into structured requirements: AI if
+     ANTHROPIC_API_KEY is set, else rules (requirements.py).
+  3. Rule-score every candidate against the weighted requirements (scoring.py).
+  4. If AI is on, re-assess the top SHORTLIST_SIZE candidates with the AI
+     (ai.py). The AI rates each requirement; the % uses the same weights.
+  5. Drop 0% candidates, sort deterministically, return the top N.
+
+Any AI failure falls back to the rule-based result with a warning.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+from app.data.models import Resume
+
+from . import ai
+from .ai import AIError
+from .redact import build_profile
+from .requirements import JobRequirements, Requirement, extract_requirements
+from .scoring import CandidateMatch, combine, rank_key, score_candidate
+
+__all__ = ["MatchReport", "CandidateMatch", "JobRequirements", "match_job"]
+
+SHORTLIST_SIZE = 15
+
+
+@dataclass
+class MatchReport:
+    requirements: JobRequirements
+    matches: List[CandidateMatch] = field(default_factory=list)
+    mode: str = "rules"              # "ai" | "rules"
+    notice: str = ""                 # informational
+    warning: str = ""                # something went wrong / degraded
+    scored_requirements: List[Requirement] = field(default_factory=list)
+    candidates_considered: int = 0
+
+
+def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchReport:
+    """Rank `resumes` against `job_text`. Raises ValueError if job_text is empty."""
+    job_text = (job_text or "").strip()
+    if not job_text:
+        raise ValueError("Please paste a job description or upload a file.")
+
+    profiles = {r.id: build_profile(r) for r in resumes}
+    use_ai = ai.is_enabled()
+    warning = ""
+
+    # 2. Requirements
+    reqs = None
+    if use_ai:
+        try:
+            reqs = ai.extract_requirements(job_text)
+            if reqs.is_empty():
+                raise AIError("the AI found no requirements")
+        except AIError as exc:
+            reqs, use_ai = None, False
+            warning = f"AI matching unavailable ({exc}). Showing rule-based results instead."
+    if reqs is None:
+        reqs = extract_requirements(job_text)
+
+    report = MatchReport(requirements=reqs, candidates_considered=len(resumes))
+
+    # 3. Rule scores (free-text "other" requirements can't be judged by rules)
+    rule_items = reqs.items(include_other=False)
+    rule_matches = [score_candidate(p, rule_items) for p in profiles.values()] if rule_items else []
+    rule_matches.sort(key=rank_key)
+    matches, items = rule_matches, rule_items
+
+    # 4. AI assessment of a shortlist
+    if use_ai:
+        ai_items = reqs.items()
+        shortlist = [m.resume_id for m in rule_matches][:SHORTLIST_SIZE] or sorted(profiles)[:SHORTLIST_SIZE]
+        try:
+            ai_credits = ai.assess_candidates(ai_items, [profiles[rid] for rid in shortlist])
+            rule_by_id = {m.resume_id: m for m in rule_matches}
+            matches = [combine(ai_items, _merge(ai_items, ai_credits.get(rid, {}), rule_by_id.get(rid)), rid)
+                       for rid in shortlist]
+            items = ai_items
+            report.mode = "ai"
+        except AIError as exc:
+            warning = f"AI assessment unavailable ({exc}). Scores below are rule-based."
+
+    report.scored_requirements = items
+    if report.mode == "ai":
+        report.notice = (f"AI-assisted matching ({ai.model_name()}): the top {SHORTLIST_SIZE} rule-based "
+                         "candidates were re-assessed by AI using anonymised resumes.")
+    else:
+        report.notice = "Rule-based matching." if use_ai or warning else (
+            "Rule-based matching (set ANTHROPIC_API_KEY to enable AI-assisted matching).")
+        if reqs.other or reqs.other_nice:
+            report.notice += " Free-text requirements are listed but not scored without AI."
+    if not any(r.kind != "title" for r in items):
+        warning = warning or ("No recognisable requirements (skills, years, degree, certifications) "
+                              "were found in this job description, so results are based on the "
+                              "role title only.")
+    report.warning = warning
+
+    # 5. Filter, rank, trim; add display-only details AFTER scoring.
+    by_id = {r.id: r for r in resumes}
+    kept = sorted((m for m in matches if m.score > 0), key=rank_key)[:top_n]
+    for i, m in enumerate(kept, start=1):
+        r = by_id[m.resume_id]
+        m.rank, m.candidate_name, m.headline = i, r.candidate_name, r.headline
+    report.matches = kept
+    return report
+
+
+def _merge(items: List[Requirement], ai_credits: Dict[str, Tuple[float, str]],
+           rule_match) -> Dict[str, Tuple[float, str]]:
+    """AI credits, falling back to the rule credit for any requirement the AI skipped."""
+    rule = {}
+    if rule_match:
+        for reason in rule_match.met + rule_match.missing:
+            rule[reason.requirement] = (reason.credit, reason.detail)
+    out = {}
+    for r in items:
+        if r.id in ai_credits:
+            out[r.id] = ai_credits[r.id]
+        elif r.label in rule:
+            out[r.id] = rule[r.label]
+    return out
