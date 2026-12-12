@@ -184,9 +184,17 @@ def test_or_skills_become_one_either_of_requirement():
     from app.services.matching.requirements import extract_requirements
     req = extract_requirements("Requirements:\n- Django or Flask\n- Java, Kotlin or Scala\n- Docker, Kubernetes")
     assert "Django or Flask" in req.must_have_skills
-    assert "Java or Kotlin or Scala" in req.must_have_skills
+    # Commas separate requirements: Java stays required on its own.
+    assert "Java" in req.must_have_skills and "Kotlin or Scala" in req.must_have_skills
     assert {"Docker", "Kubernetes"} <= set(req.must_have_skills)
     assert "Django" not in req.must_have_skills and "Flask" not in req.must_have_skills
+
+
+def test_or_group_in_comma_list_keeps_other_items():
+    from app.services.matching.requirements import extract_requirements
+    req = extract_requirements("Senior Python Backend Engineer\n"
+                               "Requirements: 5+ years, Python, Django or Flask, PostgreSQL, AWS")
+    assert req.must_have_skills == ["Python", "PostgreSQL", "AWS", "Django or Flask"]
 
 
 def test_either_of_requirement_met_by_any_option(store):
