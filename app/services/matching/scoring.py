@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from .redact import CandidateProfile
-from .requirements import Requirement
+from .requirements import Requirement, skill_options
 from .skills import IMPLIES
 from .text import (EDUCATION_LEVELS, YEARS_EXPERIENCE_RE, canonical_skill,
                    cert_aliases, education_level, find_any, skill_aliases, snippet,
@@ -83,6 +83,13 @@ def _skill_evidence(profile: CandidateProfile, skill: str) -> Optional[str]:
 def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
     """(credit, detail) for one requirement."""
     if req.kind == "skill":
+        options = skill_options(req.value)
+        if len(options) > 1:  # either-of requirement, e.g. "Django or Flask"
+            for opt in options:
+                ev = _skill_evidence(profile, opt)
+                if ev:
+                    return 1.0, f"{opt}: {ev}"
+            return 0.0, "none of these found in resume"
         ev = _skill_evidence(profile, req.value)
         return (1.0, ev) if ev else (0.0, "not found in resume")
 

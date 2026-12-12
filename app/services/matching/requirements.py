@@ -21,6 +21,16 @@ from .text import (EDUCATION_LEVELS, YEARS_RE, canonical_cert, canonical_skill,
 
 MUST, NICE = "must", "nice"
 
+# A skill requirement can list alternatives ("Django or Flask"): any one of
+# them earns full credit. They're stored as one string joined by OR_SEP.
+OR_SEP = " or "
+_OR_SPLIT = re.compile(r"\s+or\s+", re.I)
+
+
+def skill_options(value: str) -> List[str]:
+    """["Django", "Flask"] for "Django or Flask"; [value] for a single skill."""
+    return [p.strip() for p in _OR_SPLIT.split(value or "") if p.strip()]
+
 WEIGHTS = {
     ("skill", MUST): 3.0,
     ("skill", NICE): 1.0,
@@ -222,6 +232,69 @@ def _mask_certs(text: str) -> str:
     return text
 
 
+_OR_BETWEEN = re.compile(r"^\s*,?\s*(?:or|either)\s*$", re.I)
+
+
+def _skill_spans(line: str):
+    """(start, end, canonical) for every skill mention in a line, no overlaps."""
+    spans = []
+    for name, aliases in SKILLS.items():
+        for term in [name] + aliases:
+            for m in term_pattern(term).finditer(line):
+                spans.append((m.start(), m.end(), name))
+    spans.sort(key=lambda s: (s[0], -(s[1] - s[0])))  # earliest, then longest
+    out, last_end = [], -1
+    for s in spans:
+        if s[0] >= last_end:
+            out.append(s)
+            last_end = s[1]
+    return out
+
+
+def _find_skills(text: str) -> List[str]:
+    """Skill requirements in text. Mentions joined by "or" on the same line
+    ("Django or Flask", "Java, Go or Rust") become one either-of requirement;
+    everything else is a single-skill requirement."""
+    singles, groups = set(), []
+    for line in text.splitlines():
+        spans = _skill_spans(line)
+        group = spans[:1]
+        for prev, cur in zip(spans, spans[1:]):
+            between = line[prev[1]:cur[0]]
+            # Lists like "Java, Go or Rust": commas inside a group that ends in "or".
+            if _OR_BETWEEN.match(between) or (between.strip() == "," and _or_follows(line, spans, cur)):
+                group.append(cur)
+            else:
+                groups.append(group)
+                group = [cur]
+        if group:
+            groups.append(group)
+    out = []
+    for g in groups:
+        names = list(dict.fromkeys(s[2] for s in g))
+        if len(names) == 1:
+            singles.add(names[0])
+        else:
+            joined = OR_SEP.join(names)
+            if joined not in out:
+                out.append(joined)
+    # Keep single skills in dictionary order (stable, readable), then groups.
+    return [s for s in SKILLS if s in singles] + [g for g in out
+                                                  if not any(o in singles for o in skill_options(g))]
+
+
+def _or_follows(line: str, spans, cur) -> bool:
+    """True if `cur` is followed (via commas) by an "or" link to a later skill."""
+    i = spans.index(cur)
+    for a, b in zip(spans[i:], spans[i + 1:]):
+        between = line[a[1]:b[0]]
+        if _OR_BETWEEN.match(between):
+            return True
+        if between.strip() != ",":
+            return False
+    return False
+
+
 def extract_requirements(job_text: str) -> JobRequirements:
     """Rule-based requirement extraction (used when AI is off or fails)."""
     req = JobRequirements(title=_guess_title(job_text), source="rules")
@@ -235,9 +308,9 @@ def extract_requirements(job_text: str) -> JobRequirements:
 
     # Skills are searched with certification names blanked out, so
     # "AWS Certified" counts as a certification rather than the skill "AWS".
-    must = find_terms(_mask_certs(must_text), SKILLS)
+    must = _find_skills(_mask_certs(must_text))
     req.must_have_skills = must
-    req.nice_to_have_skills = [s for s in find_terms(_mask_certs(nice_text), SKILLS) if s not in must]
+    req.nice_to_have_skills = [s for s in _find_skills(_mask_certs(nice_text)) if s not in must]
 
     for text, required in ((must_text, True), (nice_text, False)):
         years = [to_number(m.group(1)) for m in YEARS_RE.finditer(text)]
@@ -264,7 +337,8 @@ def normalise(req: JobRequirements) -> JobRequirements:
     def dedupe(names, exclude=()):
         seen, out = {e.lower() for e in exclude}, []
         for n in names:
-            c = canonical_skill(n)
+            # "Django or Flask" stays an either-of requirement, each option canonicalised.
+            c = OR_SEP.join(dict.fromkeys(canonical_skill(p) for p in skill_options(n)))
             if c and c.lower() not in seen:
                 seen.add(c.lower())
                 out.append(c)

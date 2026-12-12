@@ -176,3 +176,31 @@ def test_changing_name_and_location_does_not_change_score(resumes):
         assert a.raw_score == b.raw_score
         assert [(r.requirement, r.detail) for r in a.met] == [(r.requirement, r.detail) for r in b.met]
         assert b.candidate_name == "Maria Gonzalez-Okafor"   # still shown to the recruiter
+
+
+# ---- Either-of skills ("Django or Flask") ---------------------------------
+
+def test_or_skills_become_one_either_of_requirement():
+    from app.services.matching.requirements import extract_requirements
+    req = extract_requirements("Requirements:\n- Django or Flask\n- Java, Kotlin or Scala\n- Docker, Kubernetes")
+    assert "Django or Flask" in req.must_have_skills
+    assert "Java or Kotlin or Scala" in req.must_have_skills
+    assert {"Docker", "Kubernetes"} <= set(req.must_have_skills)
+    assert "Django" not in req.must_have_skills and "Flask" not in req.must_have_skills
+
+
+def test_either_of_requirement_met_by_any_option(store):
+    from app.services.matching import match_job
+    jd = "Python Developer\nRequirements:\n- Python\n- Django or Flask"
+    report = match_job(jd, store.list_resumes())
+    by_name = {m.candidate_name: m for m in report.matches}
+    # Riley only has Flask, Drew only has Django: both fully meet the requirement.
+    for name in ("Riley Fontaine", "Drew Abernathy"):
+        reasons = {r.requirement: r for r in by_name[name].met}
+        assert reasons["Django or Flask"].credit == 1.0
+
+
+def test_ai_either_of_skill_is_normalised():
+    from app.services.matching.requirements import JobRequirements, normalise
+    req = normalise(JobRequirements(must_have_skills=["postgres OR mysql", "Python"]))
+    assert req.must_have_skills[0].startswith("PostgreSQL or ")
