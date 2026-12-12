@@ -1,0 +1,158 @@
+"""Rule-based scoring of one candidate against weighted job requirements.
+
+Each requirement gets a credit from 0 to 1 plus a short reason. The score is
+the weighted share of requirements met:
+
+    score = 100 x sum(weight x credit) / sum(weight)
+
+Scoring only ever sees a redacted `CandidateProfile` (no name, contact
+details or address), so identity can't influence the result.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from .redact import CandidateProfile
+from .requirements import Requirement
+from .skills import IMPLIES
+from .text import (EDUCATION_LEVELS, YEARS_EXPERIENCE_RE, canonical_skill,
+                   cert_aliases, education_level, find_any, skill_aliases, snippet,
+                   term_pattern, to_number)
+
+# A requirement counts as "met" (✓) at or above this credit; below it but
+# above zero it is shown as partially met.
+FULL_CREDIT = 0.999
+
+
+@dataclass
+class Reason:
+    requirement: str        # requirement label, e.g. "Python"
+    detail: str             # short evidence or what's missing
+    credit: float           # 0..1
+    importance: str         # "must" | "nice"
+
+    @property
+    def partial(self) -> bool:
+        return 0 < self.credit < FULL_CREDIT
+
+
+@dataclass
+class CandidateMatch:
+    resume_id: str
+    score: int                                  # 0-100, rounded for display
+    raw_score: float                            # unrounded, used for ranking
+    met: List[Reason] = field(default_factory=list)       # full or partial credit
+    missing: List[Reason] = field(default_factory=list)   # no credit
+    must_met: int = 0                           # must-haves fully met (tie-breaker)
+    # Display-only fields, filled in AFTER scoring for the recruiter's
+    # convenience. They are never read by scoring.
+    candidate_name: str = ""
+    headline: str = ""
+    rank: int = 0
+
+
+# ---- Per-requirement checks -----------------------------------------------
+
+def candidate_years(profile: CandidateProfile) -> Tuple[Optional[float], str]:
+    """Years of experience from the structured field, else from the text."""
+    if profile.years_experience is not None:
+        return float(profile.years_experience), "from profile"
+    m = YEARS_EXPERIENCE_RE.search(profile.text)
+    if m:
+        return to_number(m.group(1)), snippet(profile.text, m, 30)
+    return None, ""
+
+
+def _skill_evidence(profile: CandidateProfile, skill: str) -> Optional[str]:
+    """Evidence string if the candidate has this skill, else None."""
+    canonical = canonical_skill(skill)
+    listed = {canonical_skill(s).lower() for s in profile.skills}
+    if canonical.lower() in listed:
+        return "listed in skills"
+    m = find_any(profile.text, skill_aliases(canonical))
+    if m:
+        return f"“{snippet(profile.text, m)}”"
+    # Implied by a related skill (e.g. PostgreSQL implies SQL).
+    for parent, implied in IMPLIES.items():
+        if canonical in implied and (parent.lower() in listed or find_any(profile.text, skill_aliases(parent))):
+            return f"implied by {parent}"
+    return None
+
+
+def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
+    """(credit, detail) for one requirement."""
+    if req.kind == "skill":
+        ev = _skill_evidence(profile, req.value)
+        return (1.0, ev) if ev else (0.0, "not found in resume")
+
+    if req.kind == "certification":
+        m = find_any(profile.text, cert_aliases(req.value))
+        if not m:
+            m = find_any(" ; ".join(profile.skills), cert_aliases(req.value))
+            if m:
+                return 1.0, "listed in skills"
+            return 0.0, "not found in resume"
+        return 1.0, f"“{snippet(profile.text, m)}”"
+
+    if req.kind == "years":
+        years, source = candidate_years(profile)
+        need = float(req.value)
+        if years is None:
+            return 0.0, "years of experience not stated"
+        y = int(years) if years.is_integer() else years
+        if years >= need:
+            return 1.0, f"{y} years"
+        return max(0.0, years / need), f"{y} years (below the {req.label.split()[0]} asked for)"
+
+    if req.kind == "education":
+        have = education_level(profile.text)
+        need = int(req.value)
+        if have >= need:
+            return 1.0, EDUCATION_LEVELS[have]
+        if have == need - 1:
+            return 0.5, f"{EDUCATION_LEVELS[have]} (one level below)"
+        return 0.0, "no matching degree found"
+
+    if req.kind == "title":
+        words: List[str] = list(req.value)
+        haystack = f"{profile.headline}\n{profile.text}"
+        found = [w for w in words if term_pattern(w).search(haystack)]
+        credit = len(found) / len(words) if words else 0.0
+        if not found:
+            return 0.0, "background doesn't mention " + ", ".join(words)
+        return credit, "mentions " + ", ".join(found) + (
+            "" if credit >= FULL_CREDIT else "; not " + ", ".join(w for w in words if w not in found))
+
+    # "other" free-text requirements can only be judged by the AI.
+    return 0.0, "not assessed"
+
+
+def combine(req_items: List[Requirement], credits: Dict[str, Tuple[float, str]],
+            resume_id: str) -> CandidateMatch:
+    """Build a CandidateMatch from per-requirement (credit, detail) values."""
+    total = sum(r.weight for r in req_items)
+    earned, met, missing, must_met = 0.0, [], [], 0
+    for r in req_items:
+        credit, detail = credits.get(r.id, (0.0, "not assessed"))
+        credit = max(0.0, min(1.0, float(credit)))
+        earned += r.weight * credit
+        reason = Reason(r.label, detail, credit, r.importance)
+        (met if credit > 0 else missing).append(reason)
+        if credit >= FULL_CREDIT and r.importance == "must":
+            must_met += 1
+    raw = 100.0 * earned / total if total else 0.0
+    return CandidateMatch(resume_id=resume_id, score=int(round(raw)), raw_score=raw,
+                          met=met, missing=missing, must_met=must_met)
+
+
+def score_candidate(profile: CandidateProfile, req_items: List[Requirement]) -> CandidateMatch:
+    """Rule-based score for one candidate."""
+    credits = {r.id: _check(profile, r) for r in req_items}
+    return combine(req_items, credits, profile.resume_id)
+
+
+def rank_key(m: CandidateMatch):
+    """Deterministic ordering: score, then must-haves met, then resume id.
+    (Never the candidate's name: identity must not affect ranking.)"""
+    return (-round(m.raw_score, 6), -m.must_met, m.resume_id)
