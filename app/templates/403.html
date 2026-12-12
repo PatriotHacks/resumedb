@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Not allowed{% endblock %}
+{% block content %}
+<h1>Not available for this role</h1>
+<p class="muted">You're viewing as <strong>{{ preview_role }}</strong>. Use the "Viewing as" switcher above to change role.</p>
+<p><a class="btn" href="{{ url_for('home') }}">Go to my home page</a></p>
+{% endblock %}

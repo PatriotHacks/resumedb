@@ -1,0 +1,64 @@
+"""Resume DB — Flask application factory."""
+from __future__ import annotations
+
+import os
+
+from flask import Flask, redirect, url_for
+
+from . import auth
+from .data import build_store
+
+
+def _load_dotenv(path: str) -> None:
+    """Minimal .env loader (KEY=VALUE lines) so we don't need python-dotenv.
+    Real environment variables always win."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def create_app(test_config: dict = None) -> Flask:
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _load_dotenv(os.path.join(root, ".env"))
+
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-not-secret"),
+        RESUMEDB_BACKEND=os.environ.get("RESUMEDB_BACKEND", "mock"),
+        RESUMEDB_DATA_DIR=os.environ.get("RESUMEDB_DATA_DIR", os.path.join(root, "instance")),
+        RESUMEDB_SEED=True,
+        MAX_CONTENT_LENGTH=10 * 1024 * 1024,  # 10 MB upload limit
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    app.extensions["resumedb_store"] = build_store(app.config)
+
+    auth.init_app(app)
+
+    from .views.uploader import bp as uploader_bp
+    from .views.recruiter import bp as recruiter_bp
+    from .views.admin import bp as admin_bp
+    from .views.matching import bp as matching_bp
+    app.register_blueprint(uploader_bp)
+    app.register_blueprint(recruiter_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(matching_bp)
+
+    @app.route("/")
+    def home():
+        if auth.current_role().value == "uploader":
+            return redirect(url_for("uploader.index"))
+        return redirect(url_for("recruiter.library"))
+
+    @app.errorhandler(413)
+    def too_large(_e):
+        return "File too large (max 10 MB).", 413
+
+    return app
