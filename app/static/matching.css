@@ -35,7 +35,7 @@
 .match-card {
   padding: 1.25rem 1.5rem;
   transition: transform var(--med) var(--ease), box-shadow var(--med) var(--ease), border-color var(--med) var(--ease);
-  animation: rise-in var(--med) var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms);
+  animation: rise-in var(--med) var(--ease) backwards; animation-delay: calc(var(--i, 0) * 50ms);
 }
 .match-card:hover, .match-card:focus-within {
   transform: translateY(-3px); box-shadow: var(--shadow-lift); border-color: rgba(69, 133, 147, .35);

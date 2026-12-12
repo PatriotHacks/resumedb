@@ -283,7 +283,7 @@ tbody tr:hover { background: #F6FAFB; }
 .flash {
   padding: .8rem 1rem .8rem 1.1rem; border-radius: var(--radius-sm); margin-bottom: var(--gap);
   border: 1px solid var(--border); border-left: 4px solid var(--teal); background: var(--surface);
-  box-shadow: var(--shadow-sm); animation: rise-in var(--med) var(--ease) both;
+  box-shadow: var(--shadow-sm); animation: rise-in var(--med) var(--ease) backwards;
 }
 .flash-success { border-left-color: var(--ok); background: var(--ok-soft); }
 .flash-error { border-left-color: var(--danger); background: var(--danger-soft); }
@@ -296,17 +296,18 @@ tbody tr:hover { background: #F6FAFB; }
 .confirm-body {
   margin-top: .6rem; padding: .85rem 1rem; border-radius: var(--radius-sm);
   background: var(--danger-soft); border: 1px solid rgba(179, 38, 30, .35);
-  animation: rise-in var(--med) var(--ease) both;
+  animation: rise-in var(--med) var(--ease) backwards;
 }
 .confirm-body p { margin: 0 0 .6rem; }
 
 /* ---- Centered single-card pages (uploader, 403, placeholder) ------------- */
+.layout-plain .flash { max-width: 600px; margin-inline: auto; }
 .center-page { min-height: calc(100vh - 9rem); display: grid; place-items: center; padding-block: 1rem 2rem; }
-.center-card { width: 100%; max-width: 600px; padding: clamp(1.5rem, 4vw, 2.5rem); animation: rise-in var(--med) var(--ease) both; }
+.center-card { width: 100%; max-width: 600px; padding: clamp(1.5rem, 4vw, 2.5rem); animation: rise-in var(--med) var(--ease) backwards; }
 
 /* ---- Motion -------------------------------------------------------------- */
 @keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.rise-in { animation: rise-in var(--med) var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
+.rise-in { animation: rise-in var(--med) var(--ease) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
 
 /* Respect "reduce motion": no movement, near-instant transitions. */
 @media (prefers-reduced-motion: reduce) {
