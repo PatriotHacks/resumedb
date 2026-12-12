@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Local mock data and uploaded files (may contain real resumes)
+instance/
+
+# Real resumes must never be committed
+*.pdf
+*.docx
+*.doc
+!tests/fixtures/*.pdf
+!tests/fixtures/*.docx
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
