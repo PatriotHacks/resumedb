@@ -38,7 +38,7 @@ def test_search_requires_all_words(store):
 
 def test_role_switcher_and_access(client):
     as_role(client, "uploader")
-    assert client.get("/").headers["Location"].endswith("/upload/")
+    assert client.get("/").headers["Location"].endswith("/upload/home")
     assert client.get("/recruiter/").status_code == 403
     as_role(client, "recruiter")
     assert client.get("/recruiter/").status_code == 200
@@ -75,3 +75,15 @@ def test_welcome_is_default_for_staff_and_highlights_home_only(client):
         assert re.findall(r'aria-current="page"[^>]*>\s*<svg[^>]*icon-(\w+)', lib) == ["library"]
     as_role(client, "uploader")
     assert client.get("/welcome/").status_code == 403
+
+
+def test_uploader_home_has_no_staff_links_and_upload_links_back(client):
+    as_role(client, "uploader")
+    page = client.get("/upload/home").get_data(as_text=True)
+    assert "Upload your resume" in page and 'href="/upload/"' in page
+    assert 'class="sidebar"' not in page
+    for bad in ("/recruiter", "href=\"/welcome", "Job match", "Library"):
+        assert bad not in page
+    assert 'href="/upload/home"' in client.get("/upload/").get_data(as_text=True)
+    as_role(client, "recruiter")
+    assert client.get("/upload/home").status_code == 403

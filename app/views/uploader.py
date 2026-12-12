@@ -50,6 +50,12 @@ def _validate(name: str, email: str, headline: str, upload) -> list:
     return errors
 
 
+@bp.route("/home")
+@require_role(Role.UPLOADER)
+def home():
+    return render_template("uploader/home.html", title="Welcome")
+
+
 @bp.route("/", methods=["GET", "POST"])
 @require_role(Role.UPLOADER)
 def index():

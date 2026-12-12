@@ -68,3 +68,4 @@
   .summary { grid-template-columns: 1fr; gap: .15rem; }
   .summary dd { margin-bottom: .5rem; }
 }
+.center-col { width: 100%; max-width: 620px; }

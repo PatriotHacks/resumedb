@@ -1,12 +1,14 @@
 /* Welcome page. Builds on style.css. */
 .welcome-hero {
+  text-align: center;
   padding: clamp(1.5rem, 4vw, 3rem); margin-top: .5rem;
   background: linear-gradient(135deg, var(--tint) 0%, #F6FAFB 55%, var(--surface) 100%);
 }
 .welcome-hero h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); margin: .2rem 0 .6rem; color: var(--navy); }
-.welcome-lead { max-width: 38rem; font-size: 1.1rem; margin: 0 0 1.5rem; }
-.welcome-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-.welcome-h { margin: 2.25rem 0 .9rem; font-size: 1.3rem; color: var(--navy); }
+.welcome-lead { max-width: 38rem; font-size: 1.1rem; margin: 0 auto 1.5rem; }
+.welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .75rem; }
+.welcome-h { text-align: center; margin: 2.25rem 0 .9rem; font-size: 1.3rem; color: var(--navy); }
+.welcome-features li, .welcome-steps li { text-align: center; }
 .welcome-features, .welcome-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .welcome-features { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
 .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
@@ -17,8 +19,15 @@
   display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 14px;
   background: var(--tint); color: var(--teal-ink);
 }
-.welcome-steps li { display: flex; gap: .9rem; align-items: flex-start; }
+.welcome-steps li { display: flex; flex-direction: column; gap: .7rem; align-items: center; }
 .welcome-num {
   flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 999px;
   background: linear-gradient(135deg, var(--teal-ink), var(--navy)); color: #fff; font-weight: 800;
 }
+
+/* Uploader home: no sidebar, everything centred in a narrower column. */
+.welcome-narrow { max-width: 760px; margin-inline: auto; padding-top: 1rem; }
+.welcome-narrow .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+.welcome-back { text-align: center; margin: 0 0 1rem; }
+.welcome-back a { font-weight: 600; text-decoration: none; }
+.welcome-back a:hover { text-decoration: underline; }
