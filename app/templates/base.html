@@ -1,50 +1,76 @@
+{% from "_icons.html" import icon %}
+{% set staff = preview_role in ("recruiter", "admin") %}
+{% set ep = request.endpoint or "" %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}{{ title or "Resume DB" }}{% endblock %} · Salam Consulting Resume DB</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
-<body>
-  <div class="preview-banner" role="note">
-    Preview mode: there is no sign-in yet. Pick a role to see that view.
-  </div>
-  <header class="topbar">
-    <a class="brand" href="{{ url_for('home') }}">
-      <span class="brand-mark" aria-hidden="true">S</span>
-      <span>Salam Consulting <span class="muted">Resume DB</span></span>
-    </a>
-    <form class="role-switcher" method="post" action="{{ url_for('set_preview_role') }}">
-      <label for="role-select">Viewing as</label>
-      <select id="role-select" name="role" onchange="this.form.submit()">
-        {% for r in all_roles %}
-          <option value="{{ r }}" {% if r == preview_role %}selected{% endif %}>{{ r|capitalize }}</option>
-        {% endfor %}
-      </select>
-      <noscript><button class="btn btn-small" type="submit">Switch</button></noscript>
-    </form>
-  </header>
+<body class="{{ 'layout-app' if staff else 'layout-plain' }}">
+  <a class="skip-link" href="#main">Skip to content</a>
 
-  {% if preview_role in ("recruiter", "admin") %}
-  <nav class="tabs" aria-label="Recruiter">
-    {% set ep = request.endpoint or "" %}
-    <a href="{{ url_for('recruiter.library') }}" class="{{ 'active' if ep.startswith('recruiter.') }}">Library</a>
-    <a href="{{ url_for('matching.index') }}" class="{{ 'active' if ep.startswith('matching.') }}">Job match</a>
-    {% if preview_role == "admin" %}
-    <a href="{{ url_for('admin.index') }}" class="{{ 'active' if ep.startswith('admin.') }}">Admin</a>
-    {% endif %}
+  {% if staff %}
+  {# Recruiter / admin navigation. Collapsed to icons; expands on hover,
+     keyboard focus, or the menu button (for touch). On phones it becomes a
+     bottom bar with labels always visible. #}
+  <nav class="sidebar" id="sidebar" aria-label="Main">
+    <a class="sidebar-brand" href="{{ url_for('home') }}">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span class="nav-label brand-text">Salam Consulting<small>Resume DB</small></span>
+    </a>
+    <button class="nav-item sidebar-toggle" type="button" aria-expanded="false" aria-controls="sidebar"
+            data-sidebar-toggle>
+      {{ icon("menu") }}<span class="nav-label">Menu</span>
+    </button>
+    <ul class="nav-list">
+      <li><a class="nav-item" href="{{ url_for('recruiter.library') }}"
+             {% if ep.startswith('recruiter.') %}aria-current="page"{% endif %}>
+        {{ icon("library") }}<span class="nav-label">Library</span></a></li>
+      <li><a class="nav-item" href="{{ url_for('matching.index') }}"
+             {% if ep.startswith('matching.') %}aria-current="page"{% endif %}>
+        {{ icon("match") }}<span class="nav-label">Job match</span></a></li>
+      {% if preview_role == "admin" %}
+      <li><a class="nav-item" href="{{ url_for('admin.index') }}"
+             {% if ep.startswith('admin.') %}aria-current="page"{% endif %}>
+        {{ icon("admin") }}<span class="nav-label">Admin</span></a></li>
+      {% endif %}
+    </ul>
   </nav>
   {% endif %}
 
-  <main class="container">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        <div class="flash flash-{{ category }}" role="status">{{ message }}</div>
-      {% endfor %}
-    {% endwith %}
-    {% block content %}{% endblock %}
-  </main>
+  <div class="shell">
+    <header class="topbar">
+      {% if not staff %}
+      <a class="brand" href="{{ url_for('home') }}">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>Salam Consulting <span class="brand-sub">Resume DB</span></span>
+      </a>
+      {% endif %}
+      <p class="preview-note">{{ icon("eye", 18) }}<span>Preview mode: no sign-in yet. Pick a role to see that view.</span></p>
+      <form class="role-switcher" method="post" action="{{ url_for('set_preview_role') }}">
+        <label for="role-select">Viewing as</label>
+        <select id="role-select" name="role" onchange="this.form.submit()">
+          {% for r in all_roles %}
+            <option value="{{ r }}" {% if r == preview_role %}selected{% endif %}>{{ r|capitalize }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button class="btn btn-small" type="submit">Switch</button></noscript>
+      </form>
+    </header>
+
+    <main id="main" class="container" tabindex="-1">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}" role="status">{{ message }}</div>
+        {% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
 </body>
 </html>
