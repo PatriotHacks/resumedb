@@ -1,47 +1,83 @@
 /* Recruiter library + resume detail. Builds on the shared style.css. */
-.rec-header {
-  display: flex; flex-wrap: wrap; gap: var(--gap);
-  align-items: flex-start; justify-content: space-between;
+
+/* ---- Search -------------------------------------------------------------- */
+.rec-search { margin-bottom: 1rem; }
+.rec-search-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+.rec-search-input { position: relative; flex: 1 1 16rem; display: flex; }
+.rec-search-input .icon { position: absolute; left: .9rem; top: 50%; transform: translateY(-50%); color: var(--teal); pointer-events: none; }
+.rec-search-input input { flex: 1; padding-left: 2.6rem; border-radius: 999px; min-height: 44px; }
+.rec-count { margin: 1.25rem 0 .75rem; }
+
+/* ---- Resume list: one card per resume ----------------------------------- */
+.rec-cols, .resume-row {
+  display: grid; align-items: center; gap: .5rem 1.25rem;
+  grid-template-columns: minmax(12rem, 1.4fr) minmax(12rem, 2fr) 6rem 6.5rem 5.5rem;
 }
-.rec-header h1 { margin: 0; }
-.rec-headline { margin: .25rem 0 0; color: var(--muted); }
+.rec-cols {
+  padding: 0 1.5rem .4rem; font-size: .74rem; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.resume-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.resume-row { position: relative; padding: 1rem 1.5rem; }
+.rec-name { font-weight: 700; font-size: 1.02rem; color: var(--navy); text-decoration: none; }
+.rec-name:hover { color: var(--teal-ink); text-decoration: underline; }
+/* Stretched link: makes the whole card clickable (touch-friendly). */
+.stretched::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.stretched:focus-visible { outline: none; }
+.stretched:focus-visible::after { outline: 3px solid var(--teal); outline-offset: 2px; }
+.rr-exp, .rr-date { white-space: nowrap; }
+.rr-source { justify-self: end; }
+.cell-label { display: none; }
+.rec-more { font-size: .85rem; font-weight: 600; }
 
-.rec-search-row { display: flex; flex-wrap: wrap; gap: .5rem; }
-.rec-search-row input[type=search] { flex: 1 1 16rem; }
-
-.rec-badges { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
-.rec-name { font-weight: 600; }
-.rec-nowrap { white-space: nowrap; }
-.rec-source-sample { background: var(--warn-soft); }
-.rec-source-upload { background: var(--ok-soft); }
-
+.rec-badges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.rec-source-sample { background: var(--warn-soft); color: #5E4B12; }
+.rec-source-upload { background: var(--ok-soft); color: var(--ok); }
 .rec-empty p { margin: .25rem 0; }
 
-.rec-facts {
-  display: grid; grid-template-columns: max-content 1fr;
-  gap: .35rem 1rem; margin: 0;
+@media (max-width: 860px) {
+  .rec-cols { display: none; }
+  .resume-row { grid-template-columns: 1fr auto; gap: .6rem 1rem; }
+  .rr-who { grid-column: 1; }
+  .rr-source { grid-column: 2; grid-row: 1; align-self: start; }
+  .rr-skills { grid-column: 1 / -1; }
+  .rr-exp, .rr-date { font-size: .9rem; }
+  .cell-label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 }
-.rec-facts dt { font-weight: 600; color: var(--muted); }
-.rec-facts dd { margin: 0; overflow-wrap: anywhere; }
 
-.rec-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
-.rec-delete summary { list-style: none; }
-.rec-delete summary::-webkit-details-marker { display: none; }
-.rec-delete[open] summary { opacity: .7; }
-.rec-delete-confirm {
-  margin-top: .5rem; padding: .75rem; border-radius: 6px;
-  background: var(--danger-soft); border: 1px solid var(--danger);
+/* ---- Detail -------------------------------------------------------------- */
+.rec-back { margin: 0 0 .9rem; }
+.rec-back a { font-weight: 600; text-decoration: none; }
+.rec-profile { display: grid; gap: 1.25rem; }
+.rec-profile-head {
+  display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
+  margin: -1.25rem -1.5rem 0; padding: 1.25rem 1.5rem;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: linear-gradient(120deg, var(--tint) 0%, #F6FAFB 60%, var(--surface) 100%);
+  border-bottom: 1px solid var(--border);
 }
-.rec-delete-confirm p { margin: 0 0 .5rem; }
+.rec-avatar {
+  display: grid; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: 14px; flex: none;
+  background: linear-gradient(135deg, var(--teal-light), var(--teal) 60%, var(--navy)); color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+.rec-profile-title { flex: 1 1 14rem; min-width: 0; }
+.rec-profile-title h1 { margin: 0; }
+.rec-headline { margin: .2rem 0 0; color: var(--muted); font-weight: 500; }
+.rec-profile h2 { margin-top: 0; }
 
+.rec-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .9rem 1.5rem; margin: 0; }
+.rec-facts dt { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rec-facts dd { margin: .15rem 0 0; overflow-wrap: anywhere; color: var(--text); }
+
+.rec-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; padding-top: .25rem; }
+.rec-delete .confirm-body { max-width: 26rem; }
+
+.rec-text-card { margin-top: 1rem; }
+.rec-text-card h2 { margin-top: 0; }
 .rec-text {
   white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
-  font: .9rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  background: var(--bg); padding: 1rem; border-radius: 6px; border: 1px solid var(--border);
+  font: .9rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text);
+  background: var(--tint-2); padding: 1.1rem 1.25rem; border-radius: var(--radius-sm); border: 1px solid var(--border);
 }
-.rec-text mark { background: var(--warn-soft); color: inherit; outline: 1px solid var(--accent); border-radius: 2px; }
-
-@media (max-width: 480px) {
-  .rec-facts { grid-template-columns: 1fr; }
-  .rec-facts dd { margin-bottom: .4rem; }
-}
+.rec-text mark { background: #FFE9A8; color: var(--text); border-radius: 3px; padding: 0 .1em; box-shadow: 0 0 0 1px rgba(69, 133, 147, .45); }
