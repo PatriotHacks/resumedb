@@ -4,11 +4,16 @@
 {% endblock %}
 
 {% block content %}
-<h1>Job match</h1>
-<p class="muted">Paste or upload a job description to find the best-matching candidates in the library.
-Candidates are scored only on the job's requirements; names, contact details and addresses are removed before scoring.</p>
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Recruiter</span>
+    <h1>Job match</h1>
+    <p class="muted">Paste or upload a job description to find the best-matching candidates in the library.
+    Candidates are scored only on the job's requirements; names, contact details and addresses are removed before scoring.</p>
+  </div>
+</div>
 
-<form class="card stack" method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
+<form class="card card-tint stack match-form" method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
   <div class="field">
     <label for="job_text">Job description</label>
     <textarea id="job_text" name="job_text" rows="10"
@@ -16,7 +21,7 @@ Candidates are scored only on the job's requirements; names, contact details and
   </div>
   <div class="field">
     <label for="job_file">…or upload a file <span class="muted">(PDF, Word .docx or .txt)</span></label>
-    <input type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt">
+    <input class="match-file" type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt">
   </div>
   <div><button class="btn" type="submit">Find top candidates</button></div>
 </form>
@@ -74,7 +79,7 @@ Candidates are scored only on the job's requirements; names, contact details and
   {% if report.matches %}
   <ol class="match-list">
     {% for m in report.matches %}
-    <li class="card match-card">
+    <li class="card match-card" style="--i: {{ loop.index0 }}; --score: {{ m.score }}%">
       <div class="match-head">
         <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
         <div class="match-who">
@@ -84,7 +89,7 @@ Candidates are scored only on the job's requirements; names, contact details and
         <div class="match-score">
           <strong>{{ m.score }}%</strong>
           <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.score }}" aria-label="Match score">
-            <span style="width: {{ m.score }}%"></span>
+            <span></span>
           </div>
         </div>
       </div>
