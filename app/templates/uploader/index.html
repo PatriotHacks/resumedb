@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Upload your resume{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}">{% endblock %}
+{% block content %}
+<div class="uploader">
+  <h1>Upload your resume</h1>
+  <p class="muted">
+    Share your resume with Salam Consulting. A recruiter will review it and get in touch
+    when a role fits. Upload a <strong>PDF</strong> or <strong>Word (.docx)</strong> file,
+    up to <strong>10 MB</strong>. Scanned images and old .doc files can't be read.
+  </p>
+
+  <form class="card stack" method="post" enctype="multipart/form-data"
+        action="{{ url_for('uploader.index') }}">
+    <div class="field">
+      <label for="name">Full name</label>
+      <input type="text" id="name" name="name" required maxlength="120"
+             autocomplete="name" value="{{ form.name or '' }}">
+    </div>
+    <div class="field">
+      <label for="email">Email</label>
+      <input type="email" id="email" name="email" required maxlength="254"
+             autocomplete="email" value="{{ form.email or '' }}">
+      <span class="muted hint">We use this to recognise you if you upload a newer version later.</span>
+    </div>
+    <div class="field">
+      <label for="headline">Headline <span class="muted">(optional)</span></label>
+      <input type="text" id="headline" name="headline" maxlength="120"
+             placeholder="e.g. Data Engineer" value="{{ form.headline or '' }}">
+      <span class="muted hint">Leave blank and we'll try to pick it up from your resume.</span>
+    </div>
+    <div class="field">
+      <label for="resume">Resume file</label>
+      <input type="file" id="resume" name="resume" required
+             accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <span class="muted hint">PDF or .docx, max 10 MB.</span>
+    </div>
+    <div>
+      <button class="btn" type="submit">Upload resume</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
