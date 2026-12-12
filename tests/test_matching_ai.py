@@ -90,7 +90,7 @@ def test_ai_path_and_request_format(fake_api, resumes):
     assert first["url"] == "https://api.anthropic.com/v1/messages"
     assert first["headers"]["x-api-key"] == "test-key-not-real"
     assert first["headers"]["anthropic-version"]
-    assert first["payload"]["model"] == "claude-sonnet-5-5"
+    assert first["payload"]["model"] == "claude-opus-5-5"
     assert first["payload"]["output_config"]["format"]["type"] == "json_schema"
     assert first["timeout"] > 0
     # Shortlist of at most 15 candidates sent for assessment.

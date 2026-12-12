@@ -1,7 +1,7 @@
 """Optional AI assistance via the Anthropic Messages API (standard library only).
 
 Enabled when ANTHROPIC_API_KEY is set; model from ANTHROPIC_MODEL
-(default "claude-sonnet-5-5"). Used for two things:
+(default "claude-opus-5-5"; set e.g. "claude-sonnet-5-5" for lower cost). Used for two things:
   1. extracting structured requirements from a job description, and
   2. rating a shortlist of candidates against those requirements.
 
@@ -26,7 +26,7 @@ from .requirements import Certification, JobRequirements, Requirement, normalise
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-opus-5-5"
 TIMEOUT_SECONDS = 60
 MAX_RESUME_CHARS = 12000      # per candidate, keeps the request a sensible size
 
