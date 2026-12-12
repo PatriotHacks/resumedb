@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
+{% block content %}
+<div class="stack">
+  <p><a href="{{ url_for('recruiter.library', q=q or None) }}">&larr; Back to library</a></p>
+
+  <div class="card stack">
+    <div class="rec-header">
+      <div>
+        <h1>{{ resume.candidate_name }}</h1>
+        {% if resume.headline %}<p class="rec-headline">{{ resume.headline }}</p>{% endif %}
+      </div>
+      <span class="badge rec-source-{{ resume.source }}">{{ resume.source|capitalize }}</span>
+    </div>
+
+    <dl class="rec-facts">
+      <dt>Email</dt>
+      <dd>{% if resume.email %}<a href="mailto:{{ resume.email }}">{{ resume.email }}</a>{% else %}<span class="muted">—</span>{% endif %}</dd>
+      <dt>Phone</dt>
+      <dd>{{ resume.phone or "—" }}</dd>
+      <dt>Location</dt>
+      <dd>{{ resume.location or "—" }}</dd>
+      <dt>Experience</dt>
+      <dd>{% if resume.years_experience is not none %}{{ "%g"|format(resume.years_experience) }} years{% else %}—{% endif %}</dd>
+      <dt>Uploaded</dt>
+      <dd>{{ resume.uploaded_at[:10] }}</dd>
+      <dt>File</dt>
+      <dd>{{ resume.filename or "—" }}</dd>
+    </dl>
+
+    {% if resume.skills %}
+    <div>
+      <h2>Skills</h2>
+      <div class="rec-badges">
+        {% for s in resume.skills %}<span class="badge">{{ s }}</span>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="rec-actions">
+      {% if has_file %}
+      <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>
+      {% endif %}
+      {# Two-step delete without JS: the real delete form is only revealed
+         after the user opens this <details> element. #}
+      <details class="rec-delete">
+        <summary class="btn btn-danger">Delete</summary>
+        <div class="rec-delete-confirm">
+          <p>Permanently delete this resume{% if has_file %} and its original file{% endif %}? This cannot be undone.</p>
+          <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id) }}">
+            <button class="btn btn-danger" type="submit">Yes, delete</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Resume text</h2>
+    {% if q %}<p class="muted">Highlighting matches for “{{ q }}”.</p>{% endif %}
+    {# highlighted_text is built by recruiter.highlight(), which escapes all
+       resume text itself; only its <mark> tags are trusted markup. #}
+    <pre class="rec-text">{{ highlighted_text }}</pre>
+  </div>
+</div>
+{% endblock %}

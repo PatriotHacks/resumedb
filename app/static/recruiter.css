@@ -1,0 +1,47 @@
+/* Recruiter library + resume detail. Builds on the shared style.css. */
+.rec-header {
+  display: flex; flex-wrap: wrap; gap: var(--gap);
+  align-items: flex-start; justify-content: space-between;
+}
+.rec-header h1 { margin: 0; }
+.rec-headline { margin: .25rem 0 0; color: var(--muted); }
+
+.rec-search-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rec-search-row input[type=search] { flex: 1 1 16rem; }
+
+.rec-badges { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.rec-name { font-weight: 600; }
+.rec-nowrap { white-space: nowrap; }
+.rec-source-sample { background: var(--warn-soft); }
+.rec-source-upload { background: var(--ok-soft); }
+
+.rec-empty p { margin: .25rem 0; }
+
+.rec-facts {
+  display: grid; grid-template-columns: max-content 1fr;
+  gap: .35rem 1rem; margin: 0;
+}
+.rec-facts dt { font-weight: 600; color: var(--muted); }
+.rec-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.rec-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; }
+.rec-delete summary { list-style: none; }
+.rec-delete summary::-webkit-details-marker { display: none; }
+.rec-delete[open] summary { opacity: .7; }
+.rec-delete-confirm {
+  margin-top: .5rem; padding: .75rem; border-radius: 6px;
+  background: var(--danger-soft); border: 1px solid var(--danger);
+}
+.rec-delete-confirm p { margin: 0 0 .5rem; }
+
+.rec-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+  font: .9rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--bg); padding: 1rem; border-radius: 6px; border: 1px solid var(--border);
+}
+.rec-text mark { background: var(--warn-soft); color: inherit; outline: 1px solid var(--accent); border-radius: 2px; }
+
+@media (max-width: 480px) {
+  .rec-facts { grid-template-columns: 1fr; }
+  .rec-facts dd { margin-bottom: .4rem; }
+}
