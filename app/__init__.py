@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from flask import Flask, redirect, url_for
+from flask import Flask, redirect, send_from_directory, url_for
 
 from . import auth
 from .data import build_store
@@ -56,6 +56,12 @@ def create_app(test_config: dict = None) -> Flask:
         if auth.current_role().value == "uploader":
             return redirect(url_for("uploader.index"))
         return redirect(url_for("recruiter.library"))
+
+    @app.route("/favicon.ico")
+    def favicon():
+        # Browsers request /favicon.ico on their own; serve the SVG brand mark.
+        return send_from_directory(app.static_folder, "favicon.svg", mimetype="image/svg+xml",
+                                   max_age=86400)
 
     @app.errorhandler(413)
     def too_large(_e):

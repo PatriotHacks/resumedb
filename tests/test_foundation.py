@@ -51,3 +51,10 @@ def test_role_switcher_and_access(client):
 
 def test_bad_role_rejected(client):
     assert client.post("/preview-role", data={"role": "superuser"}).status_code == 400
+
+
+def test_favicon_served(client):
+    resp = client.get("/favicon.ico")
+    assert resp.status_code == 200
+    assert resp.mimetype == "image/svg+xml"
+    assert b"<svg" in resp.data
