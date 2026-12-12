@@ -1,0 +1,36 @@
+/* Job match page. Builds on style.css (.card .stack .field .btn .badge .flash .muted). */
+.match-gap { margin-top: var(--gap); }
+.match-small { font-size: .85rem; }
+.match-badge-ai { background: var(--accent); color: var(--accent-text); }
+.match-badge-nice { background: var(--warn-soft); }
+
+.match-reqs { margin-bottom: var(--gap); }
+.match-reqs summary { cursor: pointer; }
+.match-reqs dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: .75rem 0; }
+.match-reqs dt { font-weight: 600; font-size: .9rem; }
+.match-reqs dd { margin: 0; }
+@media (max-width: 560px) {
+  .match-reqs dl { grid-template-columns: 1fr; }
+  .match-reqs dd { margin-bottom: .4rem; }
+}
+
+.match-list { list-style: none; padding: 0; margin: 0; }
+.match-list > li + li { margin-top: var(--gap); }
+.match-head { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; }
+.match-rank {
+  display: inline-grid; place-items: center; min-width: 2.2rem; height: 2.2rem; border-radius: 999px;
+  background: var(--accent-soft); font-weight: 700;
+}
+.match-who { flex: 1 1 14rem; min-width: 0; }
+.match-score { flex: 0 1 12rem; display: flex; flex-direction: column; gap: .25rem; }
+.match-score strong { font-size: 1.3rem; }
+.match-bar { height: .5rem; border-radius: 999px; background: var(--border); overflow: hidden; }
+.match-bar span { display: block; height: 100%; background: var(--accent); }
+
+.match-reasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 1.5rem; }
+.match-reasons ul { list-style: none; padding: 0; margin: .75rem 0 0; }
+.match-reasons li { padding: .15rem 0; overflow-wrap: anywhere; }
+.match-icon { display: inline-block; width: 1.2rem; font-weight: 700; }
+.match-ok { color: var(--accent); }
+.match-partial { color: var(--muted); }
+.match-no { color: var(--danger); }

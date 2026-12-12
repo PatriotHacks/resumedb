@@ -71,6 +71,10 @@ class JobRequirements:
     def education_label(self) -> str:
         return EDUCATION_LEVELS.get(self.education_level, "")
 
+    @property
+    def min_years_label(self) -> str:
+        return _fmt_years(self.min_years) if self.min_years else ""
+
     def is_empty(self) -> bool:
         return not self.items()
 

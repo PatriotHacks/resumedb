@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
+{% endblock %}
+
+{% block content %}
+<h1>Job match</h1>
+<p class="muted">Paste or upload a job description to find the best-matching candidates in the library.
+Candidates are scored only on the job's requirements; names, contact details and addresses are removed before scoring.</p>
+
+<form class="card stack" method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
+  <div class="field">
+    <label for="job_text">Job description</label>
+    <textarea id="job_text" name="job_text" rows="10"
+              placeholder="e.g. Senior Python backend engineer. Must have: Django, PostgreSQL, AWS. 5+ years of experience. Nice to have: Kubernetes.">{{ job_text }}</textarea>
+  </div>
+  <div class="field">
+    <label for="job_file">…or upload a file <span class="muted">(PDF, Word .docx or .txt)</span></label>
+    <input type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt">
+  </div>
+  <div><button class="btn" type="submit">Find top candidates</button></div>
+</form>
+
+{% if error %}
+  <div class="flash flash-error match-gap" role="alert">{{ error }}</div>
+{% endif %}
+
+{% if report %}
+<section class="match-results" aria-labelledby="results-heading">
+  <h2 id="results-heading">
+    Results
+    {% if report.mode == "ai" %}
+      <span class="badge match-badge-ai">AI-assisted</span>
+    {% else %}
+      <span class="badge">Rule-based</span>
+    {% endif %}
+  </h2>
+
+  {% if report.warning %}<div class="flash flash-error" role="status">{{ report.warning }}</div>{% endif %}
+  {% if report.notice %}<p class="muted">{{ report.notice }}</p>{% endif %}
+
+  {% set req = report.requirements %}
+  <details class="card match-reqs" open>
+    <summary><strong>Requirements scored</strong>
+      <span class="muted">({{ "extracted by AI" if req.source == "ai" else "extracted by rules" }})</span></summary>
+    <dl>
+      {% if req.title %}<dt>Role</dt><dd>{{ req.title }}</dd>{% endif %}
+      <dt>Must-have skills</dt>
+      <dd>{% for s in req.must_have_skills %}<span class="badge">{{ s }}</span> {% else %}<span class="muted">none found</span>{% endfor %}</dd>
+      <dt>Nice-to-have skills</dt>
+      <dd>{% for s in req.nice_to_have_skills %}<span class="badge match-badge-nice">{{ s }}</span> {% else %}<span class="muted">none found</span>{% endfor %}</dd>
+      <dt>Experience</dt>
+      <dd>{% if req.min_years %}{{ req.min_years_label }}+ years{% if not req.years_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
+      <dt>Education</dt>
+      <dd>{% if req.education_level %}{{ req.education_label }} or higher{% if not req.education_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
+      {% if req.certifications %}
+      <dt>Certifications</dt>
+      <dd>{% for c in req.certifications %}<span class="badge {{ '' if c.required else 'match-badge-nice' }}">{{ c.name }}{% if not c.required %} (preferred){% endif %}</span> {% endfor %}</dd>
+      {% endif %}
+      {% if req.other or req.other_nice %}
+      <dt>Other</dt>
+      <dd>
+        {% for o in req.other %}<span class="badge">{{ o }}</span> {% endfor %}
+        {% for o in req.other_nice %}<span class="badge match-badge-nice">{{ o }} (preferred)</span> {% endfor %}
+        {% if report.mode != "ai" %}<span class="muted">(not scored without AI)</span>{% endif %}
+      </dd>
+      {% endif %}
+    </dl>
+    <p class="muted match-small">Score = weighted share of requirements met. Weights:
+      must-have skill, required years or required certification 3; role fit and required degree 2;
+      anything preferred 1. Partial credit for fewer years than asked or a related degree.</p>
+  </details>
+
+  {% if report.matches %}
+  <ol class="match-list">
+    {% for m in report.matches %}
+    <li class="card match-card">
+      <div class="match-head">
+        <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
+        <div class="match-who">
+          <a href="{{ url_for('recruiter.resume_detail', resume_id=m.resume_id) }}"><strong>{{ m.candidate_name or "Unnamed candidate" }}</strong></a>
+          {% if m.headline %}<div class="muted">{{ m.headline }}</div>{% endif %}
+        </div>
+        <div class="match-score">
+          <strong>{{ m.score }}%</strong>
+          <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.score }}" aria-label="Match score">
+            <span style="width: {{ m.score }}%"></span>
+          </div>
+        </div>
+      </div>
+      <div class="match-reasons">
+        {% if m.met %}
+        <ul class="match-met" aria-label="Requirements met">
+          {% for r in m.met %}
+          <li><span class="match-icon {{ 'match-partial' if r.partial else 'match-ok' }}" aria-hidden="true">{{ "◐" if r.partial else "✓" }}</span>
+            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.partial %} <span class="muted">(partly)</span>{% endif %}
+            — <span class="muted">{{ r.detail }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if m.missing %}
+        <ul class="match-missing" aria-label="Requirements missing">
+          {% for r in m.missing %}
+          <li><span class="match-icon match-no" aria-hidden="true">✗</span>
+            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}
+            — <span class="muted">{{ r.detail }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="card"><p>No candidates in the library meet any of these requirements.</p></div>
+  {% endif %}
+  <p class="muted match-small">Searched {{ report.candidates_considered }} resume{{ "" if report.candidates_considered == 1 else "s" }}.</p>
+</section>
+{% endif %}
+{% endblock %}
