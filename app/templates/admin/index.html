@@ -9,16 +9,19 @@
 {% if role_filter %}{% set _ = keep.update(role=role_filter) %}{% endif %}
 {% if q %}{% set _ = keep.update(q=q) %}{% endif %}
 <div class="stack">
-  <div>
+  <div class="page-head">
+    <div>
+    <span class="eyebrow">Admin</span>
     <h1>People &amp; roles</h1>
     <p class="muted admin-note">
       The roles set here are what real sign-in will use once it is added.
       For now, the "Viewing as" switcher in the header is a preview only and
       does not check who you are.
     </p>
+    </div>
   </div>
 
-  <section class="card" aria-labelledby="add-heading">
+  <section class="card card-tint" aria-labelledby="add-heading">
     <h2 id="add-heading">Add a person</h2>
     <form class="admin-add" method="post" action="{{ url_for('admin.add_person', **keep) }}">
       <div class="field">
@@ -76,7 +79,7 @@
           {% for p in people %}
           {% set is_last_admin = p.role.value == "admin" and admin_count <= 1 %}
           <tr>
-            <td>{{ p.name }}</td>
+            <td class="admin-name">{{ p.name }}</td>
             <td>{{ p.email }}</td>
             <td>
               <form class="admin-inline" method="post" action="{{ url_for('admin.set_role', person_id=p.id, **keep) }}">
@@ -88,7 +91,7 @@
                 </select>
                 <button class="btn btn-small btn-secondary" type="submit">Save</button>
               </form>
-              {% if is_last_admin %}<span class="badge">Last admin</span>{% endif %}
+              {% if is_last_admin %}<span class="badge admin-last">Last admin</span>{% endif %}
             </td>
             <td>{{ p.created_at[:10] }}</td>
             <td>{{ resume_counts.get(p.id, 0) }}</td>
@@ -96,9 +99,9 @@
               {% if is_last_admin %}
                 <span class="muted">Can't remove the last admin</span>
               {% else %}
-              <details class="admin-confirm">
+              <details class="confirm admin-confirm">
                 <summary class="btn btn-small btn-danger">Remove…</summary>
-                <div class="admin-confirm-body">
+                <div class="confirm-body admin-confirm-body">
                   <p>Remove <strong>{{ p.name }}</strong>?
                     {% set n = resume_counts.get(p.id, 0) %}
                     {% if n %}Their {{ n }} resume{{ "" if n == 1 else "s" }} will stay in the library, just no longer linked to them.

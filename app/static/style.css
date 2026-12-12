@@ -236,6 +236,7 @@ input[type=text], input[type=email], input[type=search], select, textarea {
 }
 input[type=text]:hover, input[type=email]:hover, input[type=search]:hover, select:hover, textarea:hover { border-color: var(--teal-light); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 4px rgba(69, 133, 147, .18); }
+input[type=text], input[type=email], input[type=search], select { min-height: 44px; }
 textarea { width: 100%; min-height: 10rem; resize: vertical; }
 input[type=file] { font: inherit; max-width: 100%; }
 
