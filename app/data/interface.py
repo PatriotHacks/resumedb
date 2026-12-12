@@ -55,7 +55,7 @@ class DataStore(ABC):
     @abstractmethod
     def search_resumes(self, query: str, limit: int = 50) -> List[Resume]:
         """Keyword search over name, headline, skills and text.
-        All query words must appear (case-insensitive). Empty query returns
+        All query words must appear as whole words (case-insensitive). Empty query returns
         everything. Results ranked by number of hits, then newest first."""
 
     @abstractmethod

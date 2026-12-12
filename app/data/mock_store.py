@@ -110,11 +110,15 @@ class MockStore(DataStore):
         words = [w for w in re.split(r"\s+", query.lower().strip()) if w]
         if not words:
             return resumes[:limit]
+        # Whole-word match so short terms like "go", "r" or "c++" don't hit
+        # inside other words ("google", "react").
+        patterns = [re.compile(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])") for w in words]
         scored = []
         for r in resumes:
             hay = " ".join([r.candidate_name, r.headline, " ".join(r.skills), r.text]).lower()
-            if all(w in hay for w in words):
-                scored.append((sum(hay.count(w) for w in words), r))
+            hits = [len(p.findall(hay)) for p in patterns]
+            if all(hits):
+                scored.append((sum(hits), r))
         # stable sort keeps newest-first among equal scores
         scored.sort(key=lambda t: t[0], reverse=True)
         return [r for _, r in scored[:limit]]
