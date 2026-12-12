@@ -1,0 +1,206 @@
+# Salam Consulting — Resume DB
+
+A web app that keeps every client resume in one searchable library. Recruiters
+paste or upload a job description and get the **top 5 candidates**, each with
+a **% match score and the reasons** behind it.
+
+**Status: working prototype on mock data.** The database and sign-in are
+deliberately *not* wired up yet. See [What's mocked](#whats-mocked) and
+[Before real resumes are used](#before-real-resumes-are-used).
+
+---
+
+## Run it
+
+Needs Python 3.9 or newer.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt   # or requirements.txt without tests
+cp .env.example .env                            # optional; defaults work
+.venv/bin/flask --app run run --debug --port 5050
+```
+
+Open **http://127.0.0.1:5050**. (Port 5050 avoids macOS AirPlay, which often
+holds port 5000. `.venv/bin/python run.py` also works, on port 5000.)
+
+On first start the app creates `instance/mockdb.json` and seeds it with **10
+fake sample resumes** plus a demo recruiter and admin. To reset, stop the
+server and delete the `instance/` folder.
+
+Run the tests:
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+## The three views
+
+There is no sign-in yet. Use the **"Viewing as"** dropdown in the top-right
+corner to preview each role:
+
+| Role | Lands on | Can do |
+|---|---|---|
+| **Uploader** | `/upload/` | Upload their own resume (PDF or Word .docx) and see what was read from it |
+| **Recruiter** | `/recruiter/` | **Library** tab: search, open, download and delete resumes. **Job match** tab: paste/upload a job description and get the top 5 |
+| **Admin** | `/recruiter/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+
+## How matching works
+
+Matching scores candidates against the **job's requirements**, not against raw
+text similarity.
+
+1. **Requirements are pulled out of the job description:** the role title,
+   must-have and nice-to-have skills, minimum years, degree, certifications.
+   The page shows these so the recruiter can see exactly what was scored.
+   Skills joined by "or" ("Django or Flask") are one requirement that any
+   option satisfies.
+2. **Resumes are redacted first.** Before any scoring, the candidate's name,
+   email, phone, street address, location and links are removed. Photos never
+   get in, because only text is extracted. Scoring code never receives those
+   fields at all, and ranking ties are broken by score, then must-haves met,
+   then record id, never by name. A test checks that the same resume under a
+   different name and address gets an identical score.
+3. **Each requirement earns 0–1 credit**, and the score is the weighted
+   share met:
+   `score = 100 × Σ(weight × credit) / Σ(weight)`.
+   - **Weights:**
+     - must-have skill, required years or required certification: **3**
+     - role-title fit or required degree: **2**
+     - anything only preferred: **1**
+   - **Partial credit:**
+     - years below the minimum get the fraction met (e.g. 3 of 5 years = 0.6)
+     - a degree one level below what's asked gets 0.5
+   - Weights live in `WEIGHTS` in `app/services/matching/requirements.py`.
+4. **Results:** the top 5 with score > 0, each listing ✓ met, ◐ partly met
+   and ✗ missing requirements, with short evidence.
+
+**AI is optional.** If `ANTHROPIC_API_KEY` is set, Claude does two jobs:
+- it extracts the requirements from the job description;
+- it rates the top 15 candidates (as ranked by the rules) against them.
+
+Claude only ever receives redacted resume text, with candidates labelled C1,
+C2 and so on. The final % is still computed in code with the same weights.
+
+Without a key, or if the AI call fails or times out, the built-in rule-based
+matcher runs and the page says so. The model defaults to `claude-opus-5-5`;
+set `ANTHROPIC_MODEL` to change it (e.g. `claude-sonnet-5-5` costs about half).
+
+The AI client uses only the Python standard library. The official `anthropic`
+SDK needs Python 3.10+, and this project supports 3.9. If you move to 3.10+,
+consider switching `app/services/matching/ai.py` to the SDK.
+
+To teach the rule-based matcher new skills, synonyms or certifications, edit
+`app/services/matching/skills.py`.
+
+## Configuration (`.env`, never committed)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RESUMEDB_BACKEND` | `mock` | `mock` (local JSON) or `supabase` (not implemented yet) |
+| `RESUMEDB_DATA_DIR` | `./instance` | Where the mock database and uploaded files live |
+| `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment** |
+| `ANTHROPIC_API_KEY` | — | Enables AI-assisted matching |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for AI matching |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | For the Supabase backend once implemented. Server-side only |
+
+## Project layout
+
+```
+app/
+  data/                 ← ALL data access goes through here
+    models.py             Person, Resume, Role, StoredFile dataclasses
+    interface.py          DataStore — the one interface every backend implements
+    mock_store.py         local JSON + files backend (what runs today)
+    supabase_store.py     Supabase backend — stub with step-by-step TODOs
+    __init__.py           get_store() / build_store() — picks backend from config
+  auth.py               preview role switcher + require_role() (NOT real auth)
+  services/
+    parsing.py            text from PDF / DOCX / TXT
+    resume_fields.py      phone, location, skills, years from resume text
+    matching/             requirements, redaction, scoring, optional AI
+  views/                uploader, recruiter (library), admin, matching
+  templates/, static/   pages and styles (one CSS file per feature)
+  seed/                 FAKE sample resumes used to seed the mock store
+supabase/schema.sql     proposed tables for Supabase (not applied anywhere)
+tests/                  unit, view and end-to-end tests (fake data only)
+```
+
+## What's mocked
+
+| Area | Today | Real version |
+|---|---|---|
+| **Database** | `MockStore`: one JSON file + a folder of uploaded files in `instance/`. Single process, no encryption | Supabase Postgres + a private Storage bucket, via `SupabaseStore` |
+| **Sign-in** | None. The "Viewing as" dropdown lets *anyone* pick *any* role | Supabase Auth (or the client's SSO); role read from the signed-in user |
+| **Search** | Whole-word keyword search in Python | Postgres full-text search (`search` column in `schema.sql`) |
+| **Sample data** | 10 invented resumes (`example.com` emails, 555 phone numbers) | Real uploads |
+| **AI matching** | Off unless a key is set; rule-based fallback otherwise | Same code; set the key in the server environment |
+
+### Switching to Supabase
+
+Everything outside `app/data/` talks to storage only through `get_store()`, so
+the swap is contained:
+
+1. Create a Supabase project and run `supabase/schema.sql`. Create a
+   **private** Storage bucket named `resumes`.
+2. `pip install supabase` and add it to `requirements.txt`.
+3. Implement every method in `app/data/supabase_store.py`. The docstrings in
+   `app/data/interface.py` define the expected behaviour. Return the same
+   dataclasses (`Person.from_dict(row)` etc.).
+4. Run the test suite against a **test** project with
+   `RESUMEDB_BACKEND=supabase`, then set it in production.
+5. Replace the preview switcher with real auth: see the docstring at the top
+   of `app/auth.py`. `require_role` and the views don't need to change.
+
+## Before real resumes are used
+
+Resumes are personal data. **Do not load real resumes until these are done:**
+
+**Access and security**
+- [ ] **Real authentication** is in place, and the "Viewing as" switcher and
+      `/preview-role` route are removed (`app/auth.py`, `templates/base.html`).
+      Today anyone who can reach the app can act as an admin.
+- [ ] **Supabase backend implemented**, with **Row Level Security policies**
+      (uploaders see only their own records; recruiters read all; admins
+      manage people). The service-role key stays on the server only.
+- [ ] The resume Storage bucket is **private**; files are served only through
+      the app after a role check.
+- [ ] **HTTPS only**, a strong `SECRET_KEY`, and the app is run with a production
+      server (e.g. gunicorn), **not** `flask run --debug`.
+- [ ] Secrets live in the hosting provider's secret store, never in git (the
+      `.gitignore` already excludes `.env`, `instance/` and `*.pdf`/`*.docx`).
+- [ ] Uploads are **malware-scanned**, and the 10 MB limit is kept.
+
+**Privacy and compliance** (confirm with the client's legal/privacy contact)
+- [ ] Candidates are told how their data is used and **give consent** on the
+      upload page, with a privacy notice link.
+- [ ] A **retention period** is set, plus a way to honour deletion/export requests
+      (deleting a resume removes its file; removing a person keeps their
+      resumes, so decide if that's right for erasure requests).
+- [ ] If AI matching is enabled: the AI provider's **data processing terms** are
+      reviewed and accepted. Note that redacted resume text is sent to
+      Anthropic's API. Consider whether zero-data-retention is required.
+- [ ] Backups, and who can access them, are agreed.
+- [ ] Access logging/audit trail for who viewed or downloaded which resume.
+
+**Fairness**
+- [ ] Recruiters understand the score is a **screening aid, not a decision**.
+      Spot-check results for bias before relying on them; keep a human review
+      step.
+- [ ] Review the skills dictionary and weights with the recruiting team.
+
+## Known limitations
+
+- **Scanned (image-only) PDFs** have no text and are rejected: there's no OCR.
+  Old `.doc` files aren't supported; save as `.docx` or PDF.
+- **Fields read from resumes are best-effort.**
+  - When a resume doesn't state "N years", years of experience are estimated
+    from date ranges, *including education dates*, so they can run high.
+  - Location is only found from a "Location:" line or a "City, ST" line.
+  - Very short skill names (Go, R, C) aren't auto-tagged, to avoid false
+    matches.
+- **The rule-based matcher** only recognises skills in its dictionary. In
+  "A, B or C", only B and C are treated as alternatives; commas separate
+  independent requirements.
+- **The mock store** isn't safe for multiple server processes or concurrent
+  production use.
