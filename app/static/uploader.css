@@ -1,13 +1,69 @@
-/* Uploader view only. Shared look comes from style.css. */
-.uploader { max-width: 640px; }
-.uploader .hint { font-size: .85rem; font-weight: normal; }
+/* Uploader view only (no sidebar): centred card + drag-and-drop area. */
+.uploader { max-width: 620px; }
+.up-head { text-align: center; margin-bottom: 1.5rem; }
+.up-head h1 { margin: .75rem 0 .5rem; }
+.up-head p { margin: 0 auto; max-width: 50ch; }
+.up-badge {
+  display: inline-grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 18px;
+  background: linear-gradient(135deg, var(--teal-light), var(--teal) 55%, var(--navy)); color: #fff;
+  box-shadow: 0 8px 20px rgba(29, 64, 80, .22);
+}
+.up-badge-ok { background: linear-gradient(135deg, #7CC4A4, var(--ok)); animation: pop-in var(--med) var(--ease) both; }
+@keyframes pop-in { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 
-.summary { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 0; }
-.summary dt { font-weight: 600; color: var(--muted); }
-.summary dd { margin: 0; }
+.up-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.up-email-hint { display: block; margin-top: .35rem !important; }
+.up-submit { display: flex; justify-content: center; margin-bottom: 0; }
+.up-submit .btn { min-width: 12rem; }
+@media (max-width: 520px) { .up-grid { grid-template-columns: 1fr; } }
 
+/* ---- Drag-and-drop area -------------------------------------------------- */
+.dropzone {
+  position: relative; border-radius: 20px; min-height: 12rem;
+  display: grid; place-items: center; text-align: center; padding: 1.75rem 1.25rem;
+  border: 2px dashed var(--teal-light);
+  background: linear-gradient(160deg, var(--tint) 0%, #F7FBFC 55%, var(--surface) 100%);
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease),
+              transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+/* The real file input fills the area, invisible but clickable/focusable/droppable. */
+.dropzone input[type=file] {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0;
+}
+.dropzone-body { pointer-events: none; }
+.dropzone-icon {
+  display: inline-grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 999px;
+  background: var(--surface); color: var(--teal); box-shadow: var(--shadow-sm);
+  transition: transform var(--med) var(--ease), color var(--fast) var(--ease);
+}
+.dropzone-title { margin: .8rem 0 .15rem; font-weight: 700; color: var(--navy); font-size: 1.05rem; }
+.dropzone-sub { margin: 0; color: var(--muted); }
+.dropzone-browse { color: var(--teal-ink); font-weight: 700; text-decoration: underline; text-underline-offset: .15em; }
+.dropzone-file { margin: .75rem 0 0; font-weight: 600; color: var(--ok); pointer-events: none; overflow-wrap: anywhere; }
+.dropzone-file:empty { display: none; }
+
+.dropzone:hover, .dropzone.is-dragover {
+  border-color: var(--teal); transform: translateY(-2px); box-shadow: var(--shadow-md);
+}
+.dropzone:hover .dropzone-icon, .dropzone.is-dragover .dropzone-icon { transform: translateY(-3px); color: var(--teal-ink); }
+.dropzone.is-dragover { border-style: solid; background: var(--tint); }
+.dropzone:focus-within { outline: 3px solid var(--teal); outline-offset: 3px; border-color: var(--teal); }
+.dropzone:active { transform: translateY(1px); }
+.dropzone.has-file { border-style: solid; border-color: var(--ok); background: linear-gradient(160deg, var(--ok-soft), var(--surface)); }
+.dropzone.has-file .dropzone-icon { color: var(--ok); }
+@media (prefers-reduced-motion: reduce) {
+  .dropzone:hover, .dropzone.is-dragover, .dropzone:active,
+  .dropzone:hover .dropzone-icon, .dropzone.is-dragover .dropzone-icon { transform: none; }
+}
+
+/* ---- Confirmation page --------------------------------------------------- */
+.summary {
+  display: grid; grid-template-columns: max-content 1fr; gap: .6rem 1.25rem; margin: 0 0 1.25rem;
+  padding: 1.1rem 1.25rem; border-radius: var(--radius); background: var(--tint-2); border: 1px solid var(--border);
+}
+.summary dt { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: .15rem; }
+.summary dd { margin: 0; color: var(--text); }
 .skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
-
 @media (max-width: 480px) {
   .summary { grid-template-columns: 1fr; gap: .15rem; }
   .summary dd { margin-bottom: .5rem; }

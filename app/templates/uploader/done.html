@@ -1,15 +1,19 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Resume received{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}">{% endblock %}
 {% block content %}
-<div class="uploader">
-  <h1>Resume received</h1>
-  <p>
-    A recruiter at Salam Consulting will review it. Here's what we stored
-    from <strong>{{ resume.filename }}</strong>:
-  </p>
+<div class="center-page">
+  <div class="card center-card uploader">
+    <div class="up-head">
+      <span class="up-badge up-badge-ok" aria-hidden="true">{{ icon("check", 28) }}</span>
+      <h1>Resume received</h1>
+      <p>
+        A recruiter at Salam Consulting will review it. Here's what we stored
+        from <strong>{{ resume.filename }}</strong>:
+      </p>
+    </div>
 
-  <div class="card">
     <dl class="summary">
       <dt>Name</dt>
       <dd>{{ resume.candidate_name }}</dd>
@@ -36,12 +40,12 @@
         {% endif %}
       </dd>
     </dl>
-  </div>
 
-  <p class="muted">
-    Details are picked up automatically and may be incomplete; your full resume is
-    kept as uploaded. Need to make a change? Just upload a new version.
-  </p>
-  <p><a class="btn btn-secondary" href="{{ url_for('uploader.index') }}">Upload another version</a></p>
+    <p class="muted">
+      Details are picked up automatically and may be incomplete; your full resume is
+      kept as uploaded. Need to make a change? Just upload a new version.
+    </p>
+    <p class="up-submit"><a class="btn btn-secondary" href="{{ url_for('uploader.index') }}">Upload another version</a></p>
+  </div>
 </div>
 {% endblock %}
