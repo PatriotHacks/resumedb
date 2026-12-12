@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
+{% block content %}
+<div class="stack">
+  <div class="rec-header">
+    <h1>Resume library</h1>
+    <a class="btn btn-secondary" href="{{ url_for('matching.index') }}">Job match</a>
+  </div>
+
+  <form class="rec-search card" method="get" action="{{ url_for('recruiter.library') }}" role="search">
+    <div class="field">
+      <label for="q">Search resumes</label>
+      <div class="rec-search-row">
+        <input type="search" id="q" name="q" value="{{ q }}"
+               placeholder="e.g. kubernetes terraform, or a name">
+        <button class="btn" type="submit">Search</button>
+        {% if q %}<a class="btn btn-secondary" href="{{ url_for('recruiter.library') }}">Clear</a>{% endif %}
+      </div>
+      <span class="muted">All words must appear. Searches name, headline, skills and resume text.</span>
+    </div>
+  </form>
+
+  <p class="muted" aria-live="polite">
+    {% if q %}
+      {{ resumes|length }} {{ "resume" if resumes|length == 1 else "resumes" }} matching “{{ q }}”
+    {% else %}
+      {{ resumes|length }} {{ "resume" if resumes|length == 1 else "resumes" }} in the library
+    {% endif %}
+  </p>
+
+  {% if resumes %}
+  <div class="table-wrap">
+    <table class="rec-table">
+      <thead>
+        <tr>
+          <th>Candidate</th>
+          <th>Top skills</th>
+          <th>Experience</th>
+          <th>Uploaded</th>
+          <th>Source</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in resumes %}
+        <tr>
+          <td>
+            <a class="rec-name" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, q=q or None) }}">{{ r.candidate_name }}</a>
+            {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
+          </td>
+          <td>
+            <div class="rec-badges">
+              {% for s in r.skills[:top_skills] %}<span class="badge">{{ s }}</span>{% endfor %}
+              {% if r.skills|length > top_skills %}<span class="muted">+{{ r.skills|length - top_skills }}</span>{% endif %}
+            </div>
+          </td>
+          <td class="rec-nowrap">
+            {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="rec-nowrap">{{ r.uploaded_at[:10] }}</td>
+          <td><span class="badge rec-source-{{ r.source }}">{{ r.source|capitalize }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card rec-empty">
+    {% if q %}
+      <p><strong>No resumes match “{{ q }}”.</strong></p>
+      <p class="muted">Try fewer or different words. <a href="{{ url_for('recruiter.library') }}">Show all resumes</a></p>
+    {% else %}
+      <p><strong>The library is empty.</strong></p>
+      <p class="muted">Resumes appear here once candidates upload them.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
