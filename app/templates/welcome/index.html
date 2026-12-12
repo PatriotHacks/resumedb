@@ -2,7 +2,8 @@
 {% from "_icons.html" import icon %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
 {% block content %}
-<section class="welcome-hero card rise-in">
+<section class="welcome-hero card rise-in" data-welcome-intro>
+  <div class="welcome-hero-body">
   <span class="eyebrow">Salam Consulting</span>
   <h1>Resume Database</h1>
   <p class="welcome-lead">One place for every client resume, so you can find the right people for a job quickly.</p>
@@ -10,34 +11,42 @@
     <a class="btn" href="{{ url_for('recruiter.library') }}">{{ icon("library", 18) }}Browse library</a>
     <a class="btn btn-secondary" href="{{ url_for('matching.index') }}">{{ icon("match", 18) }}Start a job match</a>
   </div>
+  </div>
+    <a class="welcome-cue" href="#more">
+      <span>Scroll to see more</span>
+      <svg class="welcome-cue-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg>
+    </a>
 </section>
 
-<h2 class="welcome-h">What it does</h2>
+<div id="more" class="welcome-more">
+<h2 class="welcome-h" data-reveal>What it does</h2>
 <ul class="welcome-features">
-  <li class="card lift rise-in" style="--i: 1">
+  <li data-reveal style="--i: 0"><div class="card lift">
     <span class="welcome-icon">{{ icon("file", 24) }}</span>
     <h3>Stores resumes</h3>
     <p>Keeps all client resumes (PDF or Word) together in one library.</p>
-  </li>
-  <li class="card lift rise-in" style="--i: 2">
+  </div></li>
+  <li data-reveal style="--i: 1"><div class="card lift">
     <span class="welcome-icon">{{ icon("search", 24) }}</span>
     <h3>Searches them</h3>
     <p>Search by name, headline, skills or anything in the resume text.</p>
-  </li>
-  <li class="card lift rise-in" style="--i: 3">
+  </div></li>
+  <li data-reveal style="--i: 2"><div class="card lift">
     <span class="welcome-icon">{{ icon("match", 24) }}</span>
     <h3>Matches to a job</h3>
     <p>Paste a job description and get the top 5 candidates, each with a match score and the reasons behind it.</p>
-  </li>
+  </div></li>
 </ul>
 
-<h2 class="welcome-h">How it works</h2>
+<h2 class="welcome-h" data-reveal>How it works</h2>
 <ol class="welcome-steps">
-  <li class="card lift rise-in" style="--i: 1"><span class="welcome-num" aria-hidden="true">1</span>
-    <div><h3>Upload resumes</h3><p>Resumes are added through the uploader view.</p></div></li>
-  <li class="card lift rise-in" style="--i: 2"><span class="welcome-num" aria-hidden="true">2</span>
-    <div><h3>Paste a job description</h3><p>Paste the text or upload the job file.</p></div></li>
-  <li class="card lift rise-in" style="--i: 3"><span class="welcome-num" aria-hidden="true">3</span>
-    <div><h3>Review matches</h3><p>Check the scores and reasons, then open a resume.</p></div></li>
+  <li data-reveal style="--i: 0"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
+    <div><h3>Upload resumes</h3><p>Resumes are added through the uploader view.</p></div></div></li>
+  <li data-reveal style="--i: 1"><div class="card lift"><span class="welcome-num" aria-hidden="true">2</span>
+    <div><h3>Paste a job description</h3><p>Paste the text or upload the job file.</p></div></div></li>
+  <li data-reveal style="--i: 2"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
+    <div><h3>Review matches</h3><p>Check the scores and reasons, then open a resume.</p></div></div></li>
 </ol>
+</div>
 {% endblock %}

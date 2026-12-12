@@ -2,13 +2,19 @@
 .welcome-hero {
   text-align: center;
   padding: clamp(1.5rem, 4vw, 3rem); margin-top: .5rem;
+  /* First screen: the hero fills the visible height below the top bar.
+     --intro-offset is a CSS estimate; app.js measures the real value. */
+  min-height: calc(100vh - var(--intro-offset, 7.5rem));
+  min-height: calc(100svh - var(--intro-offset, 7.5rem));
+  display: flex; flex-direction: column; align-items: center;
   background: linear-gradient(135deg, var(--tint) 0%, #F6FAFB 55%, var(--surface) 100%);
 }
+.welcome-hero-body { margin-block: auto; padding-block: 1rem; }
 .welcome-hero h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); margin: .2rem 0 .6rem; color: var(--navy); }
 .welcome-lead { max-width: 38rem; font-size: 1.1rem; margin: 0 auto 1.5rem; }
 .welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .75rem; }
 .welcome-h { text-align: center; margin: 2.25rem 0 .9rem; font-size: 1.3rem; color: var(--navy); }
-.welcome-features li, .welcome-steps li { text-align: center; }
+.welcome-features .card, .welcome-steps .card { text-align: center; height: 100%; }
 .welcome-features, .welcome-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .welcome-features { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
 .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
@@ -19,15 +25,44 @@
   display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 14px;
   background: var(--tint); color: var(--teal-ink);
 }
-.welcome-steps li { display: flex; flex-direction: column; gap: .7rem; align-items: center; }
+.welcome-steps .card { display: flex; flex-direction: column; gap: .7rem; align-items: center; }
 .welcome-num {
   flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 999px;
   background: linear-gradient(135deg, var(--teal-ink), var(--navy)); color: #fff; font-weight: 800;
 }
 
 /* Uploader home: no sidebar, everything centred in a narrower column. */
-.welcome-narrow { max-width: 760px; margin-inline: auto; padding-top: 1rem; }
+.welcome-narrow { max-width: 760px; margin-inline: auto; }
 .welcome-narrow .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
 .welcome-back { text-align: center; margin: 0 0 1rem; }
 .welcome-back a { font-weight: 600; text-decoration: none; }
 .welcome-back a:hover { text-decoration: underline; }
+
+/* ---- "Scroll to see more" cue ------------------------------------------- */
+.welcome-cue {
+  display: inline-flex; flex-direction: column; align-items: center; gap: .1rem;
+  padding: .4rem .9rem; border-radius: 999px; font-size: .85rem; font-weight: 600;
+  color: var(--teal-ink); text-decoration: none;
+  transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.welcome-cue:hover { color: var(--navy); background: rgba(130, 172, 182, .18); }
+.welcome-cue-arrow { animation: cue-bob 1.8s ease-in-out infinite; }
+@keyframes cue-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
+.welcome-more { scroll-margin-top: 1rem; }
+
+/* ---- Scroll reveal --------------------------------------------------------
+   Only active when app.js adds .js-reveal to <html> (JS works, the browser has
+   IntersectionObserver, and reduce motion is off). Without it everything is
+   simply visible. The reveal moves the <li>/<h2>; hover lift stays on the
+   inner .card, so the two transforms never fight. */
+.js-reveal [data-reveal] {
+  opacity: 0; transform: translateY(28px);
+  transition: opacity 500ms var(--ease), transform 600ms cubic-bezier(.2, .7, .2, 1);
+  transition-delay: calc(var(--i, 0) * 110ms);
+}
+.js-reveal [data-reveal].is-revealed { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .js-reveal [data-reveal] { opacity: 1; transform: none; }
+  .welcome-cue-arrow { animation: none; }
+}

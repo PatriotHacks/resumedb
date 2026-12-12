@@ -3,23 +3,32 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
 {% block content %}
 <div class="welcome-narrow">
-  <section class="welcome-hero card rise-in">
+  <section class="welcome-hero card rise-in" data-welcome-intro>
+  <div class="welcome-hero-body">
     <span class="eyebrow">Salam Consulting</span>
     <h1>Add your resume</h1>
     <p class="welcome-lead">Share your resume with Salam Consulting. A recruiter can then find it when a role fits your background.</p>
     <div class="welcome-actions">
       <a class="btn" href="{{ url_for('uploader.index') }}">{{ icon("upload", 18) }}Upload your resume</a>
     </div>
+  </div>
+    <a class="welcome-cue" href="#more">
+      <span>Scroll to see more</span>
+      <svg class="welcome-cue-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg>
+    </a>
   </section>
 
-  <h2 class="welcome-h">How it works</h2>
+<div id="more" class="welcome-more">
+  <h2 class="welcome-h" data-reveal>How it works</h2>
   <ol class="welcome-steps">
-    <li class="card lift rise-in" style="--i: 1"><span class="welcome-num" aria-hidden="true">1</span>
-      <div><h3>Choose a file</h3><p>Pick a PDF or Word (.docx) resume.</p></div></li>
-    <li class="card lift rise-in" style="--i: 2"><span class="welcome-num" aria-hidden="true">2</span>
-      <div><h3>Upload it</h3><p>Add your name and email, then send it in.</p></div></li>
-    <li class="card lift rise-in" style="--i: 3"><span class="welcome-num" aria-hidden="true">3</span>
-      <div><h3>Check what was read</h3><p>See the details we picked up from your resume.</p></div></li>
+    <li data-reveal style="--i: 0"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
+      <div><h3>Choose a file</h3><p>Pick a PDF or Word (.docx) resume.</p></div></div></li>
+    <li data-reveal style="--i: 1"><div class="card lift"><span class="welcome-num" aria-hidden="true">2</span>
+      <div><h3>Upload it</h3><p>Add your name and email, then send it in.</p></div></div></li>
+    <li data-reveal style="--i: 2"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
+      <div><h3>Check what was read</h3><p>See the details we picked up from your resume.</p></div></div></li>
   </ol>
+  </div>
 </div>
 {% endblock %}
