@@ -1,23 +1,44 @@
-/* Welcome page. Builds on style.css. */
-.welcome-hero {
-  text-align: center;
-  padding: clamp(1.5rem, 4vw, 3rem); margin-top: .5rem;
-  /* First screen: the hero fills the visible height below the top bar.
-     --intro-offset is a CSS estimate; app.js measures the real value. */
+/* Home pages (recruiter/admin and uploader): a scroll-driven story.
+   Builds on style.css. Everything here is visible by default; the hidden
+   "before reveal" state only applies once app.js adds .story-ready to <html>. */
+
+/* ---- Sections: each one centred and roughly a screen tall ---------------- */
+.story { max-width: 1040px; margin-inline: auto; }
+.story-narrow { max-width: 760px; }
+.story-section {
+  min-height: 88vh; min-height: 88svh;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  gap: 1rem; padding-block: 3rem; text-align: center; scroll-margin-top: 1rem;
+}
+/* First section fills exactly the first screen (app.js measures the offset). */
+.story-first {
   min-height: calc(100vh - var(--intro-offset, 7.5rem));
   min-height: calc(100svh - var(--intro-offset, 7.5rem));
-  display: flex; flex-direction: column; align-items: center;
+  padding-block: .5rem 1rem; justify-content: space-between;
+}
+.story-first .story-panel { margin-block: auto; }
+.story-last { padding-bottom: 6rem; }
+
+.story-panel {
+  width: 100%; padding: clamp(1.75rem, 5vw, 3.5rem);
   background: linear-gradient(135deg, var(--tint) 0%, #F6FAFB 55%, var(--surface) 100%);
 }
-.welcome-hero-body { margin-block: auto; padding-block: 1rem; }
-.welcome-hero h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); margin: .2rem 0 .6rem; color: var(--navy); }
-.welcome-lead { max-width: 38rem; font-size: 1.1rem; margin: 0 auto 1.5rem; }
+.story-panel h1, .story-h { font-size: clamp(1.9rem, 4.5vw, 3rem); line-height: 1.1; margin: .25rem 0 .75rem; color: var(--navy); }
+.story-upload .story-h { font-size: 1.6rem; }
+.story-lead { max-width: 38rem; font-size: 1.15rem; margin: 0 auto 1.25rem; }
+.story-sub { margin: 0 auto; color: var(--teal-ink); font-weight: 600; }
+.story-mark { display: grid; place-items: center; width: 3.25rem; height: 3.25rem; font-size: 1.5rem; margin: 0 auto .9rem; border-radius: 16px; }
+.story-upload { width: 100%; text-align: left; }
 .welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .75rem; }
-.welcome-h { text-align: center; margin: 2.25rem 0 .9rem; font-size: 1.3rem; color: var(--navy); }
+
+/* ---- Boxes ---------------------------------------------------------------- */
+.welcome-h { text-align: center; margin: 0 0 .5rem; font-size: clamp(1.4rem, 3vw, 1.9rem); color: var(--navy); }
+.welcome-features, .welcome-steps {
+  list-style: none; margin: 0; padding: 0; width: 100%;
+  display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+.story-narrow .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
 .welcome-features .card, .welcome-steps .card { text-align: center; height: 100%; }
-.welcome-features, .welcome-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
-.welcome-features { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
-.welcome-steps { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
 .welcome-features h3, .welcome-steps h3 { margin: .5rem 0 .25rem; font-size: 1.05rem; color: var(--navy); }
 .welcome-steps h3 { margin-top: 0; }
 .welcome-features p, .welcome-steps p { margin: 0; }
@@ -31,38 +52,59 @@
   background: linear-gradient(135deg, var(--teal-ink), var(--navy)); color: #fff; font-weight: 800;
 }
 
-/* Uploader home: no sidebar, everything centred in a narrower column. */
-.welcome-narrow { max-width: 760px; margin-inline: auto; }
-.welcome-narrow .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
-.welcome-back { text-align: center; margin: 0 0 1rem; }
-.welcome-back a { font-weight: 600; text-decoration: none; }
-.welcome-back a:hover { text-decoration: underline; }
-
-/* ---- "Scroll to see more" cue ------------------------------------------- */
-.welcome-cue {
+/* ---- "Scroll to see more" cue -------------------------------------------- */
+.story-cue {
   display: inline-flex; flex-direction: column; align-items: center; gap: .1rem;
   padding: .4rem .9rem; border-radius: 999px; font-size: .85rem; font-weight: 600;
   color: var(--teal-ink); text-decoration: none;
   transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
-.welcome-cue:hover { color: var(--navy); background: rgba(130, 172, 182, .18); }
-.welcome-cue-arrow { animation: cue-bob 1.8s ease-in-out infinite; }
+.story-cue:hover { color: var(--navy); background: rgba(130, 172, 182, .18); }
+.story-cue-arrow { animation: cue-bob 1.8s ease-in-out infinite; }
 @keyframes cue-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
-.welcome-more { scroll-margin-top: 1rem; }
 
-/* ---- Scroll reveal --------------------------------------------------------
-   Only active when app.js adds .js-reveal to <html> (JS works, the browser has
-   IntersectionObserver, and reduce motion is off). Without it everything is
-   simply visible. The reveal moves the <li>/<h2>; hover lift stays on the
-   inner .card, so the two transforms never fight. */
-.js-reveal [data-reveal] {
-  opacity: 0; transform: translateY(28px);
-  transition: opacity 500ms var(--ease), transform 600ms cubic-bezier(.2, .7, .2, 1);
-  transition-delay: calc(var(--i, 0) * 110ms);
+/* ---- Scroll-driven reveal --------------------------------------------------
+   app.js toggles .is-in as each box crosses its own line on screen (later
+   boxes need to scroll a bit further), and removes it again when the box
+   drops back below that line, so scrolling up reverses the story. The
+   reveal moves the <li>/panel; the hover lift stays on the inner .card. */
+.story-ready [data-reveal] {
+  opacity: 0; transform: translateY(32px);
+  transition: opacity 450ms var(--ease), transform 550ms cubic-bezier(.2, .7, .2, 1);
 }
-.js-reveal [data-reveal].is-revealed { opacity: 1; transform: none; }
+.story-ready [data-reveal].is-in,
+.story-ready [data-reveal]:focus-within { opacity: 1; transform: none; }
+
+/* ---- Sidebar on the recruiter home page -----------------------------------
+   Hidden until the story has been read once in this tab (.story-pending is set
+   by a tiny script in <head>, and removed at the end or by "Skip intro"). The
+   space stays reserved so nothing jumps when it slides in. */
+.sidebar { transition: width var(--med) var(--ease), box-shadow var(--med) var(--ease), transform 350ms var(--ease), visibility 0s; }
+.story-pending .sidebar { transform: translateX(-105%); visibility: hidden; transition: transform 350ms var(--ease), visibility 0s 350ms; }
+@media (max-width: 720px) {
+  .story-pending .sidebar { transform: translateY(105%); }
+}
+
+.story-skip { display: none; }
+.story-pending .story-skip {
+  display: inline-flex; position: fixed; z-index: 40; right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  padding: .45rem 1rem; border-radius: 999px; font-size: .85rem; font-weight: 600;
+  background: var(--surface); color: var(--teal-ink); text-decoration: none;
+  box-shadow: var(--shadow-sm); border: 1px solid rgba(29, 64, 80, .1);
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--ease);
+}
+.story-pending .story-skip:hover { background: var(--tint); color: var(--navy); transform: translateY(-2px); }
+.story-end { height: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .js-reveal [data-reveal] { opacity: 1; transform: none; }
-  .welcome-cue-arrow { animation: none; }
+  .story-ready [data-reveal] { opacity: 1; transform: none; }
+  .story-pending .sidebar { transform: none; visibility: visible; }
+  .story-pending .story-skip { display: none; }
+  .story-cue-arrow { animation: none; }
 }
+
+/* ---- Upload page "back to home" link ------------------------------------- */
+.welcome-back { text-align: center; margin: 0 0 1rem; }
+.welcome-back a { font-weight: 600; text-decoration: none; }
+.welcome-back a:hover { text-decoration: underline; }

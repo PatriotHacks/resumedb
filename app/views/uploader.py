@@ -53,7 +53,7 @@ def _validate(name: str, email: str, headline: str, upload) -> list:
 @bp.route("/home")
 @require_role(Role.UPLOADER)
 def home():
-    return render_template("uploader/home.html", title="Welcome")
+    return render_template("uploader/home.html", title="Welcome", form={})
 
 
 @bp.route("/", methods=["GET", "POST"])

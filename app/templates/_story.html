@@ -1,0 +1,21 @@
+{# Shared pieces for the scroll-story home pages. #}
+{% macro salam_intro(next_id) -%}
+<section class="story-section story-first" id="story-salam" data-story-first>
+  <div class="story-panel card" data-reveal="0">
+    <span class="brand-mark story-mark" aria-hidden="true">S</span>
+    <span class="eyebrow">Get Hired Faster</span>
+    <h1>Salam Consulting</h1>
+    <p class="story-lead">Career and organizational development consulting with a personal touch.</p>
+    <p class="story-sub">Affordable coaching to help people get hired faster.</p>
+  </div>
+  {{ scroll_cue(next_id) }}
+</section>
+{%- endmacro %}
+
+{% macro scroll_cue(next_id) -%}
+<a class="story-cue" href="#{{ next_id }}">
+  <span>Scroll to see more</span>
+  <svg class="story-cue-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+       stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg>
+</a>
+{%- endmacro %}

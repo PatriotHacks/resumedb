@@ -1,34 +1,45 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
+{% from "_story.html" import salam_intro %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
 {% block content %}
-<div class="welcome-narrow">
-  <section class="welcome-hero card rise-in" data-welcome-intro>
-  <div class="welcome-hero-body">
-    <span class="eyebrow">Salam Consulting</span>
-    <h1>Add your resume</h1>
-    <p class="welcome-lead">Share your resume with Salam Consulting. A recruiter can then find it when a role fits your background.</p>
-    <div class="welcome-actions">
-      <a class="btn" href="{{ url_for('uploader.index') }}">{{ icon("upload", 18) }}Upload your resume</a>
+<div class="story story-narrow" data-story="uploader">
+  {{ salam_intro("story-uploader") }}
+
+  <section class="story-section" id="story-uploader">
+    <div class="story-panel card" data-reveal="0">
+      <span class="eyebrow">Resume uploader</span>
+      <h2 class="story-h">Add your resume</h2>
+      <p class="story-lead">Share your resume with Salam Consulting so a recruiter can find it when a role fits your background.</p>
+      <div class="welcome-actions">
+        <a class="btn" href="#upload">{{ icon("upload", 18) }}Upload your resume</a>
+      </div>
     </div>
-  </div>
-    <a class="welcome-cue" href="#more">
-      <span>Scroll to see more</span>
-      <svg class="welcome-cue-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg>
-    </a>
   </section>
 
-<div id="more" class="welcome-more">
-  <h2 class="welcome-h" data-reveal>How it works</h2>
-  <ol class="welcome-steps">
-    <li data-reveal style="--i: 0"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
-      <div><h3>Choose a file</h3><p>Pick a PDF or Word (.docx) resume.</p></div></div></li>
-    <li data-reveal style="--i: 1"><div class="card lift"><span class="welcome-num" aria-hidden="true">2</span>
-      <div><h3>Upload it</h3><p>Add your name and email, then send it in.</p></div></div></li>
-    <li data-reveal style="--i: 2"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
-      <div><h3>Check what was read</h3><p>See the details we picked up from your resume.</p></div></div></li>
-  </ol>
-  </div>
+  <section class="story-section" id="story-how">
+    <h2 class="welcome-h" data-reveal="0">How it works</h2>
+    <ol class="welcome-steps">
+      <li data-reveal="1"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
+        <div><h3>Choose a file</h3><p>Pick a PDF or Word (.docx) resume.</p></div></div></li>
+      <li data-reveal="2"><div class="card lift"><span class="welcome-num" aria-hidden="true">2</span>
+        <div><h3>Upload it</h3><p>Add your name and email, then send it in.</p></div></div></li>
+      <li data-reveal="3"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
+        <div><h3>Check what was read</h3><p>See the details we picked up from your resume.</p></div></div></li>
+    </ol>
+  </section>
+
+  <section class="story-section story-last" id="upload">
+    <div class="card uploader story-upload" data-reveal="0">
+      <div class="up-head">
+        <span class="up-badge" aria-hidden="true">{{ icon("upload", 26) }}</span>
+        <h2 class="story-h">Upload your resume</h2>
+        <p class="muted">Upload a <strong>PDF</strong> or <strong>Word (.docx)</strong> file, up to
+          <strong>10 MB</strong>. Scanned images and old .doc files can't be read.</p>
+      </div>
+      {% include "uploader/_form.html" %}
+    </div>
+    <div id="story-end" class="story-end" data-story-end tabindex="-1"></div>
+  </section>
 </div>
 {% endblock %}

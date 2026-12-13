@@ -80,10 +80,22 @@ def test_welcome_is_default_for_staff_and_highlights_home_only(client):
 def test_uploader_home_has_no_staff_links_and_upload_links_back(client):
     as_role(client, "uploader")
     page = client.get("/upload/home").get_data(as_text=True)
-    assert "Upload your resume" in page and 'href="/upload/"' in page
+    assert "Upload your resume" in page and 'action="/upload/"' in page and 'name="resume"' in page
+    assert "Salam Consulting" in page and "Get Hired Faster" in page
     assert 'class="sidebar"' not in page
     for bad in ("/recruiter", "href=\"/welcome", "Job match", "Library"):
         assert bad not in page
     assert 'href="/upload/home"' in client.get("/upload/").get_data(as_text=True)
     as_role(client, "recruiter")
     assert client.get("/upload/home").status_code == 403
+
+
+def test_recruiter_home_story_order_and_skip_link(client):
+    as_role(client, "recruiter")
+    page = client.get("/welcome/").get_data(as_text=True)
+    order = [page.index(t) for t in ("Get Hired Faster", "Browse library", "What it does", "How it works")]
+    assert order == sorted(order)
+    assert "Skip intro" in page and 'href="#story-end"' in page
+    assert "story-pending" in page  # head script that hides the sidebar until the end
+    # Other pages never hide the sidebar.
+    assert "story-pending" not in client.get("/recruiter/").get_data(as_text=True)

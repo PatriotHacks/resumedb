@@ -17,50 +17,7 @@
       </p>
     </div>
 
-    <form class="stack" method="post" enctype="multipart/form-data"
-          action="{{ url_for('uploader.index') }}">
-      <div class="field">
-        <label for="resume">Resume file</label>
-        {# The real file input covers the whole drop area (invisibly), so clicking,
-           tapping, keyboard and drag-and-drop all work; app.js only adds the
-           highlight and shows the chosen file name. #}
-        <div class="dropzone" data-dropzone>
-          <input type="file" id="resume" name="resume" required
-                 aria-describedby="resume-hint resume-chosen"
-                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-          <div class="dropzone-body" aria-hidden="true">
-            <span class="dropzone-icon">{{ icon("file", 30) }}</span>
-            <p class="dropzone-title">Drag and drop your resume here</p>
-            <p class="dropzone-sub">or <span class="dropzone-browse">browse your files</span></p>
-          </div>
-          <p class="dropzone-file" id="resume-chosen" data-dropzone-file aria-live="polite"></p>
-        </div>
-        <span class="muted hint" id="resume-hint">PDF or .docx, max 10 MB.</span>
-      </div>
-
-      <div class="up-grid">
-        <div class="field">
-          <label for="name">Full name</label>
-          <input type="text" id="name" name="name" required maxlength="120"
-                 autocomplete="name" value="{{ form.name or '' }}">
-        </div>
-        <div class="field">
-          <label for="email">Email</label>
-          <input type="email" id="email" name="email" required maxlength="254"
-                 autocomplete="email" value="{{ form.email or '' }}">
-        </div>
-      </div>
-      <span class="muted hint up-email-hint">We use your email to recognise you if you upload a newer version later.</span>
-      <div class="field">
-        <label for="headline">Headline <span class="muted">(optional)</span></label>
-        <input type="text" id="headline" name="headline" maxlength="120"
-               placeholder="e.g. Data Engineer" value="{{ form.headline or '' }}">
-        <span class="muted hint">Leave blank and we'll try to pick it up from your resume.</span>
-      </div>
-      <div class="up-submit">
-        <button class="btn" type="submit">{{ icon("upload", 18) }}Upload resume</button>
-      </div>
-    </form>
+    {% include "uploader/_form.html" %}
   </div>
   </div>
 </div>
