@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from typing import List, Optional
 
 from .skills import CERTIFICATIONS, SKILLS
+from .titles import classify_title
 from .text import (EDUCATION_LEVELS, YEARS_RE, canonical_cert, canonical_skill, clean_job_text,
                    education_level, find_terms, term_pattern, to_number)
 
@@ -27,9 +28,34 @@ OR_SEP = " or "
 _OR_SPLIT = re.compile(r"\s+or\s+", re.I)
 
 
+# "At least two of AWS, Docker, Kubernetes, Terraform" is stored as
+# "At least 2 of: AWS, Docker, Kubernetes, Terraform" (still ONE requirement).
+_AT_LEAST_VALUE = re.compile(r"^\s*at\s+least\s+(\d+)\s+of:\s*(.+)$", re.I)
+
+
+def skill_spec(value: str):
+    """(how many are needed, options) for a skill requirement:
+    "Python" -> (1, ["Python"]); "Django or Flask" -> (1, ["Django", "Flask"]);
+    "At least 2 of: AWS, Docker, Terraform" -> (2, ["AWS", "Docker", "Terraform"])."""
+    m = _AT_LEAST_VALUE.match(value or "")
+    if m:
+        options = [p.strip() for p in m.group(2).split(",") if p.strip()]
+        return max(1, min(int(m.group(1)), len(options))), options
+    return 1, [p.strip() for p in _OR_SPLIT.split(value or "") if p.strip()]
+
+
 def skill_options(value: str) -> List[str]:
     """["Django", "Flask"] for "Django or Flask"; [value] for a single skill."""
-    return [p.strip() for p in _OR_SPLIT.split(value or "") if p.strip()]
+    return skill_spec(value)[1]
+
+
+def format_skill_group(needed: int, names: List[str]) -> str:
+    """The stored text for a group where `needed` of `names` are required."""
+    names = list(dict.fromkeys(names))
+    if needed <= 1 or len(names) < 2:
+        return OR_SEP.join(names)
+    return f"At least {min(needed, len(names))} of: " + ", ".join(names)
+
 
 WEIGHTS = {
     ("skill", MUST): 3.0,
@@ -96,8 +122,11 @@ class JobRequirements:
         out: List[Requirement] = []
         title_words = title_keywords(self.title)
         if title_words:
+            # (topic words, role nouns, "software" for software developer/engineer titles)
+            family = "software" if classify_title(self.title)[0] in ("exact", "related") else ""
             out.append(Requirement("title", "title", f"Role fit: {self.title}", MUST,
-                                   WEIGHTS[("title", MUST)], (title_words, title_role_nouns(self.title))))
+                                   WEIGHTS[("title", MUST)],
+                                   (title_words, title_role_nouns(self.title), family)))
         for imp, skills in ((MUST, self.must_have_skills), (NICE, self.nice_to_have_skills)):
             for s in skills:
                 out.append(Requirement(f"skill:{s.lower()}", "skill", s, imp, WEIGHTS[("skill", imp)], s))
@@ -326,6 +355,63 @@ def _guess_title(job_text: str) -> str:
     return ""
 
 
+def _is_choice_intro(line: str) -> bool:
+    """A line like "Experience with at least two of the following:" that ends
+    before its list starts (the options follow as bullets)."""
+    if not (line.endswith(":") or re.search(r"\bfollowing\W*$", line, re.I)):
+        return False
+    quants = _quantifier_matches(line)
+    return bool(quants) and not _skill_spans(line[quants[-1][0]:], with_go=True)
+
+
+def _is_skill_item(line: str) -> bool:
+    """A bullet that is just a skill ("Docker", "Terraform;", "Amazon Web Services (AWS)")."""
+    if not line or len(line) > 60:
+        return False
+    spans = _skill_spans(line, with_go=True)
+    if not spans:
+        return False
+    rest = line
+    for start, end, _ in sorted(spans, reverse=True):
+        rest = rest[:start] + " " + rest[end:]
+    rest = re.sub(r"\([^)]*\)", " ", rest)
+    rest = _LIST_WORDS.sub(" ", rest)
+    return len(re.findall(r"[A-Za-z0-9]+", rest)) <= 2
+
+
+def _merge_choice_lists(raw_lines):
+    """Stripped lines, with a bulleted "at least N of the following:" list joined
+    onto its intro line ("... following: AWS, Docker, Kubernetes") so it is read
+    like the inline version. The list ends at the first line that isn't just a
+    skill, or at a blank line. If the options are indented under the intro,
+    a following bullet at the intro's own level is a separate requirement."""
+    indent = lambda raw: len(raw) - len(raw.lstrip(" \t"))  # noqa: E731
+    out, i = [], 0
+    while i < len(raw_lines):
+        line = raw_lines[i].strip(_BULLET)
+        if line and _is_choice_intro(line):
+            base = indent(raw_lines[i])
+            items, j, nested = [], i + 1, None
+            while j < len(raw_lines) and raw_lines[j].strip():
+                item = raw_lines[j].strip(_BULLET)
+                if not _is_skill_item(item):
+                    break
+                deeper = indent(raw_lines[j]) > base
+                if nested is None:
+                    nested = deeper
+                if nested and not deeper:
+                    break
+                items += [sp[2] for sp in _skill_spans(item, with_go=True)]
+                j += 1
+            if items:
+                out.append(line.rstrip(": ") + ": " + ", ".join(dict.fromkeys(items)))
+                i = j
+                continue
+        out.append(line)
+        i += 1
+    return out
+
+
 def _split_contexts(job_text: str):
     """Yield (context, line, source) for each line of the job text.
 
@@ -341,7 +427,7 @@ def _split_contexts(job_text: str):
     description still works. A line that itself says "preferred" / "a plus" is
     nice-to-have wherever it is.
     """
-    lines = [raw.strip(_BULLET) for raw in job_text.splitlines()]
+    lines = _merge_choice_lists(job_text.splitlines())
     has_must_section = any((h := _heading(l)) and h[0] == MUST for l in lines if l)
     default = NICE if has_must_section else MUST
     section, source = default, "default"
@@ -376,9 +462,43 @@ def _mask_certs(text: str) -> str:
 
 _OR_BETWEEN = re.compile(r"^\s*,?\s*(?:or|either)\s*$", re.I)
 
-# Words that say "any one of these is enough".
-_QUANTIFIER = re.compile(
-    r"\b(?:at\s+least\s+(?:one|1)|one\s+or\s+more|any\s+(?:one\s+)?of|one\s+of|either)\b", re.I)
+# Words that say how many of a list are needed: "at least one", "one or more",
+# "any of", "at least two of", "3 or more of", "any two of", "two of the following".
+_NUMBER_WORDS_Q = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                   "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+_COUNT = r"(\d{1,2}|" + "|".join(_NUMBER_WORDS_Q) + r")"
+# Not a count of skills: "at least 2 years of ...", "3 months", "5%".
+_NOT_UNIT = r"(?!\s*\+?\s*(?:years?|yrs?|months?|weeks?|days?|hours?|%|percent|degrees?)\b)"
+_QUANTIFIERS = [
+    re.compile(r"\bat\s+least\s+" + _COUNT + r"\b" + _NOT_UNIT, re.I),
+    re.compile(r"\b(?:a\s+)?minimum\s+of\s+" + _COUNT + r"\b" + _NOT_UNIT, re.I),
+    re.compile(r"\b" + _COUNT + r"\s+or\s+more\b" + _NOT_UNIT, re.I),
+    re.compile(r"\bany\s+" + _COUNT + r"\s+of\b", re.I),
+    re.compile(r"\b" + _COUNT + r"\s+of\s+the\s+following\b", re.I),
+    re.compile(r"\b" + _COUNT + r"\s+of\b" + _NOT_UNIT, re.I),
+    re.compile(r"\b(?:any\s+(?:one\s+)?of|either)\b", re.I),     # no number: any one is enough
+]
+
+
+def _count(word: str) -> int:
+    word = word.lower()
+    return int(word) if word.isdigit() else _NUMBER_WORDS_Q[word]
+
+
+def _quantifier_matches(text: str):
+    """[(end_position, needed)] for every count phrase in text, in order."""
+    found = {}
+    for pat in _QUANTIFIERS:
+        for m in pat.finditer(text):
+            needed = _count(m.group(1)) if m.groups() else 1
+            # Drop a trailing "of" from the span so it stays inside the phrase.
+            tail = re.match(r"\s+of\b", text[m.end():])
+            end = m.end() + (tail.end() if tail else 0)
+            if m.start() not in found or end > found[m.start()][0]:
+                found[m.start()] = (end, max(1, needed))
+    return [found[k] for k in sorted(found)]
+
+
 # Words that introduce a list of examples.
 _INTRO = re.compile(r"\b(?:such\s+as|e\.g\.?|i\.e\.|including|for\s+(?:example|instance)|like)\b", re.I)
 _LIST_WORDS = re.compile(r"\b(?:and/or|and|or|as\s+well\s+as)\b|[,/&]", re.I)
@@ -424,65 +544,78 @@ def _runs(clause: str, spans):
 
 
 def _skill_groups(clause: str):
-    """Yield skill-name lists found in one sentence: a list with more than one
-    name is an either-of requirement (any one is enough), a one-name list is a
-    plain requirement.
+    """Yield (needed, names) for each list of skills in one sentence.
 
-    Either-of groups come from:
-      * "at least one", "one or more", "any of", "one of", "either" followed
-        by a list (and / or / commas): the whole list is one requirement;
+    needed is how many of the names are required. A plain skill is (1, [name]).
+    An either-of group is (1, [a, b, ...]): any one is enough. A count group,
+    "at least two of AWS, Docker, Kubernetes, Terraform", is (2, [...]).
+    A group of N names that needs N is not a group: each name is required.
+
+    Groups come from:
+      * a count phrase ("at least N", "N or more", "any of", "any N of", "N of
+        the following", "one of", "either") followed by a list (commas, "and",
+        "or", "/"): the whole list is one requirement;
       * "such as", "e.g.", "including", "like" followed by a list that
         contains "or": the examples are alternatives;
       * two skills joined directly by "or" ("Django or Flask").
     Everything else, including a plain "and" list or "such as A, B and C",
     stays one requirement per skill. Commas alone never merge skills, so in
     "Python, Django or Flask" Python is still required on its own."""
-    quant = _QUANTIFIER.search(clause)
+    quants = _quantifier_matches(clause)
     intro = _INTRO.search(clause)
-    spans = _skill_spans(clause, with_go=bool(quant or intro))
+    spans = _skill_spans(clause, with_go=bool(quants or intro))
     runs = _runs(clause, spans)
     # A stray capitalised "Go" outside a list is just a word.
     runs = [r for r in runs if len(r) > 1 or r[0][2] != "Golang"]
     prev_end = 0
     for run in runs:
         start, end = run[0][0], run[-1][1]
-        names = [sp[2] for sp in run]
+        names = list(dict.fromkeys(sp[2] for sp in run))
         before = clause[prev_end:start]
+        offset = prev_end
         prev_end = end
-        q = [m for m in _QUANTIFIER.finditer(before)]
+        q = [(e - offset, n) for e, n in quants if offset <= e - 0 <= start and e - offset <= len(before)]
         i = [m for m in _INTRO.finditer(before)]
         has_or = any(_OR_WORD.search(clause[a[1]:b[0]]) for a, b in zip(run, run[1:]))
-        if q and len(before) - q[-1].end() <= 120:
-            yield list(dict.fromkeys(names))          # "at least one of ..."
+        if q and len(before) - q[-1][0] <= 120:
+            needed = q[-1][1]
+            if needed >= len(names):
+                for name in names:                    # "at least 3 of A, B, C": all of them
+                    yield 1, [name]
+            else:
+                yield needed, names                   # "at least two of ..."
         elif i and has_or and not before[i[-1].end():].strip(" :(,"):
-            yield list(dict.fromkeys(names))          # "such as A, B or C"
+            yield 1, names                            # "such as A, B or C"
         else:
             group = run[:1]                           # legacy: "A or B" next to each other
             for prev, cur in zip(run, run[1:]):
                 if _OR_BETWEEN.match(clause[prev[1]:cur[0]]):
                     group.append(cur)
                 else:
-                    yield list(dict.fromkeys(g[2] for g in group))
+                    yield 1, list(dict.fromkeys(g[2] for g in group))
                     group = [cur]
-            yield list(dict.fromkeys(g[2] for g in group))
+            yield 1, list(dict.fromkeys(g[2] for g in group))
 
 
 def _find_skills(text: str) -> List[str]:
-    """Skill requirements in text, as single names or either-of groups joined
-    with OR_SEP (see `_skill_groups` for what makes a group)."""
+    """Skill requirements in text: single names, either-of groups ("A or B") and
+    count groups ("At least 2 of: A, B, C, D"); see `_skill_groups`."""
     singles, groups = set(), []
     for line in text.splitlines():
         for clause in _SENTENCE_SPLIT.split(line):
-            for names in _skill_groups(clause):
+            for needed, names in _skill_groups(clause):
                 if len(names) == 1:
                     singles.add(names[0])
                 else:
-                    joined = OR_SEP.join(names)
+                    joined = format_skill_group(needed, names)
                     if joined not in groups:
                         groups.append(joined)
     # Keep single skills in dictionary order (stable, readable), then groups.
-    return [s for s in SKILLS if s in singles] + [g for g in groups
-                                                  if not any(o in singles for o in skill_options(g))]
+    # An either-of group is redundant if one of its options is required on its
+    # own (anyone meeting that already meets the group); a count group is not.
+    keep = [g for g in groups
+            if skill_spec(g)[0] > 1 or not any(o in singles for o in skill_options(g))]
+    return [s for s in SKILLS if s in singles] + keep
 
 
 _EQUIVALENT_EXPERIENCE = re.compile(
@@ -557,7 +690,8 @@ def normalise(req: JobRequirements) -> JobRequirements:
         seen, out = {e.lower() for e in exclude}, []
         for n in names:
             # "Django or Flask" stays an either-of requirement, each option canonicalised.
-            c = OR_SEP.join(dict.fromkeys(canonical_skill(p) for p in skill_options(n)))
+            needed, options = skill_spec(n)
+            c = format_skill_group(needed, [canonical_skill(p) for p in options])
             if c and c.lower() not in seen:
                 seen.add(c.lower())
                 out.append(c)

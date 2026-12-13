@@ -87,6 +87,15 @@ text similarity.
    - "at least one of ...", "one or more of ...", "any of ...";
    - "such as A, B, C or D" (a list of examples containing "or").
 
+   **"At least N of":** "at least two of the following: AWS, Docker,
+   Kubernetes, Terraform" (N in words or digits; "N or more of", "any N of",
+   "N of the following"; inline or as bullets) is ONE requirement shown as
+   "At least 2 of: AWS, Docker, Kubernetes, Terraform". Credit is
+   `(items the candidate has) / N`, capped at 1: two or more = met, one of two =
+   half (partly met), none = missing. The reason lists which ones they have
+   and which are missing. If N equals the list length, each item is just
+   required. "At least 2 years of ..." is experience, not a count.
+
    A plain "and" list ("Docker, Kubernetes and AWS") still requires every
    item.
 
@@ -106,17 +115,24 @@ text similarity.
 
    **Degree "or equivalent practical experience":** a candidate with no degree
    but at least 2 years of experience gets full credit for that line
-   (`EQUIVALENT_EXPERIENCE_YEARS` in `scoring.py`). "or a related field" does
+   (`EQUIVALENT_EXPERIENCE_YEARS` in `scoring.py`), as long as the experience
+   is relevant: they must also match at least one skill or the role. "or a related field" does
    not count as an experience clause.
    Citation markers like "[1]" and links are removed first.
    The job title is found in the text ("Join Amazon as a Software Development
    Engineer", "Job title: ...", a short first line), never from a section
    heading such as "Role Summary". Generic words like "Engineer" don't count as
    a match on their own, and if no title is found, role fit is left out of the
-   score. "Software Engineer" and "Software Developer" fully match "Software
-   Development Engineer" (engineer, developer and development are
-   interchangeable); a different field ("Mechanical Engineer") scores 0 and the
-   right field with a different role ("Software Tester") gets half.
+   score. For software titles ("Senior Software Engineer", "Backend Engineer"),
+   role fit looks at the candidate's job titles (headline and short title-like
+   lines, never bullets or sentences) in `app/services/matching/titles.py`:
+   - a software engineer / developer title is a full match;
+   - backend, frontend, full-stack, web, mobile, DevOps, data, "Python
+     developer" or a bare "developer" is related: 0.75 (1.0 if the job asks for
+     that same specialty);
+   - something in the software field that isn't engineering ("Software
+     Tester") gets 0.5;
+   - mechanical/civil/sales engineers and any manager title score 0.
 2. **Resumes are redacted first.** Before any scoring, the candidate's name,
    email, phone, street address, location and links are removed. Photos never
    get in, because only text is extracted. Scoring code never receives those

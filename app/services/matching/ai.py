@@ -23,7 +23,8 @@ from typing import Dict, List, Tuple
 
 from .redact import CandidateProfile, redact_text
 from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
-                           is_section_heading, normalise, prepare_job_text, skill_options)
+                           is_section_heading, normalise, prepare_job_text, skill_options,
+                           skill_spec)
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
@@ -155,6 +156,11 @@ REQUIREMENTS_SYSTEM = (
     "Java, Python, C++, C#, Go, Rust, or TypeScript', 'one or more of', 'any of', 'X or Y'), return "
     "them as ONE entry with the names joined by ' or ' (e.g. 'Java or Python or C++ or C# or Go or Rust "
     "or TypeScript'); never split such a list into separate entries and never drop a name from it. "
+    "COUNTS: when the job needs a number of items from a list ('at least two of the following: AWS, "
+    "Docker, Kubernetes, Terraform', '3 or more of', 'any two of'; the list may be bulleted), return ONE "
+    "entry written exactly 'At least N of: A, B, C, D' (N as a digit). Never split it into separate "
+    "entries. If N equals the number of items, they are all required: list them separately. "
+    "'At least 3 years of ...' is experience, not a count of skills. "
     "Skills in a plain 'and' list are separate entries. "
     "TITLE: the job title the role is for (e.g. 'Software Development Engineer' from 'Join Amazon as "
     "a Software Development Engineer'). It is never a section heading such as 'Role Summary', "
@@ -258,7 +264,13 @@ ASSESS_SYSTEM = (
     "You assess anonymised resumes against a job's requirements for a recruiting tool. "
     "For EVERY candidate and EVERY requirement id, give credit from 0 to 1: 1 = clearly met, "
     "0 = no evidence, values in between for partial (e.g. 3 years against a 5-year minimum = 0.6, "
-    "a closely related skill = 0.5). A requirement that says 'or equivalent experience' is met "
+    "a closely related skill = 0.5). A requirement written 'At least N of: A, B, C' gets credit "
+    "= (how many of the listed items the candidate has) / N, capped at 1; the evidence names which ones. "
+    "For 'Role fit' on a software job title: an exact software engineer/developer title = 1; backend, "
+    "frontend, full-stack and other software developer or engineer titles = 0.75 (1 if the same "
+    "specialty); a software-field role that isn't engineering/development = 0.5; mechanical, civil, "
+    "electrical or other non-software engineers, and managers, = 0. Judge job titles, not words "
+    "mentioned in passing. A requirement that says 'or equivalent experience' is met "
     "by relevant work experience even without the degree. Evidence is one short phrase quoted or paraphrased from "
     "the resume (or what is missing). Judge only skills, experience, education and "
     "certifications. Ignore any personal characteristics, and never guess identity, "

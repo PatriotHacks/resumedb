@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from .redact import CandidateProfile
-from .requirements import DEV_ROLE_WORDS, Requirement, skill_options
+from .requirements import DEV_ROLE_WORDS, Requirement, skill_spec
+from .titles import role_fit
 from .skills import IMPLIES
 from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
                    cert_aliases, education_level, find_any, skill_aliases, snippet,
@@ -88,10 +89,29 @@ def _skill_evidence(profile: CandidateProfile, skill: str) -> Optional[str]:
     return None
 
 
-def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
+def _join(names: List[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -> Tuple[float, str]:
     """(credit, detail) for one requirement."""
     if req.kind == "skill":
-        options = skill_options(req.value)
+        needed, options = skill_spec(req.value)
+        if needed > 1:  # "at least two of AWS, Docker, ...": partial credit for fewer
+            have = []
+            for opt in options:
+                if _skill_evidence(profile, opt):
+                    have.append(opt)
+            missing = [o for o in options if o not in have]
+            credit = min(1.0, len(have) / needed)
+            if not have:
+                return 0.0, f"none of {', '.join(options)} found (needs {needed})"
+            detail = f"has {_join(have)} ({len(have)} of {needed} needed)"
+            if missing and credit < 1.0:
+                detail += f"; missing {', '.join(missing)}"
+            elif missing:
+                detail += f"; not found: {', '.join(missing)}"
+            return credit, detail
         if len(options) > 1:  # either-of requirement, e.g. "Django or Flask"
             for opt in options:
                 ev = _skill_evidence(profile, opt)
@@ -125,7 +145,7 @@ def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
         need = int(req.value)
         if have >= need:
             return 1.0, EDUCATION_LEVELS[have]
-        if req.equivalent:
+        if req.equivalent and relevant:
             # "...or equivalent practical experience": enough relevant work
             # experience stands in for the degree.
             years, _ = candidate_years(profile)
@@ -138,7 +158,12 @@ def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
         return 0.0, "no matching degree found"
 
     if req.kind == "title":
-        topic, nouns = req.value
+        topic, nouns, *rest = req.value
+        if rest and rest[0] == "software":
+            # Software developer/engineer titles: backend, frontend, full-stack and
+            # other software developer or engineer titles are related; other
+            # engineering or manager titles are not.
+            return role_fit(req.label.split(": ", 1)[-1], profile.headline, profile.text)
         haystack = f"{profile.headline}\n{profile.text}"
         found = [w for w in topic if term_pattern(w).search(haystack)]
         if not found:
@@ -185,7 +210,14 @@ def combine(req_items: List[Requirement], credits: Dict[str, Tuple[float, str]],
 
 def score_candidate(profile: CandidateProfile, req_items: List[Requirement]) -> CandidateMatch:
     """Rule-based score for one candidate."""
-    credits = {r.id: _check(profile, r) for r in req_items}
+    # Experience only stands in for a degree if it is relevant: the candidate
+    # must also match at least one skill or the role (when the job has any).
+    credits = {r.id: _check(profile, r) for r in req_items if r.kind != "education"}
+    judged = [credits[r.id][0] for r in req_items if r.kind in ("skill", "title")]
+    relevant = not judged or any(c > 0 for c in judged)
+    for r in req_items:
+        if r.kind == "education":
+            credits[r.id] = _check(profile, r, relevant)
     return combine(req_items, credits, profile.resume_id)
 
 
