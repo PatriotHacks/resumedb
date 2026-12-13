@@ -22,7 +22,7 @@ from app.data.models import Resume
 from . import ai
 from .ai import AIError
 from .redact import build_profile
-from .requirements import JobRequirements, Requirement, extract_requirements
+from .requirements import JobRequirements, Requirement, extract_requirements, prepare_job_text
 from .scoring import CandidateMatch, combine, rank_key, score_candidate
 
 __all__ = ["MatchReport", "CandidateMatch", "JobRequirements", "match_job"]
@@ -43,7 +43,9 @@ class MatchReport:
 
 def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchReport:
     """Rank `resumes` against `job_text`. Raises ValueError if job_text is empty."""
-    job_text = (job_text or "").strip()
+    # Citation markers ("[1] (https://...)"), links and markdown marks carry no
+    # requirements; drop them before either matcher (rules or AI) reads the text.
+    job_text = prepare_job_text(job_text or "").strip()
     if not job_text:
         raise ValueError("Please paste a job description or upload a file.")
 

@@ -22,7 +22,8 @@ import urllib.request
 from typing import Dict, List, Tuple
 
 from .redact import CandidateProfile, redact_text
-from .requirements import Certification, JobRequirements, Requirement, normalise
+from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
+                           is_section_heading, normalise, prepare_job_text, skill_options)
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
@@ -141,7 +142,18 @@ REQUIREMENTS_SYSTEM = (
     "You turn job descriptions into structured hiring requirements for a recruiting tool. "
     "Use short canonical skill names (e.g. 'Python', 'PostgreSQL', 'Kubernetes'). "
     "Must-have = stated as required or essential, or core to the role; nice-to-have = "
-    "preferred, bonus, 'a plus'. min_years is the minimum total years of relevant experience "
+    "preferred, bonus, 'a plus'. Anything listed under a 'Preferred Qualifications' (or similar "
+    "'preferred' / 'nice to have' / 'bonus') heading is nice-to-have, never must-have. "
+    "ALTERNATIVES: when the job accepts any one of several skills ('at least one language such as "
+    "Java, Python, C++, C#, Go, Rust, or TypeScript', 'one or more of', 'any of', 'X or Y'), return "
+    "them as ONE entry with the names joined by ' or ' (e.g. 'Java or Python or C++ or C# or Go or Rust "
+    "or TypeScript'); never split such a list into separate entries and never drop a name from it. "
+    "Skills in a plain 'and' list are separate entries. "
+    "TITLE: the job title the role is for (e.g. 'Software Development Engineer' from 'Join Amazon as "
+    "a Software Development Engineer'). It is never a section heading such as 'Role Summary', "
+    "'Job Description' or 'Qualifications'; return an empty string if the text has no job title. "
+    "Ignore citation markers like [1] and links. "
+    "min_years is the minimum total years of relevant experience "
     "(null if not stated). Put certifications in 'certifications', not in skills. "
     "other_requirements holds other concrete, checkable must-haves (e.g. domain experience) "
     "as short phrases; leave out perks, company description and soft fluff. "
@@ -151,6 +163,7 @@ REQUIREMENTS_SYSTEM = (
 
 
 def extract_requirements(job_text: str) -> JobRequirements:
+    job_text = prepare_job_text(job_text)   # no citation markers, links or markdown marks
     # The JD shouldn't contain candidate data, but strip contact details anyway.
     clean = redact_text(job_text)
     data = call_json(REQUIREMENTS_SYSTEM, f"Job description:\n<<<\n{clean}\n>>>", REQUIREMENTS_SCHEMA,
@@ -173,6 +186,39 @@ def extract_requirements(job_text: str) -> JobRequirements:
         )
     except (TypeError, ValueError, KeyError, AttributeError) as exc:
         raise AIError("the AI returned requirements in an unexpected shape") from exc
+    return _apply_rule_structure(normalise(req), job_text)
+
+
+def _apply_rule_structure(req: JobRequirements, job_text: str) -> JobRequirements:
+    """Keep the AI honest on structure the text states explicitly.
+
+    The model reads the job well but can still split "at least one of A, B, C"
+    into separate requirements, or promote a "Preferred Qualifications" skill
+    to must-have. The deterministic rules read the same text, so where they
+    found either-of groups or preferred-only skills, those win:
+      * an either-of group becomes ONE requirement (its names are removed from
+        the AI's separate entries);
+      * a skill the rules found only under a preferred/nice-to-have heading is
+        nice-to-have.
+    A heading is never a job title."""
+    if is_section_heading(req.title):
+        req.title = ""
+    rules = rule_extract(job_text)
+    canon = lambda names: {o.lower() for n in names for o in skill_options(n)}  # noqa: E731
+
+    for importance, groups in (("must", [g for g in rules.must_have_skills if len(skill_options(g)) > 1]),
+                               ("nice", [g for g in rules.nice_to_have_skills if len(skill_options(g)) > 1])):
+        for group in groups:
+            opts = {o.lower() for o in skill_options(group)}
+            req.must_have_skills = [x for x in req.must_have_skills if not ({o.lower() for o in skill_options(x)} & opts)]
+            req.nice_to_have_skills = [x for x in req.nice_to_have_skills if not ({o.lower() for o in skill_options(x)} & opts)]
+            (req.must_have_skills if importance == "must" else req.nice_to_have_skills).append(group)
+
+    only_nice = canon(rules.nice_to_have_skills) - canon(rules.must_have_skills)
+    moved = [x for x in req.must_have_skills if len(skill_options(x)) == 1 and x.lower() in only_nice]
+    if moved:
+        req.must_have_skills = [x for x in req.must_have_skills if x not in moved]
+        req.nice_to_have_skills += moved
     return normalise(req)
 
 

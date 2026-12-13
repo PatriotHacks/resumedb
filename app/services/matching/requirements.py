@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from typing import List, Optional
 
 from .skills import CERTIFICATIONS, SKILLS
-from .text import (EDUCATION_LEVELS, YEARS_RE, canonical_cert, canonical_skill,
+from .text import (EDUCATION_LEVELS, YEARS_RE, canonical_cert, canonical_skill, clean_job_text,
                    education_level, find_terms, term_pattern, to_number)
 
 MUST, NICE = "must", "nice"
@@ -136,14 +136,56 @@ _TITLE_STOPWORDS = {
 }
 
 
+# Job-title words that name a kind of position but not the kind of work
+# ("Engineer" fits almost any technical resume), so on their own they don't
+# count as a match for the role.
+GENERIC_TITLE_WORDS = {
+    "engineer", "engineers", "developer", "developers", "manager", "analyst", "specialist",
+    "consultant", "coordinator", "administrator", "officer", "assistant", "director",
+    "executive", "representative", "technician", "programmer", "professional",
+}
+
+_HEADING_PHRASES = {
+    "summary", "overview", "description", "responsibilities", "requirements", "qualifications",
+    "skills", "benefits", "perks", "duties", "details", "opportunity", "the role", "the job",
+    "the opportunity", "about", "about us", "about the role", "about the job", "about the team",
+    "about the company", "what you will do", "what youll do", "what you will need",
+    "what youll need", "what you bring", "who you are", "what we offer", "why join us",
+    "how to apply", "key responsibilities", "equal opportunity employer",
+}
+_HEADING_RE = re.compile(
+    r"(?:(?:basic|preferred|minimum|required|key|core|desired|additional|job|role|position|"
+    r"team|company|project|work)\s+)*"
+    r"(?:summary|overview|description|responsibilities|requirements|qualifications|skills|"
+    r"benefits|perks|duties|details|opportunity|information)")
+
+
+def is_section_heading(text: str) -> bool:
+    """True for section headings such as "Role Summary" or "Preferred Qualifications"
+    (they describe the page, not the job)."""
+    n = re.sub(r"[^a-z0-9 ]+", "", (text or "").lower().replace("’", "").replace("'", "")).strip()
+    if not n:
+        return False
+    return (n in _HEADING_PHRASES or bool(_HEADING_RE.fullmatch(n))
+            or n.startswith(("about ", "what you", "who you", "why ", "how to ", "we offer",
+                             "equal opportunity")))
+
+
 def title_keywords(title: str) -> List[str]:
+    """Words of a job title that say what kind of work it is: no seniority or
+    filler words, no generic position words ("Engineer"), and nothing at all
+    for a section heading. Empty means role fit can't be judged, so it is left
+    out of the score."""
+    if is_section_heading(title):
+        return []
     words = re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", title or "")
     seen, out = set(), []
     for w in words:
         w = w.strip(".")
-        if len(w) < 2 or w.lower() in _TITLE_STOPWORDS or w.lower() in seen:
+        lw = w.lower()
+        if len(w) < 2 or lw in _TITLE_STOPWORDS or lw in GENERIC_TITLE_WORDS or lw in seen:
             continue
-        seen.add(w.lower())
+        seen.add(lw)
         out.append(w)
     return out
 
@@ -167,6 +209,14 @@ _TITLE_PREFIX = re.compile(
 _BULLET = " \t•*·>-–—"
 
 
+def prepare_job_text(job_text: str) -> str:
+    """Pasted job text -> plain text: no citation markers or links, no markdown
+    heading hashes or bold markers. Safe to apply more than once."""
+    text = clean_job_text(job_text)
+    text = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", text)
+    return re.sub(r"\*\*|__", "", text)
+
+
 def _classify_heading(text: str) -> Optional[str]:
     if IGNORE_MARKERS.search(text):
         return "ignore"
@@ -177,15 +227,50 @@ def _classify_heading(text: str) -> Optional[str]:
     return None
 
 
+# A title is a run of Capitalised words ("Software Development Engineer II");
+# it ends at the first lowercase word, so "... Engineer in our Seattle office"
+# stops at "in".
+_T = r"([A-Z][\w+#/&.'-]*(?:\s+(?:(?:of|and|for)\s+)?[A-Z0-9][\w+#/&.'-]*){0,6})"
+_TITLE_PATTERNS = [
+    re.compile(r"(?i:\bjoin(?:ing)?\b)[^.\n]{0,60}?(?i:\bas\s+(?:an?|the)\s+)" + _T),
+    re.compile(r"(?i:\b(?:hiring|looking\s+for|seeking|recruiting)\s+(?:for\s+)?(?:an?|the)\s+)" + _T),
+    re.compile(r"(?i:\b(?:position|role|opening|vacancy)\s+(?:of|as)\s+(?:an?\s+|the\s+)?)" + _T),
+]
+_NOT_TITLE_WORDS = re.compile(r"\b(?:you|we|our|us|your|will|are|is)\b", re.I)
+
+
 def _guess_title(job_text: str) -> str:
+    """The job title, or "" if none can be found (then role fit isn't scored).
+
+    In order: a "Job title: ..." line; a sentence like "Join Amazon as a
+    Software Development Engineer" or "We are hiring a Python Developer"; the
+    first short line near the top that isn't a section heading."""
     m = _TITLE_LINE.search(job_text)
-    if m:
+    if m and not is_section_heading(m.group(1)):
         return m.group(1).strip()[:80]
-    for line in job_text.splitlines():
-        line = line.strip(_BULLET)
-        if line:
-            first = re.split(r"[,.;:|(–—]| - ", line, maxsplit=1)[0]
-            return _TITLE_PREFIX.sub("", first).strip()[:80]
+    for pat in _TITLE_PATTERNS:
+        m = pat.search(job_text)
+        if m:
+            title = m.group(1).strip(" .,;:-")
+            if title and not is_section_heading(title):
+                return title[:80]
+    seen = 0
+    for raw in job_text.splitlines():
+        line = raw.strip(_BULLET)
+        if not line:
+            continue
+        if raw.lstrip()[:1] in "•*·>-–—":
+            break  # a bullet is a requirement, not a title
+        seen += 1
+        if seen > 3:
+            break
+        first = re.split(r"[,.;:|(–—]| - ", line, maxsplit=1)[0]
+        first = _TITLE_PREFIX.sub("", first).strip()
+        if (first and not is_section_heading(first) and not is_section_heading(line)
+                and len(first.split()) <= 8 and not _NOT_TITLE_WORDS.search(first)):
+            return first[:80]
+        if not is_section_heading(line):
+            break  # the first real line isn't a title: don't go hunting further down
     return ""
 
 
@@ -234,14 +319,28 @@ def _mask_certs(text: str) -> str:
 
 _OR_BETWEEN = re.compile(r"^\s*,?\s*(?:or|either)\s*$", re.I)
 
+# Words that say "any one of these is enough".
+_QUANTIFIER = re.compile(
+    r"\b(?:at\s+least\s+(?:one|1)|one\s+or\s+more|any\s+(?:one\s+)?of|one\s+of|either)\b", re.I)
+# Words that introduce a list of examples.
+_INTRO = re.compile(r"\b(?:such\s+as|e\.g\.?|i\.e\.|including|for\s+(?:example|instance)|like)\b", re.I)
+_LIST_WORDS = re.compile(r"\b(?:and/or|and|or|as\s+well\s+as)\b|[,/&]", re.I)
+_OR_WORD = re.compile(r"\b(?:or|and/or)\b", re.I)
+_SENTENCE_SPLIT = re.compile(r"(?<=[.;!?])\s+(?=[A-Z0-9(])")
+_GO_SPAN = re.compile(r"(?<![A-Za-z0-9+#.])Go(?![A-Za-z0-9+#])")
 
-def _skill_spans(line: str):
-    """(start, end, canonical) for every skill mention in a line, no overlaps."""
+
+def _skill_spans(line: str, with_go: bool = False):
+    """(start, end, canonical) for every skill mention in a line, no overlaps.
+    `with_go` also reads a capitalised "Go" as the language (only done inside
+    skill lists, since "go" is an ordinary word elsewhere)."""
     spans = []
     for name, aliases in SKILLS.items():
         for term in [name] + aliases:
             for m in term_pattern(term).finditer(line):
                 spans.append((m.start(), m.end(), name))
+    if with_go:
+        spans += [(m.start(), m.end(), "Golang") for m in _GO_SPAN.finditer(line)]
     spans.sort(key=lambda s: (s[0], -(s[1] - s[0])))  # earliest, then longest
     out, last_end = [], -1
     for s in spans:
@@ -251,43 +350,87 @@ def _skill_spans(line: str):
     return out
 
 
-def _find_skills(text: str) -> List[str]:
-    """Skill requirements in text. Mentions joined directly by "or" on the same
-    line ("Django or Flask", "Kotlin or Scala or Swift") become one either-of
-    requirement; everything else is a single-skill requirement.
+def _runs(clause: str, spans):
+    """Split spans into runs: skills separated only by list words (commas,
+    "and", "or", "/"), e.g. "Java, Python, C++ or Go"."""
+    runs, run = [], []
+    for sp in spans:
+        if run and not _LIST_WORDS.sub("", clause[run[-1][1]:sp[0]]).strip():
+            run.append(sp)
+        else:
+            if run:
+                runs.append(run)
+            run = [sp]
+    if run:
+        runs.append(run)
+    return runs
 
-    Commas are treated as separating independent requirements, so in
-    "Python, Django or Flask" Python stays required on its own. (Reading
-    "A, B or C" as one group would silently drop a requirement when the
-    writer meant a list.)"""
+
+def _skill_groups(clause: str):
+    """Yield skill-name lists found in one sentence: a list with more than one
+    name is an either-of requirement (any one is enough), a one-name list is a
+    plain requirement.
+
+    Either-of groups come from:
+      * "at least one", "one or more", "any of", "one of", "either" followed
+        by a list (and / or / commas): the whole list is one requirement;
+      * "such as", "e.g.", "including", "like" followed by a list that
+        contains "or": the examples are alternatives;
+      * two skills joined directly by "or" ("Django or Flask").
+    Everything else, including a plain "and" list or "such as A, B and C",
+    stays one requirement per skill. Commas alone never merge skills, so in
+    "Python, Django or Flask" Python is still required on its own."""
+    quant = _QUANTIFIER.search(clause)
+    intro = _INTRO.search(clause)
+    spans = _skill_spans(clause, with_go=bool(quant or intro))
+    runs = _runs(clause, spans)
+    # A stray capitalised "Go" outside a list is just a word.
+    runs = [r for r in runs if len(r) > 1 or r[0][2] != "Golang"]
+    prev_end = 0
+    for run in runs:
+        start, end = run[0][0], run[-1][1]
+        names = [sp[2] for sp in run]
+        before = clause[prev_end:start]
+        prev_end = end
+        q = [m for m in _QUANTIFIER.finditer(before)]
+        i = [m for m in _INTRO.finditer(before)]
+        has_or = any(_OR_WORD.search(clause[a[1]:b[0]]) for a, b in zip(run, run[1:]))
+        if q and len(before) - q[-1].end() <= 120:
+            yield list(dict.fromkeys(names))          # "at least one of ..."
+        elif i and has_or and not before[i[-1].end():].strip(" :(,"):
+            yield list(dict.fromkeys(names))          # "such as A, B or C"
+        else:
+            group = run[:1]                           # legacy: "A or B" next to each other
+            for prev, cur in zip(run, run[1:]):
+                if _OR_BETWEEN.match(clause[prev[1]:cur[0]]):
+                    group.append(cur)
+                else:
+                    yield list(dict.fromkeys(g[2] for g in group))
+                    group = [cur]
+            yield list(dict.fromkeys(g[2] for g in group))
+
+
+def _find_skills(text: str) -> List[str]:
+    """Skill requirements in text, as single names or either-of groups joined
+    with OR_SEP (see `_skill_groups` for what makes a group)."""
     singles, groups = set(), []
     for line in text.splitlines():
-        spans = _skill_spans(line)
-        group = spans[:1]
-        for prev, cur in zip(spans, spans[1:]):
-            if _OR_BETWEEN.match(line[prev[1]:cur[0]]):
-                group.append(cur)
-            else:
-                groups.append(group)
-                group = [cur]
-        if group:
-            groups.append(group)
-    out = []
-    for g in groups:
-        names = list(dict.fromkeys(s[2] for s in g))
-        if len(names) == 1:
-            singles.add(names[0])
-        else:
-            joined = OR_SEP.join(names)
-            if joined not in out:
-                out.append(joined)
+        for clause in _SENTENCE_SPLIT.split(line):
+            for names in _skill_groups(clause):
+                if len(names) == 1:
+                    singles.add(names[0])
+                else:
+                    joined = OR_SEP.join(names)
+                    if joined not in groups:
+                        groups.append(joined)
     # Keep single skills in dictionary order (stable, readable), then groups.
-    return [s for s in SKILLS if s in singles] + [g for g in out
+    return [s for s in SKILLS if s in singles] + [g for g in groups
                                                   if not any(o in singles for o in skill_options(g))]
 
 
 def extract_requirements(job_text: str) -> JobRequirements:
     """Rule-based requirement extraction (used when AI is off or fails)."""
+    job_text = prepare_job_text(job_text)
     req = JobRequirements(title=_guess_title(job_text), source="rules")
     must_lines, nice_lines = [], []
     for ctx, line in _split_contexts(job_text):
@@ -343,6 +486,8 @@ def normalise(req: JobRequirements) -> JobRequirements:
             seen.add(name.lower())
             certs.append(Certification(name, c.required))
     req.certifications = certs
+    if is_section_heading(req.title):
+        req.title = ""
     if req.min_years is not None and req.min_years <= 0:
         req.min_years = None
     req.education_level = max(0, min(3, int(req.education_level or 0)))

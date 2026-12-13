@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Tuple
 from .redact import CandidateProfile
 from .requirements import Requirement, skill_options
 from .skills import IMPLIES
-from .text import (EDUCATION_LEVELS, YEARS_EXPERIENCE_RE, canonical_skill,
+from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
                    cert_aliases, education_level, find_any, skill_aliases, snippet,
                    term_pattern, to_number)
 
@@ -73,6 +73,10 @@ def _skill_evidence(profile: CandidateProfile, skill: str) -> Optional[str]:
     m = find_any(profile.text, skill_aliases(canonical))
     if m:
         return f"“{snippet(profile.text, m)}”"
+    if canonical == "Golang":
+        m = GO_LANGUAGE_RE.search(profile.text)
+        if m:
+            return f"“{snippet(profile.text, m)}”"
     # Implied by a related skill (e.g. PostgreSQL implies SQL).
     for parent, implied in IMPLIES.items():
         if canonical in implied and (parent.lower() in listed or find_any(profile.text, skill_aliases(parent))):
@@ -117,7 +121,7 @@ def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
         need = int(req.value)
         if have >= need:
             return 1.0, EDUCATION_LEVELS[have]
-        if have == need - 1:
+        if have >= 1 and have == need - 1:   # (level 0 = no degree found: no credit)
             return 0.5, f"{EDUCATION_LEVELS[have]} (one level below)"
         return 0.0, "no matching degree found"
 

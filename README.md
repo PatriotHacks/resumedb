@@ -82,8 +82,19 @@ text similarity.
 1. **Requirements are pulled out of the job description:** the role title,
    must-have and nice-to-have skills, minimum years, degree, certifications.
    The page shows these so the recruiter can see exactly what was scored.
-   Skills joined by "or" ("Django or Flask") are one requirement that any
-   option satisfies.
+   Alternatives are one requirement that any single option satisfies:
+   - "Django or Flask";
+   - "at least one of ...", "one or more of ...", "any of ...";
+   - "such as A, B, C or D" (a list of examples containing "or").
+
+   A plain "and" list ("Docker, Kubernetes and AWS") still requires every
+   item. Skills under a "Preferred" / "Nice to have" heading are nice-to-have.
+   Citation markers like "[1]" and links are removed first.
+   The job title is found in the text ("Join Amazon as a Software Development
+   Engineer", "Job title: ...", a short first line), never from a section
+   heading such as "Role Summary". Generic words like "Engineer" don't count as
+   a match on their own, and if no title is found, role fit is left out of the
+   score.
 2. **Resumes are redacted first.** Before any scoring, the candidate's name,
    email, phone, street address, location and links are removed. Photos never
    get in, because only text is extracted. Scoring code never receives those

@@ -46,9 +46,48 @@ def _index(table: Dict[str, List[str]]) -> Dict[str, str]:
     return idx
 
 
+# "Go" is too common an English word to be a dictionary alias (it would match
+# everywhere), but as a capitalised skill name it means the language.
+_CASE_SENSITIVE_ALIASES = {"Go": "Golang"}
+
+
 def canonical_skill(name: str) -> str:
     """Dictionary name for a skill (e.g. "postgres" -> "PostgreSQL"); unknown names pass through."""
-    return _index(SKILLS).get(name.strip().lower(), name.strip())
+    name = name.strip()
+    return _CASE_SENSITIVE_ALIASES.get(name) or _index(SKILLS).get(name.lower(), name)
+
+
+# The language Go, found only where it is clearly meant: "Go programming",
+# "written in Go", "Languages: Python, Go, Rust". Case-sensitive.
+GO_LANGUAGE_RE = re.compile(
+    r"(?<![A-Za-z0-9+#.])Go\s+(?:programming|language|developer|engineer|backend|services?|microservices?)\b"
+    r"|\b(?:written in|built in|developed in|using|in)\s+Go(?=\s*(?:[,.;)/]|and\b|or\b|$))"
+    r"|[,:/(]\s*Go\s*(?=[,;/)]|$)",
+    re.M)
+
+
+# ---- Cleaning pasted job descriptions ---------------------------------------
+
+_MD_LINK = re.compile(r"\[([^\]\n]+)\]\(\s*(?:https?://|www\.)[^)\s]*\s*\)")
+_CITATION = re.compile(r"\[\^?\d{1,3}\](?:\s*\(\s*(?:https?://|www\.)[^)\n]*\))?")
+_PAREN_URL = re.compile(r"\(\s*(?:https?://|www\.)[^)\n]*\)")
+_BARE_URL = re.compile(r"(?:https?://|www\.)[^\s)\]>]+", re.I)
+
+
+def clean_job_text(text: str) -> str:
+    """Drop citation markers and links from a pasted job description.
+
+    "[1]", "[2] (https://example.com/page)", "[text](https://...)" and bare
+    URLs carry no requirements, but their words (a URL with "java" or "go" in
+    it) could otherwise be read as skills. Markdown link text is kept."""
+    text = text or ""
+    text = _MD_LINK.sub(r"\1", text)
+    text = _CITATION.sub("", text)
+    text = _PAREN_URL.sub("", text)
+    text = _BARE_URL.sub("", text)
+    text = re.sub(r"[ \t]+([,.;:])", r"\1", text)      # "word ." left behind by a removed marker
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"[ \t]+(?=\n|$)", "", text)
 
 
 def skill_aliases(name: str) -> List[str]:
