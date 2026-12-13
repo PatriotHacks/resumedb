@@ -41,9 +41,38 @@ corner to preview each role:
 
 | Role | Lands on | Can do |
 |---|---|---|
-| **Uploader** | `/upload/` | Upload their own resume (PDF or Word .docx) and see what was read from it |
-| **Recruiter** | `/recruiter/` | **Library** tab: search, open, download and delete resumes. **Job match** tab: paste/upload a job description and get the top 5 |
-| **Admin** | `/recruiter/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+| **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it |
+| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, open, download and delete resumes. **Job match**: paste/upload a job description and get the top 5 |
+| **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+
+### Viewing a resume
+
+Opening a resume shows two tabs:
+
+- **Document** (default) shows the original file, byte for byte as it was
+  submitted. If the same person uploaded a newer version, the newest file is
+  shown, with a note.
+  - **PDF:** drawn page by page with PDF.js.
+  - **Word (.docx):** rendered with docx-preview.
+  - Both libraries are stored in `app/static/vendor/` (with their licenses), so
+    resumes are never sent to an outside viewing service.
+- **Text** shows the extracted text, with search words highlighted.
+
+If there's no file, or it can't be displayed (an old `.doc`, or a broken file),
+the Text tab opens with a note saying why. The download button is always there
+when a file exists.
+
+**Files can't run scripts in the page:**
+- PDF.js never runs JavaScript embedded in a PDF.
+- Word output is cleaned (scripts, event attributes and links removed) and shown
+  in a fully sandboxed `<iframe>` with its own strict CSP.
+- The detail page sends a Content-Security-Policy that allows only the app's own
+  script files.
+- The raw file is always a download, sent with `nosniff` and a `sandbox` CSP.
+
+The built-in sample candidates get a generated **fake** PDF
+(`app/seed/fake_pdf.py`) so the viewer has something to show. Uploaded resumes
+are never regenerated or changed.
 
 ## How matching works
 
@@ -121,7 +150,8 @@ app/
     matching/             requirements, redaction, scoring, optional AI
   views/                uploader, recruiter (library), admin, matching
   templates/, static/   pages and styles (one CSS file per feature)
-  seed/                 FAKE sample resumes used to seed the mock store
+  seed/                 FAKE sample resumes (+ generated fake PDFs) used to seed the mock store
+  static/vendor/        PDF.js 3.11.174, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)
 supabase/schema.sql     proposed tables for Supabase (not applied anywhere)
 tests/                  unit, view and end-to-end tests (fake data only)
 ```
@@ -144,8 +174,10 @@ the swap is contained:
 1. Create a Supabase project and run `supabase/schema.sql`. Create a
    **private** Storage bucket named `resumes`.
 2. `pip install supabase` and add it to `requirements.txt`.
-3. Implement every method in `app/data/supabase_store.py`. The docstrings in
-   `app/data/interface.py` define the expected behaviour. Return the same
+3. Implement every method in `app/data/supabase_store.py`, including
+   `get_resume_file` / `set_resume_file`. Store files in the bucket exactly as
+   uploaded. The docstrings in `app/data/interface.py` define the expected
+   behaviour. Return the same
    dataclasses (`Person.from_dict(row)` etc.).
 4. Run the test suite against a **test** project with
    `RESUMEDB_BACKEND=supabase`, then set it in production.

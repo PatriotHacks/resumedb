@@ -9,8 +9,8 @@ import io
 import re
 from typing import List
 
-from flask import (Blueprint, abort, flash, redirect, render_template, request,
-                   send_file, url_for)
+from flask import (Blueprint, abort, flash, make_response, redirect, render_template,
+                   request, send_file, url_for)
 from markupsafe import Markup, escape
 
 from app.auth import require_role
@@ -80,28 +80,94 @@ def library():
                            q=q, resumes=resumes, top_skills=TOP_SKILLS)
 
 
+# Content-Security-Policy for the resume detail page. Scripts only from our
+# own static files (no inline scripts), no plugins, and resume documents are
+# drawn by PDF.js / docx-preview, so nothing from inside a file can execute.
+DETAIL_CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "worker-src 'self'",
+    "style-src 'self' 'unsafe-inline'",   # docx-preview injects <style> for document formatting
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+])
+# The raw file is only ever downloaded or fetched as bytes by the viewer; if a
+# browser is ever tricked into rendering it, it gets no scripts and no origin.
+FILE_CSP = "default-src 'none'; sandbox"
+
+VIEWABLE = {"pdf": "pdf", "docx": "docx"}
+
+
+def _newest_document(resume: Resume):
+    """The file to show for this resume: the newest stored file from the same
+    person (so a newer upload wins), else this resume's own file.
+    Returns (resume_the_file_belongs_to, StoredFile) or (resume, None)."""
+    store = get_store()
+    candidates = [resume]
+    if resume.person_id:
+        candidates = [r for r in store.list_resumes() if r.person_id == resume.person_id] or [resume]
+    for r in sorted(candidates, key=lambda r: r.uploaded_at, reverse=True):
+        stored = store.get_resume_file(r.id)
+        if stored is not None:
+            return r, stored
+    return resume, None
+
+
+def _viewer_kind(stored) -> str:
+    name = (stored.filename or "").lower()
+    ext = name.rsplit(".", 1)[-1] if "." in name else ""
+    if ext in VIEWABLE:
+        return VIEWABLE[ext]
+    if stored.content_type == "application/pdf":
+        return "pdf"
+    return ""
+
+
 @bp.route("/resumes/<resume_id>", methods=["GET"])
 @require_role(Role.RECRUITER)
 def resume_detail(resume_id):
     resume = _get_resume_or_404(resume_id)
     # `q` is carried over from the library link so matches can be highlighted.
     q = request.args.get("q", "").strip()
-    has_file = get_store().get_resume_file(resume.id) is not None
-    return render_template("recruiter/detail.html", title=resume.candidate_name,
-                           resume=resume, q=q, has_file=has_file,
-                           highlighted_text=highlight(resume.text, q))
+    doc_resume, stored = _newest_document(resume)
+    doc_kind, doc_reason = "", ""
+    if stored is None:
+        doc_reason = "No original file was stored for this resume, so its text is shown instead."
+    else:
+        doc_kind = _viewer_kind(stored)
+        if not doc_kind:
+            doc_reason = (f"“{stored.filename}” can't be shown in the browser (only PDF and Word .docx "
+                          "files can), so its text is shown instead. You can still download it.")
+    resp = make_response(render_template(
+        "recruiter/detail.html", title=resume.candidate_name,
+        resume=resume, q=q, has_file=stored is not None,
+        doc_resume=doc_resume, doc_file=stored, doc_kind=doc_kind, doc_reason=doc_reason,
+        doc_is_newer=stored is not None and doc_resume.id != resume.id,
+        highlighted_text=highlight(resume.text, q)))
+    resp.headers["Content-Security-Policy"] = DETAIL_CSP
+    return resp
 
 
 @bp.route("/resumes/<resume_id>/file", methods=["GET"])
 @require_role(Role.RECRUITER)
 def resume_file(resume_id):
+    """The stored file, byte for byte as it was submitted (always a download)."""
     stored = get_store().get_resume_file(resume_id)
     if stored is None:
         abort(404)
-    return send_file(io.BytesIO(stored.data),
+    resp = send_file(io.BytesIO(stored.data),
                      mimetype=stored.content_type or "application/octet-stream",
                      as_attachment=True,
                      download_name=stored.filename or "resume")
+    resp.headers["Content-Security-Policy"] = FILE_CSP
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "private, no-store"
+    return resp
 
 
 @bp.route("/resumes/<resume_id>/delete", methods=["POST"])

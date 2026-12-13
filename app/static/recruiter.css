@@ -82,3 +82,34 @@
   background: var(--tint-2); padding: 1.1rem 1.25rem; border-radius: var(--radius-sm); border: 1px solid var(--border);
 }
 .rec-text mark { background: #FFE9A8; color: var(--text); border-radius: 3px; padding: 0 .1em; box-shadow: 0 0 0 1px rgba(69, 133, 147, .45); }
+
+/* ---- Resume: Document / Text tabs ---------------------------------------- */
+.rec-doc-card { margin-top: 1.25rem; }
+.rec-doc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.rec-doc-head h2 { margin: 0; }
+.rec-tabs { display: inline-flex; gap: .25rem; padding: .25rem; border-radius: 999px; background: var(--tint); }
+.rec-tab {
+  font: inherit; font-weight: 600; min-height: 40px; padding: 0 1.1rem; border: 0; border-radius: 999px;
+  background: transparent; color: var(--teal-ink); cursor: pointer;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+.rec-tab:hover { color: var(--navy); background: rgba(255, 255, 255, .6); }
+.rec-tab[aria-selected="true"] { background: var(--surface); color: var(--navy); box-shadow: var(--shadow-sm); }
+.rec-tab:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.rec-doc-reason { margin: 0 0 1rem; }
+.rec-doc-note { margin: 0 0 1rem; }
+.rec-panel + .rec-panel { margin-top: 1rem; }       /* no-JS: both panels stacked */
+.rec-panel[hidden] { display: none; }
+
+/* Viewer: full width, tall enough to read; pages scroll inside it. */
+.rec-viewer {
+  position: relative; width: 100%; height: clamp(560px, 80vh, 1100px);
+  overflow: auto; border-radius: 14px; background: var(--tint);
+  border: 1px solid rgba(29, 64, 80, .08); -webkit-overflow-scrolling: touch;
+}
+.rec-viewer-status { margin: 0; padding: 2rem 1rem; text-align: center; }
+.rec-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
+.rec-page { display: block; max-width: 100%; height: auto; background: #fff; border-radius: 4px; box-shadow: 0 4px 18px rgba(29, 64, 80, .14); }
+.rec-docx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--tint); }
+.rec-doc-file { display: flex; align-items: center; gap: .35rem; margin: .6rem 0 0; font-size: .85rem; overflow-wrap: anywhere; }
+.rec-viewer-empty { text-align: center; padding: 2rem 1rem; margin: 0; }

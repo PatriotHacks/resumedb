@@ -68,4 +68,9 @@ class DataStore(ABC):
 
     @abstractmethod
     def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
-        """Original uploaded file, or None if there isn't one."""
+        """Original uploaded file, exactly as submitted, or None if there isn't one."""
+
+    @abstractmethod
+    def set_resume_file(self, resume_id: str, file: StoredFile) -> None:
+        """Attach (or replace) the stored file for an existing resume. Raises NotFound.
+        Used to give built-in sample resumes a generated PDF."""

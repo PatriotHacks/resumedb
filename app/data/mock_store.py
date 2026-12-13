@@ -123,16 +123,23 @@ class MockStore(DataStore):
         scored.sort(key=lambda t: t[0], reverse=True)
         return [r for _, r in scored[:limit]]
 
+    def _write_file(self, resume_id: str, file: StoredFile) -> str:
+        """Save the bytes exactly as given; returns the stored filename."""
+        folder = os.path.join(self.files_dir, resume_id)
+        os.makedirs(folder, exist_ok=True)
+        safe = os.path.basename(file.filename) or "resume"
+        if safe == "meta.json":
+            safe = "resume-meta.json"
+        with open(os.path.join(folder, safe), "wb") as f:
+            f.write(file.data)
+        with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"filename": safe, "content_type": file.content_type}, f)
+        return safe
+
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
         with self._lock:
             if file is not None:
-                folder = os.path.join(self.files_dir, resume.id)
-                os.makedirs(folder, exist_ok=True)
-                safe = os.path.basename(file.filename) or "resume"
-                with open(os.path.join(folder, safe), "wb") as f:
-                    f.write(file.data)
-                with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:
-                    json.dump({"filename": safe, "content_type": file.content_type}, f)
+                safe = self._write_file(resume.id, file)
                 resume.filename = resume.filename or safe
             db = self._read()
             db["resumes"].append(resume.to_dict())
@@ -159,3 +166,21 @@ class MockStore(DataStore):
         with open(os.path.join(folder, meta["filename"]), "rb") as f:
             data = f.read()
         return StoredFile(filename=meta["filename"], content_type=meta["content_type"], data=data)
+
+    def set_resume_file(self, resume_id: str, file: StoredFile) -> None:
+        with self._lock:
+            db = self._read()
+            for r in db["resumes"]:
+                if r["id"] == resume_id:
+                    break
+            else:
+                raise NotFound(f"resume {resume_id}")
+            old = self.get_resume_file(resume_id)
+            safe = self._write_file(resume_id, file)
+            if old is not None and old.filename != safe:
+                try:
+                    os.remove(os.path.join(self.files_dir, resume_id, old.filename))
+                except OSError:
+                    pass
+            r["filename"] = safe
+            self._write(db)

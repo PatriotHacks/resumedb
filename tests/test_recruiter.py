@@ -57,7 +57,7 @@ def test_detail_page_content(rclient, store):
     assert r.email in page
     assert "Kubernetes" in page
     assert "Yes, delete" in page            # in-page confirmation step
-    assert "Download original" not in page   # seeded samples have no file
+    assert "Download original" in page       # seeded samples get a generated FAKE PDF
 
 
 def test_detail_highlights_query(rclient, store):
@@ -86,8 +86,8 @@ def test_file_download(rclient, store):
 
 
 def test_file_404_when_no_file(rclient, store):
-    rid = _id_for(store, "Morgan Okonkwo")
-    assert rclient.get(f"/recruiter/resumes/{rid}/file").status_code == 404
+    r = store.add_resume(Resume(candidate_name="Text Only", text="Plain text resume"))
+    assert rclient.get(f"/recruiter/resumes/{r.id}/file").status_code == 404
 
 
 def test_delete_flow(rclient, store):

@@ -36,7 +36,7 @@
 
   <div class="rec-actions">
     {% if has_file %}
-    <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>
+    <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=doc_resume.id) }}">Download original</a>
     {% endif %}
     {# Two-step delete without JS: the real delete form is only revealed
        after the user opens this <details> element. #}
@@ -52,11 +52,57 @@
   </div>
 </div>
 
-<div class="card rec-text-card rise-in" style="--i: 1">
-  <h2>Resume text</h2>
-  {% if q %}<p class="muted">Highlighting matches for “{{ q }}”.</p>{% endif %}
-  {# highlighted_text is built by recruiter.highlight(), which escapes all
-     resume text itself; only its <mark> tags are trusted markup. #}
-  <pre class="rec-text">{{ highlighted_text }}</pre>
-</div>
+{# Resume: "Document" (the exact stored file, drawn in the browser) and "Text"
+   (extracted text with search highlighting). Without JavaScript both panels
+   simply show one after the other. #}
+<section class="card rec-doc-card rise-in" style="--i: 1" aria-labelledby="resume-heading" data-doc-tabs>
+  <div class="rec-doc-head">
+    <h2 id="resume-heading">Resume</h2>
+    <div class="rec-tabs" role="tablist" aria-label="Resume view" data-tablist hidden>
+      <button class="rec-tab" type="button" role="tab" id="tab-doc" aria-controls="panel-doc"
+              aria-selected="{{ 'true' if doc_kind else 'false' }}" tabindex="{{ 0 if doc_kind else -1 }}">Document</button>
+      <button class="rec-tab" type="button" role="tab" id="tab-text" aria-controls="panel-text"
+              aria-selected="{{ 'false' if doc_kind else 'true' }}" tabindex="{{ -1 if doc_kind else 0 }}">Text</button>
+    </div>
+  </div>
+
+  <p class="flash flash-info rec-doc-reason" role="status" data-doc-reason {% if not doc_reason %}hidden{% endif %}>{{ doc_reason }}</p>
+  {% if doc_is_newer %}
+  <p class="muted rec-doc-note">
+    Showing the newest version, uploaded {{ doc_resume.uploaded_at[:10] }}
+    (<a href="{{ url_for('recruiter.resume_detail', resume_id=doc_resume.id) }}">open that version</a>).
+    The Text tab shows this older version.
+  </p>
+  {% endif %}
+
+  <div class="rec-panel" role="tabpanel" id="panel-doc" aria-labelledby="tab-doc" data-panel="doc">
+    {% if doc_kind %}
+    <div class="rec-viewer" data-doc-viewer data-kind="{{ doc_kind }}"
+         data-src="{{ url_for('recruiter.resume_file', resume_id=doc_resume.id) }}"
+         data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.js') }}"
+         aria-label="{{ doc_file.filename }}">
+      <p class="rec-viewer-status muted" data-doc-status>Loading {{ doc_file.filename }}…</p>
+      <noscript><p class="rec-viewer-status">The document viewer needs JavaScript. The resume text is shown below.</p></noscript>
+    </div>
+    <p class="muted rec-doc-file">{{ icon("file", 16) }} {{ doc_file.filename }}</p>
+    {% else %}
+    <p class="muted rec-viewer-empty">No document to show. See the Text tab.</p>
+    {% endif %}
+  </div>
+
+  <div class="rec-panel" role="tabpanel" id="panel-text" aria-labelledby="tab-text" data-panel="text">
+    {% if q %}<p class="muted">Highlighting matches for “{{ q }}”.</p>{% endif %}
+    {# highlighted_text is built by recruiter.highlight(), which escapes all
+       resume text itself; only its <mark> tags are trusted markup. #}
+    <pre class="rec-text">{{ highlighted_text }}</pre>
+  </div>
+</section>
+
+{% if doc_kind == "pdf" %}
+<script src="{{ url_for('static', filename='vendor/pdfjs/pdf.min.js') }}" defer></script>
+{% elif doc_kind == "docx" %}
+<script src="{{ url_for('static', filename='vendor/jszip/jszip.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/docx-preview/docx-preview.min.js') }}" defer></script>
+{% endif %}
+<script src="{{ url_for('static', filename='viewer.js') }}" defer></script>
 {% endblock %}

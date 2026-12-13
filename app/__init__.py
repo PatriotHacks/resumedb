@@ -39,6 +39,10 @@ def create_app(test_config: dict = None) -> Flask:
         app.config.update(test_config)
 
     app.extensions["resumedb_store"] = build_store(app.config)
+    if app.config["RESUMEDB_BACKEND"] == "mock" and app.config.get("RESUMEDB_SEED"):
+        # Older local data: give the built-in FAKE sample candidates a PDF.
+        from .seed import backfill_sample_files
+        backfill_sample_files(app.extensions["resumedb_store"])
 
     auth.init_app(app)
 

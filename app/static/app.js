@@ -148,6 +148,11 @@
     });
   }
 
+  /* ---- Selects that submit their form when changed (role switcher) ---- */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-autosubmit]"), function (sel) {
+    sel.addEventListener("change", function () { sel.form.submit(); });
+  });
+
   /* ---- Drag-and-drop file areas ----
      The real <input type=file> covers the drop area (invisible), so clicking,
      tapping, keyboard (Enter/Space) and native drag-and-drop all work. This

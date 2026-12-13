@@ -73,7 +73,7 @@
       <p class="preview-note">{{ icon("eye", 18) }}<span>Preview mode: no sign-in yet. Pick a role to see that view.</span></p>
       <form class="role-switcher" method="post" action="{{ url_for('set_preview_role') }}">
         <label for="role-select">Viewing as</label>
-        <select id="role-select" name="role" onchange="this.form.submit()">
+        <select id="role-select" name="role" data-autosubmit>
           {% for r in all_roles %}
             <option value="{{ r }}" {% if r == preview_role %}selected{% endif %}>{{ r|capitalize }}</option>
           {% endfor %}
