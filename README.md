@@ -88,13 +88,35 @@ text similarity.
    - "such as A, B, C or D" (a list of examples containing "or").
 
    A plain "and" list ("Docker, Kubernetes and AWS") still requires every
-   item. Skills under a "Preferred" / "Nice to have" heading are nice-to-have.
+   item.
+
+   **Only qualification sections make must-haves.** If the job has a Basic /
+   Required qualifications section, skills there are must-have. Skills under
+   "Preferred" / "Nice to have", under Key Responsibilities, or in the intro
+   text are low weight (1), like nice-to-have. (A job with no such section
+   keeps the old behaviour: everything counts as must-have.) Computer-science
+   fundamentals (data structures, algorithms, object-oriented design,
+   distributed systems, databases, networking) are recognised as skills; a
+   resume's PostgreSQL implies databases, Kafka implies distributed systems.
+
+   **"Not scored":** requirement lines in a qualifications section that contain
+   no skill, years, degree or certification (e.g. "Strong written and verbal
+   communication skills") are listed on the results page as "Not scored".
+   Rules can't judge them; AI matching can.
+
+   **Degree "or equivalent practical experience":** a candidate with no degree
+   but at least 2 years of experience gets full credit for that line
+   (`EQUIVALENT_EXPERIENCE_YEARS` in `scoring.py`). "or a related field" does
+   not count as an experience clause.
    Citation markers like "[1]" and links are removed first.
    The job title is found in the text ("Join Amazon as a Software Development
    Engineer", "Job title: ...", a short first line), never from a section
    heading such as "Role Summary". Generic words like "Engineer" don't count as
    a match on their own, and if no title is found, role fit is left out of the
-   score.
+   score. "Software Engineer" and "Software Developer" fully match "Software
+   Development Engineer" (engineer, developer and development are
+   interchangeable); a different field ("Mechanical Engineer") scores 0 and the
+   right field with a different role ("Software Tester") gets half.
 2. **Resumes are redacted first.** Before any scoring, the candidate's name,
    email, phone, street address, location and links are removed. Photos never
    get in, because only text is extracted. Scoring code never receives those

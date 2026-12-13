@@ -143,7 +143,7 @@ def test_summary_in_a_resume_no_longer_earns_role_fit():
 
 
 def test_generic_words_alone_are_not_a_match():
-    assert title_keywords("Software Development Engineer") == ["Software", "Development"]
+    assert title_keywords("Software Development Engineer") == ["Software"]
     assert title_keywords("Engineer") == [] and title_keywords("Senior Manager") == []
     req = extract_requirements("Engineer\nMust have: Python")
     assert not any(i.kind == "title" for i in req.items())

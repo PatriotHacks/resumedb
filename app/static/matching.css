@@ -77,3 +77,7 @@
 .match-ok { background: var(--ok-soft); color: var(--ok); }
 .match-partial { background: var(--warn-soft); color: #6B5410; }
 .match-no { background: var(--danger-soft); color: var(--danger); }
+
+/* "Not scored" requirements (free text the rule-based matcher can't judge). */
+.match-reqs .match-notscored { flex-direction: column; align-items: flex-start; gap: .35rem; text-align: left; }
+.match-reqs .match-other { display: block; text-align: left; padding: .2rem .6rem; border-left: 3px solid var(--teal-light); background: var(--tint-2); border-radius: 0 8px 8px 0; }

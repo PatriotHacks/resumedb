@@ -54,7 +54,8 @@ class Requirement:
     label: str         # human-readable, e.g. "Python" or "5+ years of experience"
     importance: str    # "must" | "nice"
     weight: float
-    value: object = None   # skill/cert name, min years, education level, title keywords
+    value: object = None   # skill/cert name, min years, education level, (title topic words, role nouns)
+    equivalent: bool = False   # education only: "or equivalent (practical) experience" is accepted
 
 
 @dataclass
@@ -72,6 +73,7 @@ class JobRequirements:
     years_required: bool = True
     education_level: int = 0          # 0 none, 1 bachelor, 2 master, 3 PhD
     education_required: bool = True
+    education_equivalent: bool = False   # degree line ends "...or equivalent (practical) experience"
     certifications: List[Certification] = field(default_factory=list)
     other: List[str] = field(default_factory=list)          # must-have, free text
     other_nice: List[str] = field(default_factory=list)     # nice-to-have, free text
@@ -95,7 +97,7 @@ class JobRequirements:
         title_words = title_keywords(self.title)
         if title_words:
             out.append(Requirement("title", "title", f"Role fit: {self.title}", MUST,
-                                   WEIGHTS[("title", MUST)], title_words))
+                                   WEIGHTS[("title", MUST)], (title_words, title_role_nouns(self.title))))
         for imp, skills in ((MUST, self.must_have_skills), (NICE, self.nice_to_have_skills)):
             for s in skills:
                 out.append(Requirement(f"skill:{s.lower()}", "skill", s, imp, WEIGHTS[("skill", imp)], s))
@@ -105,8 +107,11 @@ class JobRequirements:
                                    imp, WEIGHTS[("years", imp)], float(self.min_years)))
         if self.education_level:
             imp = MUST if self.education_required else NICE
-            out.append(Requirement("education", "education", f"{self.education_label} (or higher)",
-                                   imp, WEIGHTS[("education", imp)], self.education_level))
+            label = f"{self.education_label} (or higher)"
+            if self.education_equivalent:
+                label += " or equivalent experience"
+            out.append(Requirement("education", "education", label, imp, WEIGHTS[("education", imp)],
+                                   self.education_level, equivalent=self.education_equivalent))
         for c in self.certifications:
             imp = MUST if c.required else NICE
             out.append(Requirement(f"cert:{c.name.lower()}", "certification", c.name, imp,
@@ -143,7 +148,14 @@ GENERIC_TITLE_WORDS = {
     "engineer", "engineers", "developer", "developers", "manager", "analyst", "specialist",
     "consultant", "coordinator", "administrator", "officer", "assistant", "director",
     "executive", "representative", "technician", "programmer", "professional",
+    # forms of "engineer"/"developer" that appear inside titles
+    "development", "engineering", "programming",
 }
+
+# "Software Development Engineer", "Software Engineer" and "Software Developer"
+# are the same job: any of these words satisfies the role-noun part of such a title.
+DEV_ROLE_WORDS = {"engineer", "engineers", "engineering", "developer", "developers",
+                  "development", "programmer", "programmers", "programming"}
 
 _HEADING_PHRASES = {
     "summary", "overview", "description", "responsibilities", "requirements", "qualifications",
@@ -169,6 +181,19 @@ def is_section_heading(text: str) -> bool:
     return (n in _HEADING_PHRASES or bool(_HEADING_RE.fullmatch(n))
             or n.startswith(("about ", "what you", "who you", "why ", "how to ", "we offer",
                              "equal opportunity")))
+
+
+def title_role_nouns(title: str) -> List[str]:
+    """The generic role words in a title ("Development", "Engineer"), lowercased."""
+    if is_section_heading(title):
+        return []
+    seen, out = set(), []
+    for w in re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", title or ""):
+        lw = w.strip(".").lower()
+        if lw in GENERIC_TITLE_WORDS and lw not in seen:
+            seen.add(lw)
+            out.append(lw)
+    return out
 
 
 def title_keywords(title: str) -> List[str]:
@@ -217,13 +242,40 @@ def prepare_job_text(job_text: str) -> str:
     return re.sub(r"\*\*|__", "", text)
 
 
+RESPONSIBILITY_MARKERS = re.compile(
+    r"responsibilit|what you(?:'ll| will) do|\bduties\b|day[- ]to[- ]day|your role", re.I)
+
+
 def _classify_heading(text: str) -> Optional[str]:
+    """"ignore", NICE, MUST, "resp" (responsibilities) or None."""
     if IGNORE_MARKERS.search(text):
         return "ignore"
     if NICE_MARKERS.search(text):
         return NICE
     if MUST_MARKERS.search(text):
         return MUST
+    if RESPONSIBILITY_MARKERS.search(text):
+        return "resp"
+    return None
+
+
+def _heading(line: str):
+    """(kind, rest of line) if `line` starts a section, else None. kind is
+    "ignore", "must", "nice", "resp" or "other" (a heading we don't classify,
+    which returns to the default section)."""
+    head, sep, rest = line.partition(":")
+    if sep and len(head) <= 50:
+        kind = _classify_heading(head)
+        if kind:
+            return kind, rest.strip()
+    if len(line) <= 50 and line.endswith(":"):
+        return "other", ""
+    if len(line) <= 40 and not find_terms(line, SKILLS):
+        kind = _classify_heading(line)
+        if kind:
+            return kind, ""              # heading without a colon, e.g. "Nice to have"
+        if is_section_heading(line):
+            return "other", ""           # "Role Summary", "Overview", ...
     return None
 
 
@@ -275,39 +327,44 @@ def _guess_title(job_text: str) -> str:
 
 
 def _split_contexts(job_text: str):
-    """Yield (context, line) where context is "must", "nice" or "ignore".
+    """Yield (context, line, source) for each line of the job text.
 
-    Lines follow the section they're in ("Requirements:", "Nice to have:"...).
-    A line that itself says "preferred" / "a plus" is nice-to-have wherever it
-    is; text outside any section counts as must-have.
+    context is "must", "nice" or "ignore". source says where the line came from:
+    "must" (a Basic/Required qualifications section), "preferred" (Preferred /
+    Nice to have), "resp" (Key Responsibilities), "default" (anywhere else) or
+    "ignore".
+
+    Only qualification/requirement sections make must-haves. If the job text
+    has such a section, everything outside it (intro text, responsibilities,
+    unrecognised headings) is low weight, like nice-to-have. If it has none,
+    text outside any section counts as must-have, so a one-line job
+    description still works. A line that itself says "preferred" / "a plus" is
+    nice-to-have wherever it is.
     """
-    section = MUST
-    for raw in job_text.splitlines():
-        line = raw.strip(_BULLET)
+    lines = [raw.strip(_BULLET) for raw in job_text.splitlines()]
+    has_must_section = any((h := _heading(l)) and h[0] == MUST for l in lines if l)
+    default = NICE if has_must_section else MUST
+    section, source = default, "default"
+    for line in lines:
         if not line:
             continue
-        head, sep, rest = line.partition(":")
-        head_kind = _classify_heading(head) if sep and len(head) <= 50 else None
-        if head_kind:
-            section = head_kind
-            line = rest.strip()
+        h = _heading(line)
+        if h:
+            kind, rest = h
+            section, source = {
+                "ignore": ("ignore", "ignore"), MUST: (MUST, "must"), NICE: (NICE, "preferred"),
+                "resp": (NICE, "resp"), "other": (default, "default"),
+            }[kind]
+            line = rest
             if not line:
                 continue
-        elif len(line) <= 50 and line.endswith(":"):
-            # A heading we don't recognise ("Responsibilities:") -> general text.
-            section = MUST
-            continue
-        elif len(line) <= 40 and _classify_heading(line) and not find_terms(line, SKILLS):
-            # Heading without a colon, e.g. "Nice to have"
-            section = _classify_heading(line)
-            continue
-        ctx = section
+        ctx, src = section, source
         if ctx != "ignore":
             if NICE_MARKERS.search(line):
-                ctx = NICE
-            elif ctx == NICE and re.search(r"\brequired\b|\bmust\b", line, re.I):
-                ctx = MUST
-        yield ctx, line
+                ctx, src = NICE, "preferred"
+            elif src == "preferred" and re.search(r"\brequired\b|\bmust\b", line, re.I):
+                ctx, src = MUST, "must"
+        yield ctx, line, src
 
 
 def _mask_certs(text: str) -> str:
@@ -428,17 +485,40 @@ def _find_skills(text: str) -> List[str]:
                                                   if not any(o in singles for o in skill_options(g))]
 
 
+_EQUIVALENT_EXPERIENCE = re.compile(
+    r"\bor\s+(?:\w+\s+){0,3}?experience\b|\bor\s+equivalent\b(?!\s+(?:degree|qualification|education))", re.I)
+
+# Free-text lines are only collected from real qualification sections, and only
+# if they are sentence-like.
+_MIN_FREE_TEXT, _MAX_FREE_TEXT, _MAX_FREE_ITEMS = 15, 220, 8
+
+
+def _recognised(line: str) -> bool:
+    """True if rule-based extraction can score something from this line."""
+    return bool(_skill_spans(line, with_go=True) or YEARS_RE.search(line)
+                or education_level(line, allow_generic=True) or find_terms(line, CERTIFICATIONS))
+
+
 def extract_requirements(job_text: str) -> JobRequirements:
     """Rule-based requirement extraction (used when AI is off or fails)."""
     job_text = prepare_job_text(job_text)
     req = JobRequirements(title=_guess_title(job_text), source="rules")
-    must_lines, nice_lines = [], []
-    for ctx, line in _split_contexts(job_text):
+    must_lines, nice_lines, other, other_nice = [], [], [], []
+    for ctx, line, src in _split_contexts(job_text):
         if ctx == MUST:
             must_lines.append(line)
         elif ctx == NICE:
             nice_lines.append(line)
+        # Requirement-like lines we can't score (no skill, years, degree or
+        # certification in them) are kept to show as "not scored".
+        if src in ("must", "preferred") and not _recognised(line) and not is_section_heading(line) \
+                and _MIN_FREE_TEXT <= len(line) <= _MAX_FREE_TEXT:
+            target = other if ctx == MUST else other_nice
+            text = line.rstrip(" .;")
+            if text not in target and len(other) + len(other_nice) < _MAX_FREE_ITEMS:
+                target.append(text)
     must_text, nice_text = "\n".join(must_lines), "\n".join(nice_lines)
+    req.other, req.other_nice = other, other_nice
 
     # Skills are searched with certification names blanked out, so
     # "AWS Certified" counts as a certification rather than the skill "AWS".
@@ -457,6 +537,11 @@ def extract_requirements(job_text: str) -> JobRequirements:
         level = education_level(text, allow_generic=True)
         if level:
             req.education_level, req.education_required = level, required
+            # "Bachelor's degree ... or equivalent practical experience": work
+            # experience can stand in for the degree.
+            req.education_equivalent = any(
+                education_level(l, allow_generic=True) and _EQUIVALENT_EXPERIENCE.search(l)
+                for l in text.splitlines())
             break
 
     must_certs = find_terms(must_text, CERTIFICATIONS)

@@ -57,23 +57,23 @@
       <dt>Experience</dt>
       <dd>{% if req.min_years %}{{ req.min_years_label }}+ years{% if not req.years_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
       <dt>Education</dt>
-      <dd>{% if req.education_level %}{{ req.education_label }} or higher{% if not req.education_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
+      <dd>{% if req.education_level %}{{ req.education_label }} or higher{% if req.education_equivalent %} <span class="muted">(or equivalent experience)</span>{% endif %}{% if not req.education_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
       {% if req.certifications %}
       <dt>Certifications</dt>
       <dd>{% for c in req.certifications %}<span class="badge {{ '' if c.required else 'match-badge-nice' }}">{{ c.name }}{% if not c.required %} (preferred){% endif %}</span> {% endfor %}</dd>
       {% endif %}
       {% if req.other or req.other_nice %}
-      <dt>Other</dt>
-      <dd>
-        {% for o in req.other %}<span class="badge">{{ o }}</span> {% endfor %}
-        {% for o in req.other_nice %}<span class="badge match-badge-nice">{{ o }} (preferred)</span> {% endfor %}
-        {% if report.mode != "ai" %}<span class="muted">(not scored without AI)</span>{% endif %}
+      <dt>{{ "Other" if report.mode == "ai" else "Not scored" }}</dt>
+      <dd class="match-notscored">
+        {% for o in req.other %}<span class="match-other">{{ o }}</span>{% endfor %}
+        {% for o in req.other_nice %}<span class="match-other">{{ o }} <span class="muted">(preferred)</span></span>{% endfor %}
+        {% if report.mode != "ai" %}<span class="muted match-small">Listed from the job description but not scored: rules can't judge these (AI matching can).</span>{% endif %}
       </dd>
       {% endif %}
     </dl>
     <p class="muted match-small">Score = weighted share of requirements met. Weights:
       must-have skill, required years or required certification 3; role fit and required degree 2;
-      anything preferred 1. Partial credit for fewer years than asked or a related degree.</p>
+      anything preferred, or mentioned only outside the qualifications (such as under responsibilities), 1. Partial credit for fewer years than asked or a related degree; "or equivalent experience" degree lines accept 2+ years of experience.</p>
   </details>
 
   {% if report.matches %}

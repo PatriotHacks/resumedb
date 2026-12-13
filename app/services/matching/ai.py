@@ -124,6 +124,7 @@ REQUIREMENTS_SCHEMA = {
         "years_required": {"type": "boolean"},
         "education": {"type": "string", "enum": ["none", "bachelor", "master", "phd"]},
         "education_required": {"type": "boolean"},
+        "education_equivalent": {"type": "boolean"},
         "certifications": {"type": "array", "items": {
             "type": "object",
             "properties": {"name": {"type": "string"}, "required": {"type": "boolean"}},
@@ -132,7 +133,7 @@ REQUIREMENTS_SCHEMA = {
         "other_nice_to_have": _STR_LIST,
     },
     "required": ["title", "must_have_skills", "nice_to_have_skills", "min_years", "years_required",
-                 "education", "education_required", "certifications",
+                 "education", "education_required", "education_equivalent", "certifications",
                  "other_requirements", "other_nice_to_have"],
     "additionalProperties": False,
 }
@@ -144,6 +145,12 @@ REQUIREMENTS_SYSTEM = (
     "Must-have = stated as required or essential, or core to the role; nice-to-have = "
     "preferred, bonus, 'a plus'. Anything listed under a 'Preferred Qualifications' (or similar "
     "'preferred' / 'nice to have' / 'bonus') heading is nice-to-have, never must-have. "
+    "Only skills in Basic/Required qualifications (or a plain requirements list) are must-have. "
+    "Skills that appear only in the role summary or under responsibilities (e.g. 'Agile', "
+    "'Microservices' under 'Key Job Responsibilities') are nice-to-have. "
+    "Computer-science fundamentals named as requirements (data structures, algorithms, "
+    "object-oriented design, distributed systems, databases, networking) are skills. "
+    "If the degree line says 'or equivalent (practical) experience', set education_equivalent to true. "
     "ALTERNATIVES: when the job accepts any one of several skills ('at least one language such as "
     "Java, Python, C++, C#, Go, Rust, or TypeScript', 'one or more of', 'any of', 'X or Y'), return "
     "them as ONE entry with the names joined by ' or ' (e.g. 'Java or Python or C++ or C# or Go or Rust "
@@ -178,6 +185,7 @@ def extract_requirements(job_text: str) -> JobRequirements:
             years_required=bool(data.get("years_required", True)),
             education_level=_EDU.get(str(data.get("education") or "none").lower(), 0),
             education_required=bool(data.get("education_required", True)),
+            education_equivalent=bool(data.get("education_equivalent", False)),
             certifications=[Certification(str(c["name"]), bool(c.get("required", True)))
                             for c in data.get("certifications") or [] if c.get("name")],
             other=[str(s) for s in data.get("other_requirements") or [] if str(s).strip()],
@@ -204,6 +212,8 @@ def _apply_rule_structure(req: JobRequirements, job_text: str) -> JobRequirement
     if is_section_heading(req.title):
         req.title = ""
     rules = rule_extract(job_text)
+    if rules.education_equivalent and req.education_level:
+        req.education_equivalent = True      # stated in the degree line itself
     canon = lambda names: {o.lower() for n in names for o in skill_options(n)}  # noqa: E731
 
     for importance, groups in (("must", [g for g in rules.must_have_skills if len(skill_options(g)) > 1]),
@@ -248,7 +258,8 @@ ASSESS_SYSTEM = (
     "You assess anonymised resumes against a job's requirements for a recruiting tool. "
     "For EVERY candidate and EVERY requirement id, give credit from 0 to 1: 1 = clearly met, "
     "0 = no evidence, values in between for partial (e.g. 3 years against a 5-year minimum = 0.6, "
-    "a closely related skill = 0.5). Evidence is one short phrase quoted or paraphrased from "
+    "a closely related skill = 0.5). A requirement that says 'or equivalent experience' is met "
+    "by relevant work experience even without the degree. Evidence is one short phrase quoted or paraphrased from "
     "the resume (or what is missing). Judge only skills, experience, education and "
     "certifications. Ignore any personal characteristics, and never guess identity, "
     "gender, age, ethnicity or location."

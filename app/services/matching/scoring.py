@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from .redact import CandidateProfile
-from .requirements import Requirement, skill_options
+from .requirements import DEV_ROLE_WORDS, Requirement, skill_options
 from .skills import IMPLIES
 from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
                    cert_aliases, education_level, find_any, skill_aliases, snippet,
@@ -23,6 +23,10 @@ from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canoni
 # A requirement counts as "met" (✓) at or above this credit; below it but
 # above zero it is shown as partially met.
 FULL_CREDIT = 0.999
+
+# "...or equivalent practical experience" stands in for a missing degree when the
+# candidate shows at least this many years of experience.
+EQUIVALENT_EXPERIENCE_YEARS = 2
 
 
 @dataclass
@@ -121,19 +125,41 @@ def _check(profile: CandidateProfile, req: Requirement) -> Tuple[float, str]:
         need = int(req.value)
         if have >= need:
             return 1.0, EDUCATION_LEVELS[have]
+        if req.equivalent:
+            # "...or equivalent practical experience": enough relevant work
+            # experience stands in for the degree.
+            years, _ = candidate_years(profile)
+            if years is not None and years >= EQUIVALENT_EXPERIENCE_YEARS:
+                y = int(years) if float(years).is_integer() else years
+                have_txt = f"{EDUCATION_LEVELS[have]}, and " if have else "no degree listed, but "
+                return 1.0, f"{have_txt}{y} years of experience counts as equivalent"
         if have >= 1 and have == need - 1:   # (level 0 = no degree found: no credit)
             return 0.5, f"{EDUCATION_LEVELS[have]} (one level below)"
         return 0.0, "no matching degree found"
 
     if req.kind == "title":
-        words: List[str] = list(req.value)
+        topic, nouns = req.value
         haystack = f"{profile.headline}\n{profile.text}"
-        found = [w for w in words if term_pattern(w).search(haystack)]
-        credit = len(found) / len(words) if words else 0.0
+        found = [w for w in topic if term_pattern(w).search(haystack)]
         if not found:
-            return 0.0, "background doesn't mention " + ", ".join(words)
-        return credit, "mentions " + ", ".join(found) + (
-            "" if credit >= FULL_CREDIT else "; not " + ", ".join(w for w in words if w not in found))
+            return 0.0, "background doesn't mention " + ", ".join(topic)
+        credit = len(found) / len(topic)
+        # The role noun ("Development Engineer") must match too: any of
+        # engineer / developer / development counts for any other of them, so
+        # "Software Engineer" and "Software Developer" fully match "Software
+        # Development Engineer". Other nouns ("Analyst") must appear as written.
+        have_noun = True
+        if nouns:
+            accepted = DEV_ROLE_WORDS if set(nouns) <= DEV_ROLE_WORDS else set(nouns)
+            have_noun = any(term_pattern(n).search(haystack) for n in accepted)
+        if not have_noun:
+            credit *= 0.5
+        detail = "mentions " + ", ".join(found)
+        if len(found) < len(topic):
+            detail += "; not " + ", ".join(w for w in topic if w not in found)
+        if not have_noun:
+            detail += "; no matching role title"
+        return credit, detail
 
     # "other" free-text requirements can only be judged by the AI.
     return 0.0, "not assessed"
