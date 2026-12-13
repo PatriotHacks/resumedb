@@ -117,12 +117,29 @@
       }).observe(el);
     });
 
+    // The story counts as finished when ANY of these happens, so the sidebar
+    // can't be missed (browsers differ in how they report a thin element at
+    // the very bottom): the end marker comes (nearly) into view, the last box
+    // has been revealed, or the page is scrolled to within 48px of the bottom.
     var end = story.querySelector("[data-story-end]");
     if (end) {
       new IntersectionObserver(function (entries) {
         if (entries.some(function (e) { return e.isIntersecting; })) finishStory();
-      }).observe(end);
+      }, { rootMargin: "0px 0px 64px 0px" }).observe(end);
     }
+    var lastBox = boxes[boxes.length - 1];
+    if (lastBox) {
+      new MutationObserver(function () {
+        if (lastBox.classList.contains("is-in")) finishStory();
+      }).observe(lastBox, { attributes: true, attributeFilter: ["class"] });
+    }
+    var nearBottom = function () {
+      var el = document.documentElement;
+      if (window.scrollY + window.innerHeight >= el.scrollHeight - 48) finishStory();
+    };
+    // Passive and read-only: it never delays or changes scrolling.
+    window.addEventListener("scroll", nearBottom, { passive: true });
+    window.addEventListener("load", nearBottom);
   } else if (story) {
     // No animation possible (or reduce motion): show everything, sidebar included.
     root.classList.remove("story-ready");

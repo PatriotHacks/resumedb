@@ -9,6 +9,8 @@
   display: flex; flex-direction: column; justify-content: center; align-items: center;
   gap: 1rem; padding-block: 1.25rem; text-align: center; scroll-margin-top: 1rem;
 }
+/* Extra breathing room (96px = 1 inch) between sections. */
+.story-section + .story-section { margin-top: 96px; }
 /* First section fills exactly the first screen (app.js measures the offset). */
 .story-first {
   min-height: calc(100vh - var(--intro-offset, 7.5rem));
@@ -97,7 +99,7 @@
   transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--ease);
 }
 .story-pending .story-skip:hover { background: var(--tint); color: var(--navy); transform: translateY(-2px); }
-.story-end { height: 1px; }
+.story-end { height: 24px; width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   .story-ready [data-reveal] { opacity: 1; transform: none; }
