@@ -11,7 +11,7 @@ from .data import build_store
 
 def _load_dotenv(path: str) -> None:
     """Minimal .env loader (KEY=VALUE lines) so we don't need python-dotenv.
-    Real environment variables always win."""
+    Real environment variables win; one that is set but empty counts as unset."""
     if not os.path.exists(path):
         return
     with open(path, encoding="utf-8") as f:
@@ -19,8 +19,12 @@ def _load_dotenv(path: str) -> None:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
+            if line.startswith("export "):
+                line = line[len("export "):]
             key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            key = key.strip()
+            if not os.environ.get(key):
+                os.environ[key] = value.strip().strip('"').strip("'")
 
 
 def create_app(test_config: dict = None) -> Flask:

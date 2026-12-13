@@ -55,6 +55,7 @@ class CandidateMatch:
     candidate_name: str = ""
     headline: str = ""
     rank: int = 0
+    note: str = ""      # shown with the result, e.g. why the AI wasn't used for this resume
 
 
 # ---- Per-requirement checks -----------------------------------------------
@@ -106,11 +107,10 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
             credit = min(1.0, len(have) / needed)
             if not have:
                 return 0.0, f"none of {', '.join(options)} found (needs {needed})"
-            detail = f"has {_join(have)} ({len(have)} of {needed} needed)"
-            if missing and credit < 1.0:
-                detail += f"; missing {', '.join(missing)}"
-            elif missing:
-                detail += f"; not found: {', '.join(missing)}"
+            if credit >= 1.0:
+                detail = f"has {_join(have)} (needs {needed})"
+            else:
+                detail = f"has {_join(have)} ({len(have)} of {needed} needed); missing {', '.join(missing)}"
             return credit, detail
         if len(options) > 1:  # either-of requirement, e.g. "Django or Flask"
             for opt in options:

@@ -81,3 +81,12 @@
 /* "Not scored" requirements (free text the rule-based matcher can't judge). */
 .match-reqs .match-notscored { flex-direction: column; align-items: flex-start; gap: .35rem; text-align: left; }
 .match-reqs .match-other { display: block; text-align: left; padding: .2rem .6rem; border-left: 3px solid var(--teal-light); background: var(--tint-2); border-radius: 0 8px 8px 0; }
+
+/* Which engine produced the results (AI, or rule-based and why). */
+.match-engine { padding: .9rem 1.25rem; border-radius: var(--radius-sm); margin: 0 0 1rem; text-align: left;
+  border: 1px solid rgba(29, 64, 80, .1); border-left-width: 5px; background: var(--surface); }
+.match-engine p { margin: .3rem 0 0; }
+.match-engine-ai { border-left-color: var(--ok); background: var(--ok-soft); }
+.match-engine-rules { border-left-color: var(--teal); background: var(--tint); }
+.match-engine-fallback { border-left-color: #B7791F; background: var(--warn-soft); }
+.match-note { margin: .75rem 0 0; padding: .4rem .75rem; border-radius: 8px; background: var(--warn-soft); color: #5E4B12; }
