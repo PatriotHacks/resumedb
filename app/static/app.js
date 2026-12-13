@@ -98,10 +98,33 @@
       });
     };
     build();
+
+    // "Leave" fade: [data-leave] elements fade out (sliding up) once they are
+    // scrolled past a line near the top of the screen, and return when scrolled
+    // back. Visible on load and whenever on screen at rest.
+    var leavers = Array.prototype.slice.call(story.querySelectorAll("[data-leave]"));
+    var leaveObservers = [];
+    var buildLeave = function () {
+      leaveObservers.forEach(function (o) { o.disconnect(); });
+      leaveObservers = [];
+      var topLine = Math.round(window.innerHeight * 0.18);
+      leavers.forEach(function (el) {
+        var o = new IntersectionObserver(function (entries) {
+          entries.forEach(function (e) {
+            var gone = !e.isIntersecting && e.boundingClientRect.bottom <= topLine + 1;
+            el.style.transitionDelay = "0ms";
+            el.classList.toggle("is-gone", gone);
+          });
+        }, { rootMargin: "-" + topLine + "px 0px 0px 0px", threshold: 0 });
+        o.observe(el);
+        leaveObservers.push(o);
+      });
+    };
+    buildLeave();
     var resizeTimer;
     window.addEventListener("resize", function () {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(build, 150);
+      resizeTimer = setTimeout(function () { build(); buildLeave(); }, 150);
     }, { passive: true });
 
     // The upload form stays fully visible while it is being used (typing,

@@ -79,6 +79,16 @@
 .story-ready [data-reveal]:focus-within,
 .story-ready [data-reveal].is-held { opacity: 1; transform: none; }
 
+/* Elements marked data-leave (the "Scroll to see more" cue and the intro box)
+   also fade out, sliding up, once scrolled past, and come back on scrolling up.
+   Same timing as the other reveals. */
+.story-ready [data-leave] {
+  transition: opacity 450ms var(--ease), transform 550ms cubic-bezier(.2, .7, .2, 1),
+              color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.story-ready [data-leave].is-gone { opacity: 0; transform: translateY(-32px); pointer-events: none; }
+.story-ready [data-reveal][data-leave].is-gone { opacity: 0; transform: translateY(-32px); }
+
 /* ---- Sidebar on the recruiter home page -----------------------------------
    Hidden until the story has been read once in this tab (.story-pending is set
    by a tiny script in <head>, and removed at the end or by "Skip intro"). The
@@ -102,7 +112,7 @@
 .story-end { height: 24px; width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
-  .story-ready [data-reveal] { opacity: 1; transform: none; }
+  .story-ready [data-reveal], .story-ready [data-leave].is-gone { opacity: 1; transform: none; pointer-events: auto; }
   .story-pending .sidebar { transform: none; visibility: visible; }
   .story-pending .story-skip { display: none; }
   .story-cue-arrow { animation: none; }
