@@ -2,13 +2,12 @@
    Builds on style.css. Everything here is visible by default; the hidden
    "before reveal" state only applies once app.js adds .story-ready to <html>. */
 
-/* ---- Sections: each one centred and roughly a screen tall ---------------- */
+/* ---- Sections: centred, with small gaps between them -------------------- */
 .story { max-width: 1040px; margin-inline: auto; }
 .story-narrow { max-width: 760px; }
 .story-section {
-  min-height: 88vh; min-height: 88svh;
   display: flex; flex-direction: column; justify-content: center; align-items: center;
-  gap: 1rem; padding-block: 3rem; text-align: center; scroll-margin-top: 1rem;
+  gap: 1rem; padding-block: 1.25rem; text-align: center; scroll-margin-top: 1rem;
 }
 /* First section fills exactly the first screen (app.js measures the offset). */
 .story-first {
@@ -17,7 +16,8 @@
   padding-block: .5rem 1rem; justify-content: space-between;
 }
 .story-first .story-panel { margin-block: auto; }
-.story-last { padding-bottom: 6rem; }
+.story-last { padding-bottom: 2.5rem; }
+.story-last .welcome-actions { margin-top: .25rem; }
 
 .story-panel {
   width: 100%; padding: clamp(1.75rem, 5vw, 3.5rem);
@@ -65,15 +65,17 @@
 
 /* ---- Scroll-driven reveal --------------------------------------------------
    app.js toggles .is-in as each box crosses its own line on screen (later
-   boxes need to scroll a bit further), and removes it again when the box
-   drops back below that line, so scrolling up reverses the story. The
-   reveal moves the <li>/panel; the hover lift stays on the inner .card. */
+   boxes in a group need to scroll a bit further), and removes it again when
+   the box drops back below that line, so scrolling up reverses the story.
+   .is-held keeps the upload form visible while it is being used. The reveal
+   moves the <li>/panel; the hover lift stays on the inner .card. */
 .story-ready [data-reveal] {
   opacity: 0; transform: translateY(32px);
   transition: opacity 450ms var(--ease), transform 550ms cubic-bezier(.2, .7, .2, 1);
 }
 .story-ready [data-reveal].is-in,
-.story-ready [data-reveal]:focus-within { opacity: 1; transform: none; }
+.story-ready [data-reveal]:focus-within,
+.story-ready [data-reveal].is-held { opacity: 1; transform: none; }
 
 /* ---- Sidebar on the recruiter home page -----------------------------------
    Hidden until the story has been read once in this tab (.story-pending is set
@@ -81,7 +83,7 @@
    space stays reserved so nothing jumps when it slides in. */
 .sidebar { transition: width var(--med) var(--ease), box-shadow var(--med) var(--ease), transform 350ms var(--ease), visibility 0s; }
 .story-pending .sidebar { transform: translateX(-105%); visibility: hidden; transition: transform 350ms var(--ease), visibility 0s 350ms; }
-@media (max-width: 720px) {
+@media (max-width: 600px) {
   .story-pending .sidebar { transform: translateY(105%); }
 }
 

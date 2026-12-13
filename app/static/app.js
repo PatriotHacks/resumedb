@@ -32,26 +32,90 @@
   }
 
   if (story && "IntersectionObserver" in window && !calm) {
-    var observers = {};
+    root.classList.add("story-ready", "story-live");
+    var boxes = Array.prototype.slice.call(story.querySelectorAll("[data-reveal]"));
+    var observers = [];
+    // Changes are collected per frame and applied one after another (90 ms
+    // apart): appearing in page order, disappearing in reverse. So even a fast
+    // scroll that passes several lines at once still shows one box at a time.
+    var pending = [], flushQueued = false;
+    var flush = function () {
+      flushQueued = false;
+      var ins = pending.filter(function (p) { return p.show; }).sort(function (a, b) { return a.i - b.i; });
+      var outs = pending.filter(function (p) { return !p.show; }).sort(function (a, b) { return b.i - a.i; });
+      pending = [];
+      outs.concat(ins).forEach(function (p, k) {
+        p.el.style.transitionDelay = (k * 90) + "ms";
+        p.el.classList.toggle("is-in", p.show);
+      });
+    };
     var onCross = function (entries) {
       entries.forEach(function (e) {
         var lineY = e.rootBounds ? e.rootBounds.bottom : window.innerHeight;
-        // Shown while past the line, and stays shown once it has scrolled
-        // off the top; hidden only when it is back below the line.
-        e.target.classList.toggle("is-in", e.isIntersecting || e.boundingClientRect.top < lineY);
+        // Shown once its top is above its line (and while it is scrolled off
+        // the top); hidden again only when it drops back below the line.
+        var show = e.boundingClientRect.top < lineY;
+        if (show === e.target.classList.contains("is-in")) return;
+        pending = pending.filter(function (p) { return p.el !== e.target; });
+        pending.push({ el: e.target, show: show, i: boxes.indexOf(e.target) });
+      });
+      if (!flushQueued) { flushQueued = true; requestAnimationFrame(flush); }
+    };
+    var stepOf = function (el) { return parseInt(el.getAttribute("data-reveal"), 10) || 0; };
+    // Each box gets the scroll position at which it appears. Normally that is
+    // when its top passes a line near the bottom of the screen, a bit higher
+    // for each later box in its section. Positions always increase in page
+    // order with a minimum gap, so boxes appear one at a time (and hide in
+    // exact reverse), and they are capped so the last box can still be
+    // reached at the very bottom of the page. Each position is turned into
+    // an IntersectionObserver line for that box.
+    var SHIFT = 32; // the hidden state's translateY (see welcome.css)
+    var build = function () {
+      observers.forEach(function (o) { o.disconnect(); });
+      observers = [];
+      var h = window.innerHeight;
+      var maxScroll = Math.max(0, document.documentElement.scrollHeight - h);
+      var spacing = Math.max(56, h * 0.09);
+      var gap = 80;
+      var tops = boxes.map(function (el) {
+        var shift = 0;
+        try { shift = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42 || 0; } catch (err) {}
+        return el.getBoundingClientRect().top - shift + window.scrollY;
+      });
+      var at = boxes.map(function (el, i) { return tops[i] + SHIFT - (h * 0.94 - stepOf(el) * spacing); });
+      for (var i = 1; i < at.length; i++) if (at[i] > 0) at[i] = Math.max(at[i], at[i - 1] + gap);
+      var cap = maxScroll - 4;
+      for (var j = at.length - 1; j >= 0; j--) {
+        if (at[j] > cap) at[j] = cap;
+        cap = at[j] - gap;
+      }
+      boxes.forEach(function (el, k) {
+        var line = tops[k] + SHIFT - at[k];       // viewport y of this box's line
+        var o = new IntersectionObserver(onCross,
+          { rootMargin: "0px 0px " + Math.round(line - h) + "px 0px", threshold: 0 });
+        o.observe(el);
+        observers.push(o);
       });
     };
-    var observerFor = function (step) {
-      if (!observers[step]) {
-        observers[step] = new IntersectionObserver(onCross,
-          { rootMargin: "0px 0px -" + (6 + step * 10) + "% 0px", threshold: 0 });
-      }
-      return observers[step];
-    };
-    Array.prototype.forEach.call(story.querySelectorAll("[data-reveal]"), function (el) {
-      observerFor(parseInt(el.getAttribute("data-reveal"), 10) || 0).observe(el);
+    build();
+    var resizeTimer;
+    window.addEventListener("resize", function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(build, 150);
+    }, { passive: true });
+
+    // The upload form stays fully visible while it is being used (typing,
+    // choosing a file, a validation message), until it leaves the screen.
+    Array.prototype.forEach.call(story.querySelectorAll("[data-hold]"), function (el) {
+      var hold = function () { el.classList.add("is-held"); };
+      ["focusin", "input", "change", "pointerdown"].forEach(function (t) { el.addEventListener(t, hold); });
+      el.addEventListener("invalid", hold, true);
+      new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (!e.isIntersecting && !el.contains(document.activeElement)) el.classList.remove("is-held");
+        });
+      }).observe(el);
     });
-    root.classList.add("story-ready");
 
     var end = story.querySelector("[data-story-end]");
     if (end) {
@@ -60,8 +124,15 @@
       }).observe(end);
     }
   } else if (story) {
-    finishStory(); // no animation possible: show everything, sidebar included
+    // No animation possible (or reduce motion): show everything, sidebar included.
+    root.classList.remove("story-ready");
+    finishStory();
   }
+
+  // Back/forward cache can restore an old page state: re-check the sidebar.
+  window.addEventListener("pageshow", function () {
+    try { if (sessionStorage.getItem(DONE_KEY) === "1") root.classList.remove("story-pending"); } catch (e) {}
+  });
 
   var skip = document.querySelector("[data-story-skip]");
   if (skip) {

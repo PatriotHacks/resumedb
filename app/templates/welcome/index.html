@@ -12,10 +12,6 @@
       <span class="eyebrow">Resume Database</span>
       <h2 class="story-h">Every client resume, in one place</h2>
       <p class="story-lead">Search the library, open any resume, and match the top 5 candidates to a job description, with a score and the reasons for each.</p>
-      <div class="welcome-actions">
-        <a class="btn" href="{{ url_for('recruiter.library') }}">{{ icon("library", 18) }}Browse library</a>
-        <a class="btn btn-secondary" href="{{ url_for('matching.index') }}">{{ icon("match", 18) }}Start a job match</a>
-      </div>
     </div>
   </section>
 
@@ -40,7 +36,7 @@
     </ul>
   </section>
 
-  <section class="story-section story-last" id="story-how">
+  <section class="story-section" id="story-how">
     <h2 class="welcome-h" data-reveal="0">How it works</h2>
     <ol class="welcome-steps">
       <li data-reveal="1"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
@@ -50,6 +46,14 @@
       <li data-reveal="3"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
         <div><h3>Review matches</h3><p>Check the scores and reasons, then open a resume.</p></div></div></li>
     </ol>
+  </section>
+
+  <section class="story-section story-last" id="story-start">
+    <h2 class="welcome-h" data-reveal="0">Get started</h2>
+    <div class="welcome-actions">
+      <a class="btn" href="{{ url_for('recruiter.library') }}" data-reveal="1">{{ icon("library", 18) }}Browse library</a>
+      <a class="btn btn-secondary" href="{{ url_for('matching.index') }}" data-reveal="2">{{ icon("match", 18) }}Start a job match</a>
+    </div>
     <div id="story-end" class="story-end" data-story-end tabindex="-1"></div>
   </section>
 

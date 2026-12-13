@@ -6,7 +6,7 @@
 .rec-search-input { position: relative; flex: 1 1 16rem; display: flex; }
 .rec-search-input .icon { position: absolute; left: .9rem; top: 50%; transform: translateY(-50%); color: var(--teal); pointer-events: none; }
 .rec-search-input input { flex: 1; padding-left: 2.6rem; border-radius: 999px; min-height: 44px; }
-.rec-count { margin: 1.25rem 0 .75rem; }
+.rec-count { margin: 1.25rem 0 .75rem; text-align: center; }
 
 /* ---- Resume list: one card per resume ----------------------------------- */
 .rec-cols, .resume-row {
@@ -33,6 +33,7 @@
 .rec-badges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .rec-source-sample { background: var(--warn-soft); color: #5E4B12; }
 .rec-source-upload { background: var(--ok-soft); color: var(--ok); }
+.rec-empty { text-align: center; }
 .rec-empty p { margin: .25rem 0; }
 
 @media (max-width: 860px) {
@@ -46,7 +47,7 @@
 }
 
 /* ---- Detail -------------------------------------------------------------- */
-.rec-back { margin: 0 0 .9rem; }
+.rec-back { margin: 0 0 .9rem; text-align: center; }
 .rec-back a { font-weight: 600; text-decoration: none; }
 .rec-profile { display: grid; gap: 1.25rem; }
 .rec-profile-head {

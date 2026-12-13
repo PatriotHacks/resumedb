@@ -189,7 +189,7 @@ main:focus { outline: none; }
 .sidebar:focus-within .nav-label { opacity: 1; transform: none; transition-delay: 60ms; }
 
 /* Phones: bottom tab bar with labels always shown; no expanding. */
-@media (max-width: 720px) {
+@media (max-width: 600px) {
   .layout-app .shell { margin-left: 0; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .sidebar, .sidebar:focus-within {
     inset: auto 0 0 0; width: 100%; height: auto; flex-direction: row;
@@ -219,9 +219,12 @@ main:focus { outline: none; }
   transform: translateY(-3px); box-shadow: var(--shadow-lift); border-color: rgba(69, 133, 147, .35);
 }
 
-.page-head { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: flex-end; justify-content: space-between; margin-bottom: 1.25rem; }
+.page-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .75rem; margin-bottom: 1.5rem; }
 .page-head h1 { margin: 0; }
-.page-head p { margin: .35rem 0 0; max-width: 65ch; }
+.page-head p { margin: .35rem auto 0; max-width: 65ch; }
+/* Staff pages: headings, intros and action rows are centred; form labels,
+   table cells and long text stay left-aligned for easy reading. */
+.layout-app .container > h2, .layout-app section > h2, .form-actions { text-align: center; }
 .eyebrow { display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--teal-ink); margin-bottom: .25rem; }
 
 /* ---- Forms --------------------------------------------------------------- */

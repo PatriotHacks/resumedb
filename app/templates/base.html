@@ -10,19 +10,21 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
-  {% if staff and ep == "welcome.index" %}
-  {# Hide the sidebar on the home page until the story has been seen in this
-     tab. Runs before first paint to avoid a flash. If app.js never takes over
-     (it adds .story-ready), the sidebar comes back after 2.5 s. #}
+  {% if ep in ("welcome.index", "uploader.home") %}
+  {# Home-page story: set the "before reveal" state before first paint so
+     nothing flashes. app.js adds .story-live when it takes over; if it never
+     does (script blocked or broken), everything is shown again after 2.5 s. #}
   <script>
     (function () {
       try {
         var d = document.documentElement;
-        if (sessionStorage.getItem("resumedb.storyDone") === "1") return;
         if (!("IntersectionObserver" in window)) return;
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        d.classList.add("story-pending");
-        setTimeout(function () { if (!d.classList.contains("story-ready")) d.classList.remove("story-pending"); }, 2500);
+        d.classList.add("story-ready");
+        {% if staff %}if (sessionStorage.getItem("resumedb.storyDone") !== "1") d.classList.add("story-pending");{% endif %}
+        setTimeout(function () {
+          if (!d.classList.contains("story-live")) d.classList.remove("story-ready", "story-pending");
+        }, 2500);
       } catch (e) {}
     })();
   </script>
