@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from .negation import first_affirmed, is_negated
+
 # ---------------------------------------------------------------------------
 # Skills dictionary
 # ---------------------------------------------------------------------------
@@ -141,8 +143,10 @@ _SKILL_REGEXES = [
 
 
 def find_skills(text: str) -> List[str]:
-    """Canonical skill names found in `text`, in dictionary order, no dupes."""
-    return [name for name, rx in _SKILL_REGEXES if rx.search(text or "")]
+    """Canonical skill names found in `text`, in dictionary order, no dupes.
+    A skill only mentioned in a negated way ("No professional AWS experience")
+    is not a skill the candidate has."""
+    return [name for name, rx in _SKILL_REGEXES if first_affirmed(rx, text or "")]
 
 
 # ---------------------------------------------------------------------------
@@ -200,8 +204,23 @@ def find_location(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Years of experience
 # ---------------------------------------------------------------------------
-# "7 years", "10+ years", "5.5 yrs" (optionally "of experience")
-_EXPLICIT_YEARS_RE = re.compile(r"\b(\d{1,2}(?:\.\d)?)\s*\+?\s*(?:years?|yrs?)\b", re.IGNORECASE)
+# Only a number of years that is *about experience* counts:
+#   "8 years of experience", "5+ years of hands-on Python experience",
+#   "Experience: 8 years", "with 7 years building APIs".
+# "migrated ten years of archival data" or "a 4-year degree" do not.
+_NUM = r"(\d{1,2}(?:\.\d)?)"
+_YEARS = r"\s*\+?\s*(?:years?|yrs?)\b"
+_EXPERIENCE_WORDS = (r"(?:experience|expertise|background|track\s+record|working|building|developing|designing|"
+                     r"leading|managing|delivering|programming|engineering|practice)")
+_EXPLICIT_RES = [
+    re.compile(rf"\b{_NUM}{_YEARS}\s+(?:of\s+)?(?:[\w+#./&-]+\s+){{0,4}}?{_EXPERIENCE_WORDS}\b", re.I),
+    re.compile(rf"\bexperience\s*(?:of|:|-|–)\s*(?:over\s+|more\s+than\s+|about\s+)?{_NUM}{_YEARS}", re.I),
+    re.compile(rf"\b(?:with|over|nearly|almost|more\s+than|about)\s+{_NUM}{_YEARS}\s+(?:of\s+)?"
+               rf"(?:[\w+#./&-]+\s+){{0,2}}?{_EXPERIENCE_WORDS}\b", re.I),
+]
+_EXPLICIT_RES.append(   # "10+ years in IT", "8 years as a developer" (at the start of a clause)
+    re.compile(rf"(?:^|[,;(\n]|\b(?:with|over|nearly|almost|about|than)\s)\s*{_NUM}{_YEARS}\s+(?:in|as)\b",
+               re.I | re.M))
 _YEAR = r"(?:19|20)\d{2}"
 # Optional month in front of a year: "Jan 2018", "January 2018", "03/2018"
 _MONTH = r"(?:[A-Za-z]{3,9}\.?\s+|\d{1,2}/)?"
@@ -210,6 +229,33 @@ _RANGE_RE = re.compile(
     rf"{_MONTH}({_YEAR})\s*(?:-|–|—|to)\s*{_MONTH}({_YEAR}|present|current|now|today)\b",
     re.IGNORECASE)
 _MAX_YEARS = 60  # anything above this is surely a parsing mistake
+
+# Section headings, to tell jobs from school. Only date ranges in an employment
+# section (or in a resume with no headings, outside any school line) count.
+_EMPLOYMENT_HEADING = re.compile(
+    r"^(?:(?:professional|relevant|work|employment|career|industry)\s+)?"
+    r"(?:experience|history|background|employment)(?:\s+(?:history|summary))?$"
+    r"|^(?:work|employment|career)\s+history$|^experience$|^professional\s+(?:experience|background)$", re.I)
+_OTHER_HEADING = re.compile(
+    r"^(?:education|academic\w*|qualifications?|degrees?|training|courses?|coursework|certifications?|"
+    r"licen[sc]es?|projects?|personal\s+projects?|volunteer\w*|publications?|awards?|honou?rs|"
+    r"skills|technical\s+skills|summary|profile|objective|interests|references|activities|"
+    r"extracurricular\w*|languages)$", re.I)
+_SCHOOL_WORDS = re.compile(
+    r"\b(?:universit\w*|college|school|institute|academy|bachelor\w*|master\w*|ph\.?d|doctorate|"
+    r"b\.?s\.?c?|b\.?a\.?|m\.?s\.?c?|m\.?b\.?a|diploma|degree|gpa|graduat\w*|undergraduate|"
+    r"coursework|major(?:ed)?\s+in|minor\s+in|dean'?s\s+list|cum\s+laude|student)\b", re.I)
+
+
+def _heading_kind(line: str) -> str:
+    text = re.sub(r"[^A-Za-z ]", "", line).strip()
+    if not text or len(text) > 40:
+        return ""
+    if _EMPLOYMENT_HEADING.match(text):
+        return "work"
+    if _OTHER_HEADING.match(text):
+        return "other"
+    return ""
 
 
 def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
@@ -227,28 +273,61 @@ def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
     return total
 
 
+def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
+    """(start_year, end_year) of each date range that is employment: inside an
+    experience section, or (when the resume has no section headings at all) not
+    near a school word."""
+    lines = text.splitlines()
+    kinds = [_heading_kind(ln) for ln in lines]
+    has_headings = any(kinds)
+    section, ranges = "", []
+    for i, line in enumerate(lines):
+        if kinds[i]:
+            section = kinds[i]
+            continue
+        for start, end in _RANGE_RE.findall(line):
+            start_year = int(start)
+            end_year = int(end) if end.isdigit() else now
+            if not (start_year <= end_year <= now):
+                continue
+            nearby = " ".join(lines[max(0, i - 1):i + 2])
+            if section == "work":
+                counted = not _SCHOOL_WORDS.search(line)
+            elif has_headings:
+                counted = False                      # education, projects, skills, ...
+            else:
+                counted = not _SCHOOL_WORDS.search(nearby)
+            if counted:
+                ranges.append((start_year, end_year))
+    return ranges
+
+
 def find_years_experience(text: str, current_year: Optional[int] = None) -> Optional[float]:
-    """Years of experience, or None if unknown.
+    """Years of professional experience, or None if the resume doesn't say.
 
     1. If the text states it ("8 years of experience"), use the largest such
-       number (summaries usually state the overall total).
-    2. Otherwise add up the date ranges in the text ("2018 - present"),
-       counting overlapping jobs only once.
-    Note: education date ranges are counted too; this is only an estimate.
+       number (summaries usually state the overall total). Numbers that aren't
+       about experience ("ten years of archival data") and negated or school
+       statements don't count.
+    2. Otherwise add up the *employment* date ranges ("2018 - present"),
+       counting overlapping jobs once. Education dates never count, so an
+       education-only resume reports None (unknown), not a number of years.
     """
     text = text or ""
-    explicit = [float(n) for n in _EXPLICIT_YEARS_RE.findall(text)]
-    explicit = [n for n in explicit if 0 < n <= _MAX_YEARS]
+    explicit = []
+    for rx in _EXPLICIT_RES:
+        for m in rx.finditer(text):
+            line = text[text.rfind("\n", 0, m.start()) + 1:(text.find("\n", m.end()) if "\n" in text[m.end():] else len(text))]
+            if _SCHOOL_WORDS.search(line) or is_negated(text, m.start(), m.end()):
+                continue
+            n = float(m.group(1))
+            if 0 < n <= _MAX_YEARS:
+                explicit.append(n)
     if explicit:
         return max(explicit)
 
     now = current_year or date.today().year
-    ranges = []
-    for start, end in _RANGE_RE.findall(text):
-        start_year = int(start)
-        end_year = int(end) if end.isdigit() else now
-        if start_year <= end_year <= now:
-            ranges.append((start_year, end_year))
+    ranges = _employment_ranges(text, now)
     if not ranges:
         return None
     years = _merged_span(ranges)

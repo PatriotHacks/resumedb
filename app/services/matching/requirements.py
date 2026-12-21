@@ -288,6 +288,13 @@ def _classify_heading(text: str) -> Optional[str]:
     return None
 
 
+def _has_requirement_content(line: str) -> bool:
+    """True for a short line that states something ("Bachelor's degree required",
+    "5+ years required", "PMP required") rather than naming a section."""
+    return bool(education_level(line, allow_generic=True) or YEARS_RE.search(line)
+                or find_terms(line, CERTIFICATIONS) or re.search(r"\d", line))
+
+
 def _heading(line: str):
     """(kind, rest of line) if `line` starts a section, else None. kind is
     "ignore", "must", "nice", "resp" or "other" (a heading we don't classify,
@@ -299,7 +306,7 @@ def _heading(line: str):
             return kind, rest.strip()
     if len(line) <= 50 and line.endswith(":"):
         return "other", ""
-    if len(line) <= 40 and not find_terms(line, SKILLS):
+    if len(line) <= 40 and not find_terms(line, SKILLS) and not _has_requirement_content(line):
         kind = _classify_heading(line)
         if kind:
             return kind, ""              # heading without a colon, e.g. "Nice to have"

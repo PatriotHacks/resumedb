@@ -17,8 +17,9 @@ from .redact import CandidateProfile
 from .requirements import DEV_ROLE_WORDS, Requirement, skill_spec
 from .titles import role_fit
 from .skills import IMPLIES
+from ..negation import first_affirmed
 from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
-                   cert_aliases, education_level, find_any, skill_aliases, snippet,
+                   cert_aliases, education_level, find_affirmed, only_negated, skill_aliases, snippet,
                    term_pattern, to_number)
 
 # A requirement counts as "met" (✓) at or above this credit; below it but
@@ -71,22 +72,30 @@ def candidate_years(profile: CandidateProfile) -> Tuple[Optional[float], str]:
 
 
 def _skill_evidence(profile: CandidateProfile, skill: str) -> Optional[str]:
-    """Evidence string if the candidate has this skill, else None."""
+    """Evidence string if the candidate has this skill, else None.
+
+    A mention only counts if it is a claim: "No professional AWS experience" is
+    not evidence of AWS, and neither is an AWS tag on a resume whose text only
+    mentions it negatively."""
     canonical = canonical_skill(skill)
+    aliases = skill_aliases(canonical)
+    if only_negated(profile.text, aliases):
+        return None                                   # the text denies it; ignore any stale tag
     listed = {canonical_skill(s).lower() for s in profile.skills}
     if canonical.lower() in listed:
         return "listed in skills"
-    m = find_any(profile.text, skill_aliases(canonical))
+    m = find_affirmed(profile.text, aliases)
     if m:
         return f"“{snippet(profile.text, m)}”"
     if canonical == "Golang":
-        m = GO_LANGUAGE_RE.search(profile.text)
+        m = first_affirmed(GO_LANGUAGE_RE, profile.text)
         if m:
             return f"“{snippet(profile.text, m)}”"
     # Implied by a related skill (e.g. PostgreSQL implies SQL).
     for parent, implied in IMPLIES.items():
-        if canonical in implied and (parent.lower() in listed or find_any(profile.text, skill_aliases(parent))):
-            return f"implied by {parent}"
+        if canonical in implied and (parent.lower() in listed or find_affirmed(profile.text, skill_aliases(parent))):
+            if not only_negated(profile.text, skill_aliases(parent)):
+                return f"implied by {parent}"
     return None
 
 
@@ -122,10 +131,10 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
         return (1.0, ev) if ev else (0.0, "not found in resume")
 
     if req.kind == "certification":
-        m = find_any(profile.text, cert_aliases(req.value))
+        aliases = cert_aliases(req.value)
+        m = find_affirmed(profile.text, aliases)          # "No AWS certification" earns nothing
         if not m:
-            m = find_any(" ; ".join(profile.skills), cert_aliases(req.value))
-            if m:
+            if not only_negated(profile.text, aliases) and find_affirmed(" ; ".join(profile.skills), aliases):
                 return 1.0, "listed in skills"
             return 0.0, "not found in resume"
         return 1.0, f"“{snippet(profile.text, m)}”"
@@ -137,11 +146,11 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
             return 0.0, "years of experience not stated"
         y = int(years) if years.is_integer() else years
         if years >= need:
-            return 1.0, f"{y} years"
-        return max(0.0, years / need), f"{y} years (below the {req.label.split()[0]} asked for)"
+            return 1.0, f"{y} years (estimated from the resume)"
+        return max(0.0, years / need), f"{y} years, estimated (below the {req.label.split()[0]} asked for)"
 
     if req.kind == "education":
-        have = education_level(profile.text)
+        have = education_level(profile.text, affirmed=True)
         need = int(req.value)
         if have >= need:
             return 1.0, EDUCATION_LEVELS[have]

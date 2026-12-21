@@ -5,6 +5,7 @@ import re
 from functools import lru_cache
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from ..negation import first_affirmed, is_negated
 from .skills import CERTIFICATIONS, SKILLS
 
 # Characters that count as "part of a word" for whole-word matching. "+" and
@@ -27,6 +28,28 @@ def find_any(text: str, terms: Iterable[str]) -> Optional[re.Match]:
             if m:
                 return m
     return None
+
+
+def find_affirmed(text: str, terms: Iterable[str]) -> Optional[re.Match]:
+    """Like find_any, but skips mentions that are negated ("No AWS experience")."""
+    for term in terms:
+        if term:
+            m = first_affirmed(term_pattern(term), text)
+            if m:
+                return m
+    return None
+
+
+def only_negated(text: str, terms: Iterable[str]) -> bool:
+    """True if the terms appear in the text but every mention is negated."""
+    seen = False
+    for term in terms:
+        if term:
+            for m in term_pattern(term).finditer(text or ""):
+                seen = True
+                if not is_negated(text, m.start(), m.end()):
+                    return False
+    return seen
 
 
 def snippet(text: str, match: re.Match, width: int = 45) -> str:
@@ -126,13 +149,16 @@ _DEGREE_PATTERNS: List[Tuple[int, "re.Pattern[str]"]] = [
 _GENERIC_DEGREE = re.compile(r"\bdegree\b", re.I)
 
 
-def education_level(text: str, allow_generic: bool = False) -> int:
-    """Highest degree level mentioned: 0 none, 1 bachelor, 2 master, 3 PhD."""
+def education_level(text: str, allow_generic: bool = False, affirmed: bool = False) -> int:
+    """Highest degree level mentioned: 0 none, 1 bachelor, 2 master, 3 PhD.
+    With affirmed=True, negated mentions ("no bachelor's degree") are ignored
+    (used on resumes; job descriptions are read as written)."""
+    find = (lambda pat: first_affirmed(pat, text)) if affirmed else (lambda pat: pat.search(text))
     best = 0
     for level, pat in _DEGREE_PATTERNS:
-        if level > best and pat.search(text):
+        if level > best and find(pat):
             best = level
-    if not best and allow_generic and _GENERIC_DEGREE.search(text):
+    if not best and allow_generic and find(_GENERIC_DEGREE):
         best = 1
     return best
 
