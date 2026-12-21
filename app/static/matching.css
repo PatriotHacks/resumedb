@@ -34,6 +34,7 @@
 /* Result cards fade up in rank order and lift on hover (same as .lift / .rise-in). */
 .match-card {
   padding: 1.25rem 1.5rem;
+  min-width: 0; overflow-wrap: anywhere;   /* a grid item may shrink below its content: fits 320 px screens */
   transition: transform var(--med) var(--ease), box-shadow var(--med) var(--ease), border-color var(--med) var(--ease);
   animation: rise-in var(--med) var(--ease) backwards; animation-delay: calc(var(--i, 0) * 50ms);
 }
@@ -47,7 +48,7 @@
   background: linear-gradient(135deg, var(--navy-2), var(--navy)); color: #fff; font-weight: 800;
   box-shadow: var(--shadow-sm);
 }
-.match-who { flex: 1 1 14rem; min-width: 0; }
+.match-who { flex: 1 1 12rem; min-width: 0; }
 .match-who a { color: var(--navy); text-decoration: none; font-size: 1.05rem; }
 .match-who a:hover { color: var(--teal-ink); text-decoration: underline; }
 .match-score { flex: 0 1 14rem; display: flex; flex-direction: column; gap: .35rem; }

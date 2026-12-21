@@ -192,8 +192,16 @@ Safeguards:
   redacted text are sent.
 - **Privacy gate:** a candidate whose text still looks personal after redaction
   (an email, address, or their own name or phone) is not sent. They are scored
-  by the rules only, and the job text gets the same check. The switch
-  `RESUMEDB_AI_ENABLED=false` turns external AI off entirely.
+  by the rules only. The job text is redacted the same way for every engine
+  (built-in, replacement or fallback); if it still looks personal it is sent
+  nowhere and everyone is scored by the local rules. External AI is **off
+  unless** `RESUMEDB_AI_ENABLED=true`; the fallback for a failed replacement
+  engine never uses AI unless `RESUMEDB_MATCH_FALLBACK_AI=true` too.
+- **Scores from different methods are grouped.** If some candidates were
+  scored by AI and others by the rules only (or by a replacement engine and by
+  the local rules), each group has its own heading and each card says which
+  kind of score it shows, because the percentages are not on the same scale.
+  Scores keep their decimals (up to two are shown).
 - **Groups:** "at least one of" and "at least N of" requirements are kept as
   one requirement. If the AI splits one, it is put back together. A group never
   scores below what the resume plainly shows.
@@ -234,6 +242,8 @@ consider switching `app/services/matching/ai.py` to the SDK.
    - Open `.env` in any text editor and replace
      `your-anthropic-api-key-here` with your key, so the line reads
      `ANTHROPIC_API_KEY=sk-ant-...`.
+   - Add the line `RESUMEDB_AI_ENABLED=true`. **AI is off unless this line
+     says true**, even with a key, so nothing is sent to Anthropic by accident.
    - Save, then stop and restart the app.
    - On a server, set `ANTHROPIC_API_KEY` as a secret or environment variable
      instead of using a file.
@@ -270,8 +280,9 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 | `RESUMEDB_SEED` | `true` | Seed fake sample resumes into an empty mock database. Never in production |
 | `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment** |
 | `ANTHROPIC_API_KEY` | — | Turns on AI matching (the main engine). Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
-| `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`) and `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds). See docs/matcher-integration.md |
-| `RESUMEDB_AI_ENABLED` | `true` | Explicit switch for sending anything to Anthropic, independent of the key. `false` keeps everything in-house (rule-based only). **Keep it `false` for real candidate data until your privacy review approves the provider** |
+| `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`), `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds, shared by the engine and the fallback) and `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4). See docs/matcher-integration.md |
+| `RESUMEDB_AI_ENABLED` | off (unset) | **Fail-closed** switch for sending anything to Anthropic, independent of the key: only `true` (or 1/yes/on) turns it on; anything else keeps everything in-house (rule-based only). **Leave it off for real candidate data until your privacy review approves the provider**, and back it with a network egress rule (see docs/matcher-integration.md, section 6.2) |
+| `RESUMEDB_MATCH_FALLBACK_AI` | off (unset) | Lets the built-in fallback use AI when a replacement engine fails. Needs `RESUMEDB_AI_ENABLED=true` as well |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for AI matching |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | For the Supabase backend once implemented. Server-side only |
 
@@ -405,6 +416,19 @@ not been tested here).
 The rule-based matcher also has a small labelled evaluation (`tests/test_eval_rules.py`). Its
 labels are the developer's stand-ins, not a recruiter-reviewed benchmark; see
 `docs/audit-remediation.md`.
+
+## Input limits
+
+Enforced by the routes themselves (over-limit input is refused with a message, or cut, never a server error);
+the numbers live in `app/validation.py` and file limits in `app/services/parsing.py`:
+
+| Input | Limit |
+|---|---|
+| Any request body (uploads) | 10 MB (413 page) |
+| Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
+| Uploaded files | type, pages, text and unpacked-size limits above; file name 255 characters |
+| Names / emails / headline | 120 / 254 / 120 characters |
+| Search boxes (library, highlight, admin filter) | 200 characters (longer input is cut) |
 
 ## Known limitations
 

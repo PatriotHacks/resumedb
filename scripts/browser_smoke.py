@@ -83,6 +83,15 @@ def main():
             npg.wait_for_timeout(400)
             width = npg.evaluate("document.documentElement.scrollWidth")
             check(width <= 320, f"{path} fits a 320 px screen (page width {width})")
+        # The results page (cards, score groups), not only the empty form.
+        npg.goto(base + "/recruiter/match/")
+        npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")
+        with npg.expect_navigation():
+            npg.click("button[type=submit]")
+        npg.wait_for_timeout(600)
+        width = npg.evaluate("document.documentElement.scrollWidth")
+        cards = npg.locator(".match-card").count()
+        check(cards > 0 and width <= 320, f"job match results ({cards} cards) fit a 320 px screen (page width {width})")
         browser.close()
     server.shutdown()
     return 1 if failures else 0
