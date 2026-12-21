@@ -16,6 +16,7 @@ from markupsafe import Markup, escape
 from app.auth import require_role
 from app.data import NotFound, get_store
 from app.data.models import Resume, Role
+from app.validation import clamp_query
 
 bp = Blueprint("recruiter", __name__, url_prefix="/recruiter")
 
@@ -73,7 +74,7 @@ def _get_resume_or_404(resume_id: str) -> Resume:
 @bp.route("/", methods=["GET"])
 @require_role(Role.RECRUITER)
 def library():
-    q = request.args.get("q", "").strip()
+    q = clamp_query(request.args.get("q", ""))
     store = get_store()
     total = store.count_resumes(q)
     pages = max(1, -(-total // PAGE_SIZE))
@@ -138,7 +139,7 @@ def _viewer_kind(filename: str, content_type: str) -> str:
 def resume_detail(resume_id):
     resume = _get_resume_or_404(resume_id)
     # `q` is carried over from the library link so matches can be highlighted.
-    q = request.args.get("q", "").strip()
+    q = clamp_query(request.args.get("q", ""))
     # Only the file's name and type are needed to render this page; the viewer
     # fetches the bytes on demand from the file route.
     info = get_store().get_resume_file_info(resume.id)

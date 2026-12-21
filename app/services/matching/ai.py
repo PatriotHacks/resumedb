@@ -50,8 +50,11 @@ _FALLBACK_MODELS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5",
 
 # What the results page says for each failure code: (reason, what to do).
 FALLBACK_TEXT = {
-    "ai_disabled": ("external AI is switched off (RESUMEDB_AI_ENABLED is false)",
+    "ai_disabled": ("external AI is switched off (RESUMEDB_AI_ENABLED is not set to true)",
                     "Nothing is sent to Anthropic. Set RESUMEDB_AI_ENABLED=true in the .env file to turn it on."),
+    "fallback_no_ai": ("this is the fallback after the configured engine failed, and the fallback never uses "
+                       "external AI unless RESUMEDB_MATCH_FALLBACK_AI is true",
+                       "Nothing was sent to Anthropic by the fallback."),
     "privacy_check": ("the privacy check could not confirm the text was free of personal details",
                       "Nothing was sent to Anthropic; fix the text or use rule-based results."),
     "no_key": ("no Anthropic API key is set on the server",
@@ -117,10 +120,21 @@ def model_name() -> str:
     return os.environ.get("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL
 
 
+_TRUE = ("1", "true", "yes", "on")
+
+
 def switch_on() -> bool:
-    """The explicit external-AI switch (RESUMEDB_AI_ENABLED, default on). Independent of
-    whether a key exists: set it to false to keep every resume and job description in-house."""
-    return os.environ.get("RESUMEDB_AI_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off", "")
+    """The explicit external-AI switch, RESUMEDB_AI_ENABLED. FAIL-CLOSED: external AI is used only
+    when it is set to true/1/yes/on. Unset, empty, misspelt or any other value means off, whatever
+    keys exist, so every resume and job description stays in-house unless someone opts in."""
+    return os.environ.get("RESUMEDB_AI_ENABLED", "").strip().lower() in _TRUE
+
+
+def fallback_ai_on() -> bool:
+    """Whether the built-in matcher may use external AI when it runs as the FALLBACK for a failed
+    replacement engine (RESUMEDB_MATCH_FALLBACK_AI). Fail-closed: off unless set to true, so a
+    misbehaving engine never causes an unplanned call to Anthropic."""
+    return switch_on() and os.environ.get("RESUMEDB_MATCH_FALLBACK_AI", "").strip().lower() in _TRUE
 
 
 def is_enabled() -> bool:

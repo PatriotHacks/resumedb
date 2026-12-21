@@ -64,7 +64,7 @@
     <p>{{ report.notice }}</p>
     {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "was" if report.flagged == 1 else "were" }} scored by the rules only.</p>{% endif %}
   </div>
-  {% elif report.fallback_code in ("no_key", "ai_disabled") %}
+  {% elif report.fallback_code in ("no_key", "ai_disabled", "fallback_no_ai") %}
   <div class="match-engine match-engine-rules" role="status">
     <strong>Rule-based matching</strong>
     <p>AI matching is off because {{ report.fallback_reason }}. {{ report.fallback_hint }}</p>
@@ -83,6 +83,9 @@
     None of this text could be read as skills, years of experience, a degree or certifications{% if report.mode != "ai" %} (rule-based matching reads only those){% endif %},
     so {% if report.scored_requirements %}results are based on the role title only{% else %}no candidates were scored{% endif %}.
     Add the requirements as a list, for example "Must have: Python, Docker. 3+ years."</div>{% endif %}
+  {% if report.job_withheld %}<div class="flash flash-info" role="status"><strong>The job description was not sent anywhere.</strong>
+    It still looked like it contained personal details after contact details were removed, so no matching engine or AI saw it. Every candidate was scored by the built-in rules on this computer.</div>
+  {% elif report.job_redacted %}<p class="muted match-small">Contact details in the job description (such as emails, phone numbers or addresses) were removed before matching.</p>{% endif %}
   {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="status">{{ report.warning }}</div>{% endif %}
   {% if report.engine_id == "builtin" and report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
   {% if report.engine_id == "builtin" and report.mode != "ai" and report.requirements and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
@@ -130,9 +133,17 @@
   {% endif %}
 
   {% if report.matches %}
-  <ol class="match-list">
-    {% for m in report.matches %}
-    <li class="card match-card" style="--i: {{ loop.index0 }}; --score: {{ m.score }}%">
+  {% set tiers = report.tiers or [{"key": "", "title": "", "explanation": "", "matches": report.matches, "start": 1}] %}
+  {% for tier in tiers %}
+  {% if tiers|length > 1 %}
+  <div class="match-tier">
+    <h3 id="tier-{{ tier.key }}">{{ tier.title }}</h3>
+    <p class="muted match-small">{{ tier.explanation }}</p>
+  </div>
+  {% endif %}
+  <ol class="match-list" start="{{ tier.start }}" {% if tiers|length > 1 %}aria-labelledby="tier-{{ tier.key }}"{% endif %}>
+    {% for m in tier.matches %}
+    <li class="card match-card" style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
       <div class="match-head">
         <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
         <div class="match-who">
@@ -141,8 +152,9 @@
           <span class="badge {{ 'match-badge-ai' if m.source in ('ai', 'engine') else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ m.source_label or ("Scored by AI" if m.source == "ai" else "Scored by rules") }}</span>
         </div>
         <div class="match-score">
-          <strong>{{ m.score }}%</strong>
-          <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.score }}" aria-label="Match score">
+          <strong>{{ m.display_score }}%</strong>
+          {% if tiers|length > 1 and m.score_kind %}<span class="match-score-kind muted">{{ m.score_kind }}</span>{% endif %}
+          <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.meter_value }}" aria-label="Match score{% if m.score_kind %} ({{ m.score_kind }}){% endif %}">
             <span></span>
           </div>
         </div>
@@ -171,6 +183,7 @@
     </li>
     {% endfor %}
   </ol>
+  {% endfor %}
   {% else %}
   <div class="card"><p>No candidates in the library meet any of these requirements.</p></div>
   {% endif %}

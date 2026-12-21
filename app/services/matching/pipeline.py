@@ -1,28 +1,42 @@
 """The framework around every matching engine.
 
 `match_job()` is what the website calls. It does everything that must be identical for
-ALL engines, built-in or replacement, so an engine only has to score:
+ALL engines (built-in, replacement, and the fallback), so an engine only has to score:
 
-  1. normalise the job text (links, citation markers, markdown);
+  1. normalise the job text (links, citation markers, markdown) and REDACT contact details
+     from it (emails, phones, addresses...). If anything personal is still detected after
+     redaction, the job text is sent to no engine and no AI: every resume is scored by the
+     built-in rules on this computer, and the page says so;
   2. redact every resume (redact.py) so engines never see a name, contact detail,
      address or database id, and give each candidate an opaque id ("cand-0001");
   3. privacy gate: a resume that still looks personal after redaction, or that reads
      like instructions to an AI, is kept away from the engine and scored by the
-     built-in rules locally instead (labelled, ranked after the engine's candidates);
-  4. refuse "external" engines when external AI is switched off;
-  5. call the engine (with a time limit), then VALIDATE what it returns: ids, scores
-     0 to 100, reasons, ordering (app/matching_engine/validation.py);
-  6. if the configured engine fails, fall back to the built-in matcher (default) or raise,
-     and say so on the results page;
-  7. map ids back to resumes and build the MatchReport the page renders.
+     built-in rules locally instead (labelled, ranked in its own group);
+  4. refuse "external" engines unless external AI is switched on (fail-closed: off by default);
+  5. call the engine in a bounded worker (at most MATCH_ENGINE_MAX_CONCURRENT at once, timed-out
+     ones included) within ONE deadline shared by the engine and any fallback, then VALIDATE what it
+     returns: ids, scores 0 to 100, reasons, ordering (app/matching_engine/validation.py);
+  6. if the configured engine fails in any way (bad config, crash, timeout, invalid output), fall back
+     to the built-in matcher, rules only unless RESUMEDB_MATCH_FALLBACK_AI=true (default), or raise
+     EngineFailure (MATCH_ENGINE_FALLBACK=none), and say so on the results page;
+  7. map ids back to resumes, group results by scoring method (scores from different methods are
+     not on the same scale) and build the MatchReport the page renders.
 
 The routes, templates and database never import an engine. Which engine runs is
 configuration only (see app/matching_engine/registry.py).
+
+Thread-based limits: Python can't kill a thread. A replacement engine that overruns its time is
+abandoned (the page answers on time), but its thread runs on until match() returns. Such threads
+keep their slot, so at most MATCH_ENGINE_MAX_CONCURRENT engine calls can ever be running; beyond
+that new searches are answered by the fallback straight away. Run untrusted or heavy engines in a
+separate process or service if hard cancellation is needed (docs/matcher-integration.md).
 """
 from __future__ import annotations
 
-import concurrent.futures
+import math
 import os
+import threading
+import time
 from typing import Dict, List, Optional
 
 from flask import current_app, has_app_context
@@ -30,21 +44,29 @@ from flask import current_app, has_app_context
 from app.data.models import Resume
 from app.matching_engine import (CandidateInput, EngineResponse, JobInput, MatchEngine,
                                  MatchEngineError, MatchRequest, load_engine, validate_response)
-from app.matching_engine.errors import ERROR_TEXT
+from app.matching_engine.errors import ERROR_TEXT, EngineOutputError
+from app.matching_engine.validation import MAX_JOB_CHARS, validate_request
 
 from . import ai
 from .builtin_engine import BuiltinEngine, ai_notice
-from .redact import CandidateProfile, build_profile, identity_values, privacy_findings
-from .report import MatchReport
+from .redact import (CandidateProfile, build_profile, compact_redacted, identity_values, privacy_findings,
+                     redact_text)
+from .report import MatchReport, ScoreTier
 from .requirements import extract_requirements, prepare_job_text
 from .safety import looks_like_instructions
 from .scoring import CandidateMatch, Reason, rank_key, score_candidate
 
 DEFAULT_TIMEOUT_SECONDS = 150.0
+DEFAULT_MAX_CONCURRENT = 4
+MAX_TIMEOUT_SECONDS = 600.0
 
 
 class EngineFailure(MatchEngineError):
     """The configured engine failed and fallback is switched off (MATCH_ENGINE_FALLBACK=none)."""
+
+
+class JobTooLong(ValueError):
+    """The job description is longer than MAX_JOB_CHARS."""
 
 
 def _setting(name: str, env: str, default: str):
@@ -64,51 +86,145 @@ def _fallback_enabled() -> bool:
 
 
 def _timeout() -> float:
+    """Total seconds for one search: the engine AND any fallback share this one deadline."""
     try:
-        return float(_setting("MATCH_ENGINE_TIMEOUT_SECONDS", "RESUMEDB_MATCH_ENGINE_TIMEOUT", str(DEFAULT_TIMEOUT_SECONDS)))
+        value = float(_setting("MATCH_ENGINE_TIMEOUT_SECONDS", "RESUMEDB_MATCH_ENGINE_TIMEOUT",
+                               str(DEFAULT_TIMEOUT_SECONDS)))
     except (TypeError, ValueError):
         return DEFAULT_TIMEOUT_SECONDS
+    if not math.isfinite(value) or value <= 0:
+        return DEFAULT_TIMEOUT_SECONDS
+    return min(value, MAX_TIMEOUT_SECONDS)
+
+
+def _max_concurrent() -> int:
+    try:
+        value = int(_setting("MATCH_ENGINE_MAX_CONCURRENT", "RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT",
+                             str(DEFAULT_MAX_CONCURRENT)))
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_CONCURRENT
+    return max(1, min(value, 64))
 
 
 def match_job(job_text: str, resumes: List[Resume], top_n: int = 5, engine: Optional[MatchEngine] = None) -> MatchReport:
-    """Rank `resumes` against `job_text` with the configured engine. Raises ValueError for an empty job text,
-    EngineFailure if the engine fails and fallback is off."""
+    """Rank `resumes` against `job_text` with the configured engine. Raises ValueError for an empty job text
+    (JobTooLong if it is over MAX_JOB_CHARS), EngineFailure if the engine fails and fallback is off.
+    Nothing else: any other problem with an engine becomes a fallback or an EngineFailure."""
+    if len(job_text or "") > MAX_JOB_CHARS:
+        raise JobTooLong(f"The job description is too long (max {MAX_JOB_CHARS:,} characters).")
     job_text = prepare_job_text(job_text or "").strip()
     if not job_text:
         raise ValueError("Please paste a job description or upload a file.")
+    deadline = time.monotonic() + _timeout()
     try:
         engine = load_engine(engine) if engine is not None else configured_engine()
         engine_error = None
     except MatchEngineError as exc:                       # misconfigured: treat like any engine failure
         engine, engine_error = None, exc
-    return _run(job_text, resumes, top_n, engine, engine_error)
+    except Exception:                                      # defensive: load_engine should only raise the above
+        engine, engine_error = None, MatchEngineError(ERROR_TEXT["not_configured"], "not_configured")
+    return _run(job_text, resumes, top_n, engine, engine_error, deadline)
 
 
-# --------------------------------------------------------------------------- internals
+# --------------------------------------------------------------------------- engine calls
 
-def _call(engine: MatchEngine, request: MatchRequest) -> EngineResponse:
-    """Run engine.match() with a time limit. A late engine is abandoned (its thread can't be killed)."""
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="match-engine")
-    future = pool.submit(engine.match, request)
+_slots_lock = threading.Lock()
+_running = 0          # engine threads alive right now, INCLUDING abandoned (timed-out) ones
+
+
+def running_engine_calls() -> int:
+    """How many replacement-engine calls are still running (for tests and diagnostics)."""
+    with _slots_lock:
+        return _running
+
+
+def _call(engine: MatchEngine, request: MatchRequest, seconds: float) -> EngineResponse:
+    """Run engine.match() in a daemon thread, waiting at most `seconds`.
+
+    The thread holds one of MATCH_ENGINE_MAX_CONCURRENT slots until match() really returns, so
+    abandoned (timed-out) calls can't pile up: once the slots are full, new calls are refused
+    ("busy") at once instead of starting more background work."""
+    global _running
+    if seconds <= 0:
+        raise MatchEngineError(ERROR_TEXT["timeout"], "timeout")
+    with _slots_lock:
+        if _running >= _max_concurrent():
+            raise MatchEngineError(ERROR_TEXT["busy"], "busy")
+        _running += 1
+    box: dict = {}
+    done = threading.Event()
+
+    def work():
+        global _running
+        try:
+            box["value"] = engine.match(request)
+        except BaseException as exc:                       # reported to the caller, never re-raised here
+            box["error"] = exc
+        finally:
+            with _slots_lock:
+                _running -= 1
+            done.set()
+
     try:
-        return future.result(timeout=_timeout())
-    except concurrent.futures.TimeoutError:
-        raise MatchEngineError("the matching engine took too long to answer", "timeout") from None
-    finally:
-        pool.shutdown(wait=False)
+        threading.Thread(target=work, name="match-engine", daemon=True).start()
+    except Exception:                                      # could not start a thread at all
+        with _slots_lock:
+            _running -= 1
+        raise MatchEngineError(ERROR_TEXT["unavailable"], "unavailable") from None
+    if not done.wait(seconds):
+        raise MatchEngineError(ERROR_TEXT["timeout"], "timeout")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
 
 
-def _run_engine(engine: MatchEngine, request: MatchRequest) -> EngineResponse:
-    """Call and validate. Any failure becomes a MatchEngineError with a safe message."""
-    if engine.external and not ai.switch_on():
+def _safe_message(exc: MatchEngineError) -> str:
+    """An engine's own error message is shown only if it is short plain text with nothing personal in it."""
+    text = exc.message if isinstance(exc.message, str) else ""
+    text = " ".join(text.split())[:200]
+    if not text or privacy_findings(text) or looks_like_instructions(text):
+        return ERROR_TEXT.get(exc.code, ERROR_TEXT["engine_failed"])
+    return text
+
+
+def _run_engine(engine: MatchEngine, request: MatchRequest, deadline: float) -> EngineResponse:
+    """Call and validate a REPLACEMENT engine. Any failure becomes a MatchEngineError with a safe message."""
+    try:
+        external = engine.external
+    except Exception:
+        raise MatchEngineError(ERROR_TEXT["not_configured"], "not_configured") from None
+    if external is not False and not ai.switch_on():       # fail-closed: anything but a plain False counts
         raise MatchEngineError(ERROR_TEXT["ai_disabled"], "ai_disabled")
     try:
-        response = _call(engine, request)
+        validate_request(request)
     except MatchEngineError:
+        raise MatchEngineError(ERROR_TEXT["invalid_input"], "invalid_input") from None
+    try:
+        response = _call(engine, request, deadline - time.monotonic())
+    except MatchEngineError as exc:
+        if isinstance(exc, EngineOutputError):
+            raise
+        raise MatchEngineError(_safe_message(exc), exc.code) from None
+    except BaseException:                                  # a crash: never show its text (may hold candidate data)
+        raise MatchEngineError(ERROR_TEXT["engine_failed"], "engine_failed") from None
+    try:
+        return validate_response(request, response)
+    except EngineOutputError:
         raise
-    except Exception:                                      # a crash: never show its text (may hold candidate data)
-        raise MatchEngineError("the matching engine crashed", "engine_failed") from None
-    return validate_response(request, response)
+    except Exception:                                      # a malformed object validation couldn't even read
+        raise EngineOutputError("the engine returned an object the website could not read") from None
+
+
+def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse:
+    """The built-in engine is trusted code bounded by its own AI deadline: run in this thread."""
+    try:
+        return validate_response(request, engine.match(request))
+    except MatchEngineError as exc:
+        raise EngineFailure(exc.message, exc.code) from None
+    except Exception:
+        if has_app_context():
+            current_app.logger.exception("the built-in matcher failed")
+        raise EngineFailure(ERROR_TEXT["engine_failed"], "engine_failed") from None
 
 
 def _gate(resumes: List[Resume], profiles: Dict[str, CandidateProfile]) -> Dict[str, str]:
@@ -124,47 +240,75 @@ def _gate(resumes: List[Resume], profiles: Dict[str, CandidateProfile]) -> Dict[
     return withheld
 
 
+def sanitise_job_text(job_text: str):
+    """(redacted job text, what is still detected as personal after redaction). Shared by every engine."""
+    clean = compact_redacted(redact_text(job_text))
+    return clean, privacy_findings(clean)
+
+
 WITHHELD_NOTE_BUILTIN = ("This resume was not sent to the AI (it contains text that looks like instructions, "
                         "or personal details the privacy check could not remove). It was scored by the rules "
                         "only, not by AI.")
 WITHHELD_NOTE = ("This resume was not sent to the matching engine (it contains text that looks like instructions, "
                  "or personal details the privacy check could not remove). It was scored by the built-in rules "
                  "only, on this computer.")
+JOB_WITHHELD_NOTE = ("The job description still looked like it contained personal details after contact "
+                     "details were removed, so it was not sent to any matching engine or AI. Every candidate "
+                     "was scored by the built-in rules on this computer.")
 
 
-def _run(job_text, resumes, top_n, engine, engine_error) -> MatchReport:
+def _run(job_text, resumes, top_n, engine, engine_error, deadline) -> MatchReport:
+    safe_job, job_findings = sanitise_job_text(job_text)
+    job_redacted = safe_job.count("[redacted]") > job_text.count("[redacted]")
+    if not safe_job.strip():
+        raise ValueError("Please paste a job description or upload a file.")
     profiles = {r.id: build_profile(r) for r in resumes}
     withheld = _gate(resumes, profiles)
     ordered = [r for r in sorted(resumes, key=lambda r: r.id) if r.id not in withheld]
     ids = {f"cand-{i:04d}": r.id for i, r in enumerate(ordered, start=1)}       # opaque id -> resume id
     request = MatchRequest(
-        job=JobInput(job_text), top_n=top_n,
+        job=JobInput(safe_job), top_n=top_n,
         candidates=tuple(CandidateInput(cid, profiles[rid].headline, tuple(profiles[rid].skills),
                                         profiles[rid].years_experience, profiles[rid].text)
                          for cid, rid in ids.items()))
 
+    if job_findings:
+        # The job text itself can't leave this function: no engine, no AI, rules for everyone.
+        used = BuiltinEngine(allow_ai=False, ai_off_code="privacy_check")
+        response = _run_builtin(used, request) if request.candidates else None
+        report = _report(safe_job, resumes, top_n, profiles, withheld, ids, used, response, None)
+        report.job_withheld, report.job_redacted = True, job_redacted
+        if engine is not None and engine.engine_id != "builtin":
+            report.engine_error = {"engine": engine.display_name, "code": "privacy_check",
+                                   "message": "the job description did not pass the privacy check, so it was not sent"}
+        return report
+
     used, response, failure = engine, None, engine_error
-    if used is not None and failure is None and request.candidates:
-        try:
-            response = _run_engine(used, request)
-        except MatchEngineError as exc:
-            failure = exc
-    if failure is not None:
-        if used is not None and used.engine_id == "builtin":
-            raise EngineFailure(failure.message, failure.code)               # the built-in engine must not fail
-        if not _fallback_enabled():
-            raise EngineFailure(failure.message, failure.code)
-        label = used.display_name if used is not None else "the configured matching engine"
-        used, response = BuiltinEngine(), None
-        if request.candidates:
+    if isinstance(used, BuiltinEngine) or (used is not None and used.engine_id == "builtin"):
+        used = BuiltinEngine(ai_seconds=max(0.0, deadline - time.monotonic()))
+        response = _run_builtin(used, request) if request.candidates else None   # raises EngineFailure
+    else:
+        if used is not None and failure is None and request.candidates:
             try:
-                response = _run_engine(used, request)
+                response = _run_engine(used, request, deadline)
             except MatchEngineError as exc:
-                raise EngineFailure(exc.message, exc.code) from None
-        failure = (label, failure)
+                failure = exc
+        if failure is not None:
+            if not _fallback_enabled():
+                raise EngineFailure(failure.message, failure.code)
+            try:
+                label = used.display_name if used is not None else "the configured matching engine"
+            except Exception:
+                label = "the configured matching engine"
+            # The fallback shares the remaining time and uses no external AI unless explicitly allowed.
+            used = BuiltinEngine(allow_ai=ai.fallback_ai_on(), ai_seconds=max(0.0, deadline - time.monotonic()))
+            response = _run_builtin(used, request) if request.candidates else None
+            failure = (label, failure)
     if used is None:                                                            # unreachable, kept for clarity
         raise EngineFailure("no matching engine", "not_configured")
-    return _report(job_text, resumes, top_n, profiles, withheld, ids, used, response, failure)
+    report = _report(safe_job, resumes, top_n, profiles, withheld, ids, used, response, failure)
+    report.job_redacted = job_redacted
+    return report
 
 
 def _to_match(result, resume_id: str, source: str, label: str) -> CandidateMatch:
@@ -173,10 +317,48 @@ def _to_match(result, resume_id: str, source: str, label: str) -> CandidateMatch
     met = [reason(r, 1.0) for r in result.reasons]
     missing = [reason(r, 0.0) for r in result.missing]
     must_met = sum(1 for r in met if r.importance == "must" and r.credit >= 0.999)
-    m = CandidateMatch(resume_id=resume_id, score=int(round(result.score)), raw_score=result.score, met=met,
-                       missing=missing, must_met=must_met, note=result.note, source=source)
+    # raw_score keeps the engine's exact (possibly fractional) score; `score` is only a whole-number copy.
+    m = CandidateMatch(resume_id=resume_id, score=int(math.floor(result.score + 0.5)), raw_score=result.score,
+                       met=met, missing=missing, must_met=must_met, note=result.note, source=source)
     m.source_label = label
     return m
+
+
+def _tiers(report: MatchReport, matches: List[CandidateMatch], builtin: bool) -> List[ScoreTier]:
+    """Group the shown candidates by the method that scored them. Scores from different methods
+    are on different scales (different requirements, or a different engine), so the page shows
+    each group under its own heading and never presents them as one comparable list."""
+    groups: Dict[str, List[CandidateMatch]] = {}
+    for m in matches:
+        if builtin:
+            key = "ai" if (report.mode == "ai" and m.source == "ai") else "rules"
+        else:
+            key = "engine" if m.source == "engine" else "local"
+        m.tier = key
+        groups.setdefault(key, []).append(m)
+    engine = report.engine_label
+    info = {
+        "ai": ("Scored by AI", "AI score",
+               "The AI rated each of these candidates on every requirement, including free-text ones."),
+        "rules": ("Scored by the rules", "Rules score",
+                  ("These candidates were scored by the rules only, on fewer requirements than the AI scores, so "
+                   "their percentages are not directly comparable with the AI scores and they are listed after them.")
+                  if "ai" in groups else "Every candidate here was scored by the same rules, so these scores can be compared."),
+        "engine": (f"Scored by {engine}", f"{engine} score", f"Scores on {engine}'s own scale."),
+        "local": ("Scored by the built-in rules (not sent to the engine)", "Built-in rules score",
+                  f"These resumes were kept away from {engine} by the privacy or instruction check and scored by the "
+                  f"built-in rules instead. That is a different scale from {engine}'s scores, so compare them only "
+                  "with each other; they are listed after the engine's results."),
+    }
+    out, start = [], 1
+    for key in ("ai", "engine", "rules", "local"):
+        if key in groups:
+            title, kind, explanation = info[key]
+            for m in groups[key]:
+                m.score_kind = kind
+            out.append(ScoreTier(key=key, title=title, explanation=explanation, matches=groups[key], start=start))
+            start += len(groups[key])
+    return out
 
 
 def _report(job_text, resumes, top_n, profiles, withheld, ids, engine, response, failure) -> MatchReport:
@@ -206,7 +388,7 @@ def _report(job_text, resumes, top_n, profiles, withheld, ids, engine, response,
             source, label = "engine", "Scored by " + (r.method or engine.display_name)
         engine_matches.append(_to_match(r, resume_id, source, label))
 
-    # Resumes kept away from the engine are scored locally by the built-in rules and rank after it.
+    # Resumes kept away from the engine are scored locally by the built-in rules, in their own group.
     local_rules = []
     if withheld:
         rules_requirements = report.requirements if (builtin and report.mode == "rules" and report.requirements) \
@@ -222,7 +404,7 @@ def _report(job_text, resumes, top_n, profiles, withheld, ids, engine, response,
         if not ids:                                       # nobody could be handed to the engine at all
             report.engine_notes.append("No resume could be sent to the matching engine, so the job description "
                                        "was not sent either. Everything was scored by the built-in rules.")
-            if builtin:
+            if builtin and not report.fallback_code:
                 report.fallback_code, report.fallback_stage = "privacy_check", "assessment"
                 report.fallback_reason, report.fallback_hint = ai.FALLBACK_TEXT["privacy_check"]
 
@@ -231,13 +413,14 @@ def _report(job_text, resumes, top_n, profiles, withheld, ids, engine, response,
         merged = sorted(engine_matches + local_rules, key=rank_key)
     else:
         merged = engine_matches + sorted(local_rules, key=rank_key)
-    kept = [m for m in merged if m.score > 0][:top_n]
+    kept = [m for m in merged if m.raw_score > 0][:top_n]     # a valid fractional score such as 0.4 is above 0
 
     by_id = {r.id: r for r in resumes}
     for i, m in enumerate(kept, start=1):
         r = by_id[m.resume_id]
         m.rank, m.candidate_name, m.headline = i, r.candidate_name, r.headline
     report.matches = kept
+    report.tiers = _tiers(report, kept, builtin)
 
     if builtin and report.mode == "ai":                  # counts now include the locally scored resumes
         report.rules_only += len(local_rules)

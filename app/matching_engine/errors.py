@@ -6,6 +6,7 @@ ERROR_TEXT = {
     "invalid_input": "the engine rejected the job description or candidates it was given",
     "unavailable": "the matching engine is not available right now",
     "timeout": "the matching engine took too long to answer",
+    "busy": "the matching engine is busy with other searches (or with earlier ones that ran over time)",
     "not_configured": "the matching engine is not set up correctly",
     "ai_disabled": "this engine sends data to an outside service and external AI is switched off",
     "engine_failed": "the matching engine failed while scoring",

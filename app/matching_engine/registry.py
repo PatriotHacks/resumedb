@@ -27,48 +27,66 @@ def register_engine(name: str, factory: Callable[[], MatchEngine]) -> None:
 
 
 def check_engine(engine) -> MatchEngine:
-    """Return `engine` if it looks like a usable engine, else raise MatchEngineError('not_configured')."""
-    if not callable(getattr(engine, "match", None)):
+    """Return `engine` if it looks like a usable engine, else raise MatchEngineError('not_configured').
+    An attribute that raises when read (a broken property) is a configuration error too, never a crash."""
+    try:
+        match = getattr(engine, "match", None)
+        engine_id = getattr(engine, "engine_id", None)
+        display_name = getattr(engine, "display_name", None)
+        external = getattr(engine, "external", None)
+        version = getattr(engine, "version", "")
+    except Exception as exc:
+        raise MatchEngineError(f"the matching engine's settings could not be read ({type(exc).__name__})",
+                               "not_configured") from None
+    if not callable(match):
         raise MatchEngineError("the configured matching engine has no match() method", "not_configured")
-    engine_id = getattr(engine, "engine_id", None)
     if not isinstance(engine_id, str) or not _SLUG.match(engine_id):
         raise MatchEngineError("engine_id must be a short lowercase slug such as 'skills-v2'", "not_configured")
-    if not isinstance(getattr(engine, "display_name", None), str) or not engine.display_name.strip():
+    if not isinstance(display_name, str) or not display_name.strip():
         raise MatchEngineError("the engine needs a display_name", "not_configured")
-    if not isinstance(getattr(engine, "external", None), bool):
+    if not isinstance(external, bool):
         raise MatchEngineError("the engine must set external to True or False", "not_configured")
+    if not isinstance(version, str):
+        raise MatchEngineError("the engine's version must be text, such as '1.0'", "not_configured")
     return engine
 
 
-def _from_object(obj) -> MatchEngine:
-    if isinstance(obj, type):
-        obj = obj()
-    elif not hasattr(obj, "match") and callable(obj):
-        obj = obj()
+def _build(obj) -> MatchEngine:
+    """Instantiate a class or call a factory; any exception it raises becomes 'not_configured'."""
+    try:
+        if isinstance(obj, type):
+            obj = obj()
+        elif not hasattr(obj, "match") and callable(obj):
+            obj = obj()
+    except MatchEngineError:
+        raise
+    except Exception as exc:       # constructor or factory failed
+        raise MatchEngineError(f"the matching engine could not be started ({type(exc).__name__})",
+                               "not_configured") from None
     return check_engine(obj)
 
 
 def load_engine(spec: Union[str, MatchEngine, None]) -> MatchEngine:
-    """Resolve a setting value to an engine instance. Raises MatchEngineError('not_configured')."""
+    """Resolve a setting value to an engine instance. Raises MatchEngineError('not_configured') and nothing else."""
     if spec is None or spec == "" or spec == "builtin":
         from app.services.matching.builtin_engine import BuiltinEngine
         return BuiltinEngine()
     if not isinstance(spec, str):
-        return _from_object(spec)           # an instance, a class, or a zero-argument factory
+        return _build(spec)                 # an instance, a class, or a zero-argument factory
+    spec = spec.strip()
     if spec in _REGISTRY:
-        return check_engine(_REGISTRY[spec]())
+        return _build(_REGISTRY[spec])
     if spec == "template":
         from .template_engine import TemplateMatchEngine
         return TemplateMatchEngine()
     if ":" not in spec:
-        raise MatchEngineError(f"unknown matching engine '{spec}' (use 'builtin', 'template' or 'package.module:Name')",
-                               "not_configured")
+        raise MatchEngineError(f"unknown matching engine '{spec[:80]}' (use 'builtin', 'template' or "
+                               "'package.module:Name')", "not_configured")
     module_name, _, attr = spec.partition(":")
     try:
         module = importlib.import_module(module_name)
         obj = getattr(module, attr)
-        return _from_object(obj)
-    except MatchEngineError:
-        raise
-    except Exception as exc:    # import error, constructor error, missing attribute...
-        raise MatchEngineError(f"could not load matching engine '{spec}' ({type(exc).__name__})", "not_configured") from None
+    except Exception as exc:    # import error, missing attribute, error while importing...
+        raise MatchEngineError(f"could not load matching engine '{spec[:80]}' ({type(exc).__name__})",
+                               "not_configured") from None
+    return _build(obj)

@@ -101,7 +101,7 @@ def sentinel_resume(**over):
 @pytest.fixture
 def api(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
-    monkeypatch.delenv("RESUMEDB_AI_ENABLED", raising=False)
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")       # external AI is opt-in (fail-closed)
     calls = []
 
     def fake_post(url, headers, payload, timeout):
@@ -196,9 +196,17 @@ def test_with_no_key_there_are_zero_outbound_calls(monkeypatch):
     assert match_job(JD, [sentinel_resume()]).mode == "rules"
 
 
-def test_switch_defaults_to_on(monkeypatch):
+@pytest.mark.ai_default
+def test_switch_defaults_to_off_fail_closed(monkeypatch):
+    # Changed in the 75/100 remediation: external AI is opt-in. (Was "defaults to on".)
     monkeypatch.delenv("RESUMEDB_AI_ENABLED", raising=False)
-    assert ai.switch_on()
+    assert not ai.switch_on()
+    for value in ("", "maybe", "ture", "enabled?"):
+        monkeypatch.setenv("RESUMEDB_AI_ENABLED", value)
+        assert not ai.switch_on()
+    for value in ("true", "TRUE", "1", "yes", "on"):
+        monkeypatch.setenv("RESUMEDB_AI_ENABLED", value)
+        assert ai.switch_on()
 
 
 @pytest.mark.parametrize("line", [

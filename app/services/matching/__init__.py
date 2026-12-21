@@ -5,10 +5,11 @@ a common framework (redaction, privacy checks, output validation, fallback). The
 engine (builtin_engine.py) is the original rules + AI matcher; a replacement engine implements
 app/matching_engine.MatchEngine and is selected by configuration. See docs/matcher-integration.md.
 """
-from .pipeline import EngineFailure, configured_engine, match_job
+from .pipeline import EngineFailure, JobTooLong, configured_engine, match_job, running_engine_calls, sanitise_job_text
 from .requirements import prepare_job_text as normalise_job_text
 from .report import MatchReport
 from .requirements import JobRequirements
 from .scoring import CandidateMatch
 
-__all__ = ["normalise_job_text", "MatchReport", "CandidateMatch", "JobRequirements", "match_job", "EngineFailure", "configured_engine"]
+__all__ = ["normalise_job_text", "MatchReport", "CandidateMatch", "JobRequirements", "match_job", "EngineFailure", "configured_engine",
+           "JobTooLong", "running_engine_calls", "sanitise_job_text"]

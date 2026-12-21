@@ -52,6 +52,13 @@
 .match-who a:hover { color: var(--teal-ink); text-decoration: underline; }
 .match-score { flex: 0 1 14rem; display: flex; flex-direction: column; gap: .35rem; }
 .match-score strong { font-size: 1.5rem; color: var(--navy); line-height: 1; }
+.match-score-kind { font-size: .75rem; line-height: 1.2; }
+
+/* Results scored by different methods are grouped: their scores are on different scales. */
+.match-tier { margin: 1.4rem 0 .6rem; padding-top: .9rem; border-top: 1px solid rgba(0,0,0,.08); }
+.match-tier:first-child, .match-results > .match-tier:first-of-type { border-top: 0; padding-top: 0; }
+.match-tier h3 { margin: 0 0 .2rem; font-size: 1.05rem; color: var(--navy); }
+.match-tier p { margin: 0; max-width: 70ch; }
 
 /* Score bar fills from 0 to the score when results appear (staggered by rank). */
 .match-bar { height: .6rem; border-radius: 999px; background: var(--tint); overflow: hidden; }

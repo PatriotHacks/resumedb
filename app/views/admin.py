@@ -17,7 +17,7 @@ from flask import (Blueprint, abort, flash, redirect, render_template, request,
 from app.auth import require_role
 from app.data import LastAdminError, NotFound, get_store
 from app.data.models import Role
-from app.validation import MAX_EMAIL, MAX_NAME, email_error, name_error
+from app.validation import MAX_EMAIL, MAX_NAME, clamp_query, email_error, name_error
 
 bp = Blueprint("admin", __name__, url_prefix="/recruiter/admin")
 
@@ -40,7 +40,7 @@ def _get_person_or_404(person_id):
 def _back():
     """Redirect to the people list, keeping any active filters."""
     args = {k: v for k, v in (("role", request.args.get("role")),
-                              ("q", request.args.get("q"))) if v}
+                              ("q", clamp_query(request.args.get("q", "")))) if v}
     return redirect(url_for("admin.index", **args))
 
 
@@ -58,7 +58,7 @@ def index():
     role_filter = request.args.get("role", "")
     if role_filter not in {r.value for r in Role}:
         role_filter = ""
-    q = request.args.get("q", "").strip()
+    q = clamp_query(request.args.get("q", ""))
     shown = people
     if role_filter:
         shown = [p for p in shown if p.role.value == role_filter]

@@ -4,6 +4,22 @@ from app import create_app
 from app.data import get_store
 
 
+@pytest.fixture(autouse=True)
+def _ai_switch_opted_in(monkeypatch, request):
+    """External AI is fail-closed (off unless RESUMEDB_AI_ENABLED=true). Most tests predate that
+    default and exercise the AI path with a fake key and a mocked network, so they opt in here.
+    Tests of the default itself use the `ai_default` marker and see the variable unset."""
+    monkeypatch.delenv("RESUMEDB_MATCH_FALLBACK_AI", raising=False)
+    if request.node.get_closest_marker("ai_default"):
+        monkeypatch.delenv("RESUMEDB_AI_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "ai_default: run with RESUMEDB_AI_ENABLED unset (the fail-closed default)")
+
+
 @pytest.fixture
 def app(tmp_path):
     """A fresh app with its own seeded mock store in a temp folder."""

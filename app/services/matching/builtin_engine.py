@@ -16,7 +16,7 @@ Any AI failure falls back to the rule-based result with a reason.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app.matching_engine import (CandidateResult, EngineResponse, MatchEngine, MatchReason, MatchRequest)
 
@@ -35,17 +35,28 @@ class BuiltinEngine(MatchEngine):
     engine_id = "builtin"
     display_name = "Built-in matcher"
     version = "1"
-    # The built-in engine may call Anthropic, but it checks the external-AI switch itself and
-    # falls back to its own rules, so the framework doesn't need to refuse it.
-    external = False
+
+    def __init__(self, allow_ai: bool = True, ai_seconds: float = AI_DEADLINE_SECONDS, ai_off_code: str = ""):
+        # allow_ai=False: rules only, nothing leaves the process (used for the fallback unless
+        # RESUMEDB_MATCH_FALLBACK_AI is on, and when the job text failed the privacy check).
+        # ai_seconds: time left for AI calls (the framework's shared deadline).
+        self.allow_ai = allow_ai
+        self.ai_seconds = max(0.0, min(float(AI_DEADLINE_SECONDS), float(ai_seconds)))
+        self.ai_off_code = ai_off_code or "fallback_no_ai"
+
+    @property
+    def external(self) -> bool:
+        """True only when this run may actually call Anthropic, so the label is honest."""
+        return self.allow_ai and ai.is_enabled()
 
     def match(self, request: MatchRequest) -> EngineResponse:
         profiles = {c.candidate_id: CandidateProfile(resume_id=c.candidate_id, text=c.text, headline=c.headline,
                                                      skills=list(c.skills), years_experience=c.years_experience)
                     for c in request.candidates}
-        ai.start_deadline(AI_DEADLINE_SECONDS)
+        ai.start_deadline(self.ai_seconds)
         try:
-            report = run_builtin(request.job.text, profiles, request.top_n)
+            report = run_builtin(request.job.text, profiles, request.top_n,
+                                 ai_off_code=None if self.allow_ai else self.ai_off_code)
         finally:
             ai.clear_deadline()
         results = [to_result(m) for m in report.matches]
@@ -60,14 +71,17 @@ def to_result(m: CandidateMatch) -> CandidateResult:
                            missing=[reason(r) for r in m.missing], method=m.source, note=m.note)
 
 
-def run_builtin(job_text: str, profiles: Dict[str, CandidateProfile], top_n: int) -> MatchReport:
-    # `job_text` is already normalised by the caller; `profiles` are already redacted and have
-    # passed the privacy checks (see pipeline.py). Nothing here touches identity data.
-    use_ai = ai.is_enabled()
+def run_builtin(job_text: str, profiles: Dict[str, CandidateProfile], top_n: int,
+                ai_off_code: Optional[str] = None) -> MatchReport:
+    # `job_text` is already normalised and redacted by the caller; `profiles` are already redacted and
+    # have passed the privacy checks (see pipeline.py). Nothing here touches identity data.
+    # ai_off_code: set when the framework forbids external AI for this run (the reason code shown).
+    use_ai = ai.is_enabled() and ai_off_code is None
     warning = ""
     fallback = None                       # the AIError (or "no key") that sent us to the rules
     if not use_ai:
-        fallback = AIError("external AI is off", "ai_disabled" if not ai.switch_on() else "no_key")
+        code = "ai_disabled" if not ai.switch_on() else ("no_key" if not ai.api_key() else ai_off_code)
+        fallback = AIError("external AI is off", code)
 
     # 2. Requirements
     reqs = None
@@ -131,7 +145,7 @@ def run_builtin(job_text: str, profiles: Dict[str, CandidateProfile], top_n: int
     if report.mode != "ai" and fallback is not None:
         report.fallback_code = fallback.code
         report.fallback_reason, report.fallback_hint = fallback.reason, fallback.hint
-        if not report.fallback_stage and fallback.code not in ("no_key", "ai_disabled"):
+        if not report.fallback_stage and fallback.code not in ("no_key", "ai_disabled", "fallback_no_ai"):
             report.fallback_stage = "requirements"
 
     report.scored_requirements = items
@@ -150,7 +164,7 @@ def run_builtin(job_text: str, profiles: Dict[str, CandidateProfile], top_n: int
     def order(m):
         tier = 0 if (report.mode != "ai" or m.source == "ai") else 1
         return (tier,) + tuple(rank_key(m))
-    report.matches = sorted((m for m in matches if m.score > 0), key=order)[:top_n]
+    report.matches = sorted((m for m in matches if m.raw_score > 0), key=order)[:top_n]
     return report
 
 

@@ -11,6 +11,16 @@ from .scoring import CandidateMatch
 
 
 @dataclass
+class ScoreTier:
+    """Candidates scored by one method. Scores are only comparable within a tier."""
+    key: str                         # "ai" | "rules" | "engine" | "local"
+    title: str                       # heading on the page
+    explanation: str                 # what the scores mean and why they're grouped
+    matches: List[CandidateMatch] = field(default_factory=list)
+    start: int = 1                   # rank of the first candidate in this tier
+
+
+@dataclass
 class MatchReport:
     requirements: Optional[JobRequirements] = None   # None for engines that don't provide one
     matches: List[CandidateMatch] = field(default_factory=list)
@@ -43,3 +53,6 @@ class MatchReport:
     engine_error: Optional[dict] = None   # {"engine": label, "code": ..., "message": ...} if the configured engine failed
     withheld: int = 0                # resumes kept away from the engine by the privacy / instruction checks
     ranking_note: str = ""           # set when the engine ordered results by its own rules
+    tiers: List[ScoreTier] = field(default_factory=list)   # matches grouped by scoring method (see pipeline._tiers)
+    job_redacted: bool = False       # contact details were removed from the job text before matching
+    job_withheld: bool = False       # the job text failed the privacy check: no engine or AI saw it

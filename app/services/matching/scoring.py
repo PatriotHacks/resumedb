@@ -59,6 +59,21 @@ class CandidateMatch:
     note: str = ""      # shown with the result, e.g. why the AI wasn't used for this resume
     source: str = "rules"   # "ai" or "rules" (built-in engine), "engine" (any other engine)
     source_label: str = ""  # the badge text on the result card, e.g. "Scored by AI"
+    tier: str = ""          # scoring-method group on the page ("ai", "rules", "engine", "local")
+    score_kind: str = ""    # what scale the score is on, e.g. "AI score" (scores of different kinds don't compare)
+
+    @property
+    def display_score(self) -> str:
+        """The score as shown: exact to one decimal place ("72.5", "88"), never rounded to a whole
+        number, so a valid fractional score is shown as given and a 0.4 is not shown as 0."""
+        value = round(float(self.raw_score), 1)
+        if value == 0 and self.raw_score > 0:
+            return "<0.1"
+        return str(int(value)) if value.is_integer() else f"{value:.1f}"
+
+    @property
+    def meter_value(self) -> float:
+        return round(max(0.0, min(100.0, float(self.raw_score))), 2)
 
 
 # ---- Per-requirement checks -----------------------------------------------

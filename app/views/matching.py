@@ -10,6 +10,7 @@ from app.auth import require_role
 from app.data import get_store
 from app.data.models import Role
 from app.services.matching import EngineFailure, match_job, normalise_job_text
+from app.validation import MAX_JOB_CHARS
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 
 bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
@@ -47,6 +48,12 @@ def index():
             # validation error, never a server error.
             if not full_text.strip():
                 error, status = "Please paste a job description or upload a PDF, Word (.docx) or .txt file.", 400
+            elif len(full_text) > MAX_JOB_CHARS:
+                # Checked on the live route (pasted + uploaded text together) before any processing.
+                error, status = (f"The job description is too long ({len(full_text):,} characters; the limit is "
+                                 f"{MAX_JOB_CHARS:,}). Paste only the role and its requirements."), 400
+                full_text = full_text[:MAX_JOB_CHARS]
+                job_text = full_text
             elif not normalise_job_text(full_text).strip():
                 error, status = EMPTY_JOB_MESSAGE, 400
             else:
@@ -65,6 +72,10 @@ def index():
                         error, status = (f"The matching engine could not produce results ({exc.message}). "
                                          "Nothing was changed. Your job description is kept below; try again, "
                                          "or ask the person who runs this app to check the engine setting."), 503
+                    except Exception:                 # never a bare 500 for a matching problem
+                        current_app.logger.exception("job matching failed")
+                        error, status = ("Matching could not be completed because of an internal problem. Nothing "
+                                         "was changed. Your job description is kept below; please try again."), 503
                     # Keep exactly what was matched (pasted text + any uploaded file's
                     # text) in the textarea so the recruiter can tweak and re-run.
                     job_text = full_text

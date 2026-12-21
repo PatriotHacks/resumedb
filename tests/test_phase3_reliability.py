@@ -107,7 +107,7 @@ def test_missing_pages_and_server_errors_use_the_same_friendly_page(tmp_path):
 @pytest.fixture
 def api(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
-    monkeypatch.delenv("RESUMEDB_AI_ENABLED", raising=False)
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")       # external AI is opt-in (fail-closed)
     queue, calls = [], []
 
     def fake_post(url, headers, payload, timeout):

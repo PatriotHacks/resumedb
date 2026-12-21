@@ -17,7 +17,7 @@ from app.data import NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
 from app.services.resume_fields import extract_fields
-from app.validation import name_error, email_error
+from app.validation import MAX_HEADLINE, email_error, filename_error, name_error
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
 
@@ -25,7 +25,6 @@ bp = Blueprint("uploader", __name__, url_prefix="/upload")
 # confirmation page only ever shows the visitor their own upload.
 _LAST_UPLOAD_KEY = "uploader_last_resume_id"
 
-MAX_HEADLINE = 120
 UPLOAD_TYPES = {"pdf", "docx"}  # file types candidates may upload
 
 
@@ -39,6 +38,8 @@ def _validate(name: str, email: str, headline: str, upload) -> list:
         errors.append(f"Headline is too long (max {MAX_HEADLINE} characters).")
     if upload is None or not upload.filename:
         errors.append("Please choose a PDF or Word (.docx) file to upload.")
+    elif filename_error(upload.filename):
+        errors.append(filename_error(upload.filename))
     return errors
 
 

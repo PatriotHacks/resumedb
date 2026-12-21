@@ -10,6 +10,7 @@ everything it shows, so engines should return plain text.
 from __future__ import annotations
 
 import math
+import numbers
 import re
 from typing import List, Optional
 
@@ -41,9 +42,14 @@ def clean_text(value, limit: int, what: str) -> str:
 
 
 def _number(value, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """A finite float. Any real number type is accepted (int, float, Fraction, numpy floats), fractions
+    are kept exactly as given (no rounding), and integers too large for a float are rejected cleanly."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise EngineOutputError(f"{what} must be a number, not {type(value).__name__}")
-    value = float(value)
+    try:
+        value = float(value)
+    except (OverflowError, ValueError, TypeError):
+        raise EngineOutputError(f"{what} is too large to be a valid number") from None
     if not math.isfinite(value):
         raise EngineOutputError(f"{what} must be a finite number")
     return value
