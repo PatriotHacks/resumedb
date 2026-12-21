@@ -7,6 +7,7 @@ import os
 from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
 
 from . import auth
+from . import csrf
 from .data import build_store
 
 
@@ -32,6 +33,23 @@ def _load_dotenv(path: str) -> None:
 mimetypes.add_type("text/javascript", ".mjs")
 
 
+def _cookie_settings() -> dict:
+    """Session cookie flags. HttpOnly and SameSite=Lax always by default; Secure in production.
+    Local development over plain http keeps working (Secure is off unless asked for)."""
+    env = os.environ.get("RESUMEDB_ENV", "development").strip().lower()
+    secure = os.environ.get("RESUMEDB_COOKIE_SECURE", "").strip().lower()
+    samesite = os.environ.get("RESUMEDB_COOKIE_SAMESITE", "Lax").strip().capitalize()
+    if samesite not in ("Lax", "Strict", "None"):
+        samesite = "Lax"
+    return {
+        "SESSION_COOKIE_HTTPONLY": True,
+        "SESSION_COOKIE_SAMESITE": samesite,
+        # Browsers require Secure with SameSite=None.
+        "SESSION_COOKIE_SECURE": samesite == "None" or (secure in ("1", "true", "yes", "on") if secure
+                                                        else env == "production"),
+    }
+
+
 def _check_production(app: Flask) -> None:
     """With RESUMEDB_ENV=production, refuse to start on development defaults rather than
     run insecurely. (Anything else, including unset, is development.)"""
@@ -48,6 +66,10 @@ def _check_production(app: Flask) -> None:
         problems.append("sample data would be seeded; set RESUMEDB_SEED to false")
     if not callable(app.config.get("RESUMEDB_IDENTITY")):
         problems.append("no RESUMEDB_IDENTITY function: the preview role switcher lets anyone act as an admin")
+    if not csrf.enabled(app):
+        problems.append("CSRF protection is off (CSRF_ENABLED is false, or TESTING is set)")
+    if not app.config.get("SESSION_COOKIE_SECURE"):
+        problems.append("session cookies would be sent over plain http; unset RESUMEDB_COOKIE_SECURE")
     if problems:
         raise RuntimeError("Refusing to start in production: " + "; ".join(problems) + ".")
 
@@ -63,6 +85,7 @@ def create_app(test_config: dict = None) -> Flask:
         RESUMEDB_DATA_DIR=os.environ.get("RESUMEDB_DATA_DIR", os.path.join(root, "instance")),
         RESUMEDB_SEED=os.environ.get("RESUMEDB_SEED", "true").strip().lower() not in ("0", "false", "no", "off"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,  # 10 MB upload limit
+        **_cookie_settings(),
     )
     if test_config:
         app.config.update(test_config)
@@ -74,6 +97,7 @@ def create_app(test_config: dict = None) -> Flask:
         from .seed import backfill_sample_files
         backfill_sample_files(app.extensions["resumedb_store"])
 
+    csrf.init_app(app)
     auth.init_app(app)
 
     from .views.uploader import bp as uploader_bp

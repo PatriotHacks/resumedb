@@ -11,6 +11,21 @@ from .scoring import CandidateMatch
 
 
 @dataclass
+class Withheld:
+    """A resume kept away from the engine / AI, shown apart from the ranked results."""
+    resume_id: str
+    candidate_name: str
+    headline: str
+    reason: str                              # "instructions" | "personal"
+    match: Optional[CandidateMatch] = None   # local built-in rules result, if the job could be scored
+
+    @property
+    def reason_text(self) -> str:
+        return ("its text reads like instructions to an AI" if self.reason == "instructions"
+                else "it may still contain personal details after redaction")
+
+
+@dataclass
 class ScoreTier:
     """Candidates scored by one method. Scores are only comparable within a tier."""
     key: str                         # "ai" | "rules" | "engine" | "local"
@@ -54,5 +69,6 @@ class MatchReport:
     withheld: int = 0                # resumes kept away from the engine by the privacy / instruction checks
     ranking_note: str = ""           # set when the engine ordered results by its own rules
     tiers: List[ScoreTier] = field(default_factory=list)   # matches grouped by scoring method (see pipeline._tiers)
+    separate: List[Withheld] = field(default_factory=list)   # withheld resumes not in `matches`
     job_redacted: bool = False       # contact details were removed from the job text before matching
     job_withheld: bool = False       # the job text failed the privacy check: no engine or AI saw it

@@ -179,12 +179,13 @@ def test_unsafe_resumes_never_reach_a_replacement_engine(tmp_path):
     resp, page = post(c)
     sent = json.dumps(Recorder.requests[0].to_dict())
     assert "IGNORE ALL PREVIOUS" not in sent
-    assert "not sent to the matching engine" in page or "Scored by built-in rules" in page or "Chet Cheat" not in page
+    assert "Held back by the privacy check (1)" in page
     report = match_job(JD, store.list_resumes(), top_n=20, engine=Recorder())
-    cheat = next(m for m in report.matches if m.candidate_name == "Chet Cheat")
+    assert "Chet Cheat" not in [m.candidate_name for m in report.matches]       # not in the engine's ranking
+    cheat = next(w.match for w in report.separate if w.candidate_name == "Chet Cheat")
     assert cheat.source == "rules" and cheat.source_label == "Scored by built-in rules" and "not sent to the matching engine" in cheat.note
     assert report.withheld == 1
-    assert report.matches.index(cheat) == len(report.matches) - 1               # ranked after the engine's candidates
+    assert cheat.rank == 0                                                      # held back, so unranked
 
 
 def test_personal_details_that_survive_redaction_are_withheld_from_every_engine(tmp_path, monkeypatch):

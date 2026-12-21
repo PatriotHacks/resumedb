@@ -164,8 +164,8 @@ def test_the_privacy_gate_withholds_a_candidate_when_redaction_fails(api, monkey
                                                                 phone="", text="Backend Engineer. Python and Docker. 5 years of experience.")])
     sent = json.dumps(api)
     assert "Zzyzx" not in sent and "Quillfeather" not in sent
-    by = {m.candidate_name: m for m in report.matches}
-    assert "Quentin Zzyzx" in by and by["Quentin Zzyzx"].note and "not sent to the AI" in by["Quentin Zzyzx"].note
+    held = {w.candidate_name: w.match for w in report.separate}
+    assert "Quentin Zzyzx" in held and "not sent to the AI" in held["Quentin Zzyzx"].note
     assert report.flagged >= 1 and report.mode == "ai"
 
 

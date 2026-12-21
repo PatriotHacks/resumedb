@@ -21,6 +21,7 @@ from functools import wraps
 
 from flask import abort, current_app, g, redirect, render_template, request, session, url_for
 
+from . import safelog
 from .data.models import Role
 
 _SESSION_KEY = "preview_role"
@@ -39,8 +40,8 @@ def current_identity():
     if not hasattr(g, "_identity"):
         try:
             g._identity = current_app.config["RESUMEDB_IDENTITY"](request)
-        except Exception:                      # a broken identity function must fail closed
-            current_app.logger.exception("identity lookup failed")
+        except Exception as exc:               # a broken identity function must fail closed
+            safelog.event("identity_lookup_failed", error=type(exc).__name__, at=safelog.error_at(exc))
             g._identity = None
     return g._identity
 

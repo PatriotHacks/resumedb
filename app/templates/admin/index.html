@@ -23,7 +23,7 @@
 
   <section class="card card-tint" aria-labelledby="add-heading">
     <h2 id="add-heading">Add a person</h2>
-    <form class="admin-add" method="post" action="{{ url_for('admin.add_person', **keep) }}">
+    <form class="admin-add" method="post" action="{{ url_for('admin.add_person', **keep) }}">{{ csrf_field() }}
       <div class="field">
         <label for="add-name">Name</label>
         <input id="add-name" type="text" name="name" value="{{ form.name }}" required>
@@ -82,7 +82,7 @@
             <td class="admin-name">{{ p.name }}</td>
             <td>{{ p.email }}</td>
             <td>
-              <form class="admin-inline" method="post" action="{{ url_for('admin.set_role', person_id=p.id, **keep) }}">
+              <form class="admin-inline" method="post" action="{{ url_for('admin.set_role', person_id=p.id, **keep) }}">{{ csrf_field() }}
                 <label class="visually-hidden" for="role-{{ p.id }}">Role for {{ p.name }}</label>
                 <select id="role-{{ p.id }}" name="role">
                   {% for r in roles %}
@@ -107,7 +107,7 @@
                     {% if n %}Their {{ n }} resume{{ "" if n == 1 else "s" }} will stay in the library, just no longer linked to them.
                     {% else %}Any resumes they uploaded stay in the library.{% endif %}
                   </p>
-                  <form method="post" action="{{ url_for('admin.remove_person', person_id=p.id, **keep) }}">
+                  <form method="post" action="{{ url_for('admin.remove_person', person_id=p.id, **keep) }}">{{ csrf_field() }}
                     <button class="btn btn-small btn-danger" type="submit">Yes, remove</button>
                   </form>
                 </div>

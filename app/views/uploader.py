@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
+from app import safelog
 from app.auth import require_role
 from app.data import NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
@@ -93,14 +94,14 @@ def index():
         if created_person:
             person = store.add_person(form["name"], form["email"], Role.UPLOADER)
         resume = _save_resume(store, person, form, filename, file_type, text, data)
-    except Exception:
+    except Exception as exc:
         # Leave nothing half-saved: a person created just for this upload goes too.
         if created_person and person is not None:
             try:
                 store.remove_person(person.id)
-            except Exception:
-                current_app.logger.exception("could not roll back person after a failed upload")
-        current_app.logger.exception("resume upload failed while saving")
+            except Exception as rollback:
+                safelog.event("upload_rollback_failed", error=type(rollback).__name__, at=safelog.error_at(rollback))
+        safelog.event("upload_save_failed", error=type(exc).__name__, at=safelog.error_at(exc))
         flash("We couldn't save your resume because of a problem on our side. Nothing was stored; please try again.", "error")
         return show_form_again()[0], 503
 

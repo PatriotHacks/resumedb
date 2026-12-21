@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import importlib
 import re
-from typing import Callable, Dict, Union
+from typing import Callable, Dict, NamedTuple, Union
 
 from .base import MatchEngine
 from .errors import MatchEngineError
@@ -26,9 +26,28 @@ def register_engine(name: str, factory: Callable[[], MatchEngine]) -> None:
     _REGISTRY[name] = factory
 
 
-def check_engine(engine) -> MatchEngine:
-    """Return `engine` if it looks like a usable engine, else raise MatchEngineError('not_configured').
-    An attribute that raises when read (a broken property) is a configuration error too, never a crash."""
+RESERVED_IDS = {"builtin", "built-in", "ai", "rules"}
+_RESERVED_LABELS = {"ai", "rules", "builtin", "builtinrules", "builtinmatcher", "scoredbyai", "scoredbyrules",
+                    "airules", "aiassisted", "aiscore", "rulesscore"}
+
+
+class EngineInfo(NamedTuple):
+    """An engine's identity, read ONCE and validated. The website uses this copy afterwards, so a
+    property that changes or fails later cannot affect a page."""
+    engine_id: str
+    display_name: str
+    version: str
+    external: bool
+
+
+def is_reserved_label(text: str) -> bool:
+    """True if `text` would pass for the built-in matcher's own labels ("AI", "Rules"...)."""
+    return re.sub(r"[^a-z]", "", str(text).casefold()) in _RESERVED_LABELS
+
+
+def engine_info(engine) -> EngineInfo:
+    """Read and validate an engine's attributes, or raise MatchEngineError('not_configured').
+    An attribute that raises when read (a broken property) is a configuration error, never a crash."""
     try:
         match = getattr(engine, "match", None)
         engine_id = getattr(engine, "engine_id", None)
@@ -38,20 +57,36 @@ def check_engine(engine) -> MatchEngine:
     except Exception as exc:
         raise MatchEngineError(f"the matching engine's settings could not be read ({type(exc).__name__})",
                                "not_configured") from None
+
+    def bad(message):
+        raise MatchEngineError(message, "not_configured")
     if not callable(match):
-        raise MatchEngineError("the configured matching engine has no match() method", "not_configured")
+        bad("the configured matching engine has no match() method")
     if not isinstance(engine_id, str) or not _SLUG.match(engine_id):
-        raise MatchEngineError("engine_id must be a short lowercase slug such as 'skills-v2'", "not_configured")
+        bad("engine_id must be a short lowercase slug such as 'skills-v2'")
     if not isinstance(display_name, str) or not display_name.strip():
-        raise MatchEngineError("the engine needs a display_name", "not_configured")
+        bad("the engine needs a display_name")
     if not isinstance(external, bool):
-        raise MatchEngineError("the engine must set external to True or False", "not_configured")
+        bad("the engine must set external to True or False")
     if not isinstance(version, str):
-        raise MatchEngineError("the engine's version must be text, such as '1.0'", "not_configured")
+        bad("the engine's version must be text, such as '1.0'")
+    if not _is_builtin(engine) and (engine_id in RESERVED_IDS or is_reserved_label(display_name)):
+        bad("this engine_id or display_name is reserved for the built-in matcher")
+    return EngineInfo(str(engine_id), str(display_name)[:80], str(version)[:40], external)
+
+
+def _is_builtin(engine) -> bool:
+    from app.services.matching.builtin_engine import BuiltinEngine
+    return type(engine) is BuiltinEngine
+
+
+def check_engine(engine) -> MatchEngine:
+    """Return `engine` if it looks like a usable engine, else raise MatchEngineError('not_configured')."""
+    engine_info(engine)
     return engine
 
 
-def _build(obj) -> MatchEngine:
+def _build(obj, check: bool = True) -> MatchEngine:
     """Instantiate a class or call a factory; any exception it raises becomes 'not_configured'."""
     try:
         if isinstance(obj, type):
@@ -63,19 +98,20 @@ def _build(obj) -> MatchEngine:
     except Exception as exc:       # constructor or factory failed
         raise MatchEngineError(f"the matching engine could not be started ({type(exc).__name__})",
                                "not_configured") from None
-    return check_engine(obj)
+    return check_engine(obj) if check else obj
 
 
-def load_engine(spec: Union[str, MatchEngine, None]) -> MatchEngine:
-    """Resolve a setting value to an engine instance. Raises MatchEngineError('not_configured') and nothing else."""
+def load_engine(spec: Union[str, MatchEngine, None], check: bool = True) -> MatchEngine:
+    """Resolve a setting value to an engine instance. Raises MatchEngineError('not_configured') and nothing else.
+    check=False leaves validation to the caller (pipeline.py, which reads the attributes exactly once)."""
     if spec is None or spec == "" or spec == "builtin":
         from app.services.matching.builtin_engine import BuiltinEngine
         return BuiltinEngine()
     if not isinstance(spec, str):
-        return _build(spec)                 # an instance, a class, or a zero-argument factory
+        return _build(spec, check)          # an instance, a class, or a zero-argument factory
     spec = spec.strip()
     if spec in _REGISTRY:
-        return _build(_REGISTRY[spec])
+        return _build(_REGISTRY[spec], check)
     if spec == "template":
         from .template_engine import TemplateMatchEngine
         return TemplateMatchEngine()
@@ -89,4 +125,4 @@ def load_engine(spec: Union[str, MatchEngine, None]) -> MatchEngine:
     except Exception as exc:    # import error, missing attribute, error while importing...
         raise MatchEngineError(f"could not load matching engine '{spec[:80]}' ({type(exc).__name__})",
                                "not_configured") from None
-    return _build(obj)
+    return _build(obj, check)

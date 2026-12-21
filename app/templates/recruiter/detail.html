@@ -44,7 +44,7 @@
       <summary class="btn btn-danger">Delete</summary>
       <div class="confirm-body">
         <p>Permanently delete this resume{% if has_file %} and its original file{% endif %}? This cannot be undone.</p>
-        <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id) }}">
+        <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id) }}">{{ csrf_field() }}
           <button class="btn btn-danger" type="submit">Yes, delete</button>
         </form>
       </div>

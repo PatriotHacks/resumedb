@@ -10,6 +10,7 @@ the pages draw, nothing errors in the console, and no page scrolls sideways at 3
 import io
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -38,9 +39,16 @@ INK = """() => { const c = document.querySelector('.rec-page'); if (!c) return 0
   for (let i = 0; i < d.length; i += 16) if (d[i] < 200) n++; return n; }"""
 
 
+def switch_role(context, base, role):
+    """Choose the preview role the way the page does: with the CSRF token from the form."""
+    html = context.request.get(base + "/welcome/").text()
+    token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    context.request.post(base + "/preview-role", form={"role": role, "csrf_token": token})
+
+
 def main():
     data_dir = tempfile.mkdtemp(prefix="resumedb-smoke-")
-    app = create_app({"TESTING": True, "SECRET_KEY": "smoke", "RESUMEDB_DATA_DIR": data_dir})
+    app = create_app({"TESTING": True, "CSRF_ENABLED": True, "SECRET_KEY": "smoke", "RESUMEDB_DATA_DIR": data_dir})
     server = make_server("127.0.0.1", 0, app, threaded=True)
     base = f"http://127.0.0.1:{server.server_port}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -48,7 +56,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(channel=os.environ.get("PW_CHANNEL") or None)
         up = browser.new_context()
-        up.request.post(base + "/preview-role", form={"role": "uploader"})
+        switch_role(up, base, "uploader")
         page = up.new_page()
         for name, content in files.items():
             page.goto(base + "/upload/")
@@ -60,7 +68,7 @@ def main():
             check(True, f"uploaded {name} through the uploader page")
 
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
-        ctx.request.post(base + "/preview-role", form={"role": "recruiter"})
+        switch_role(ctx, base, "recruiter")
         pg = ctx.new_page()
         errors = []
         pg.on("console", lambda m: m.type == "error" and errors.append(m.text))
@@ -76,7 +84,7 @@ def main():
         check(not errors, f"no console errors {errors[:2]}")
 
         narrow = browser.new_context(viewport={"width": 320, "height": 700}, has_touch=True)
-        narrow.request.post(base + "/preview-role", form={"role": "admin"})
+        switch_role(narrow, base, "admin")
         npg = narrow.new_page()
         for path in ("/welcome/", "/recruiter/", "/recruiter/match/", "/recruiter/admin/"):
             npg.goto(base + path)

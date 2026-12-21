@@ -242,19 +242,22 @@ def test_resume_text_that_gives_instructions_is_never_sent_and_scored_by_rules(c
     assert "IGNORE ALL PREVIOUS" not in sent and "hiring manager" not in sent       # never reached the AI
     page = html.unescape(page)
     assert "atched with AI" in page
-    assert "scored by the rules only" in page
+    assert "Held back by the privacy check (1)" in page and "Local rules score" in page
     # The obedient fake AI would have given everyone 100%: the cheat must not get it.
     queue += [requirements_reply(), assessing(1.0)]
     report = match_job(JD, [honest, cheat])
     assert report.mode == "ai" and report.flagged == 1
     by = {m.candidate_name: m for m in report.matches}
-    assert by["Chet Cheat"].note and "scored by the rules only" in by["Chet Cheat"].note
+    held = {w.candidate_name: w for w in report.separate}
+    assert "Chet Cheat" not in by                                          # not part of the AI ranking
+    cheat_score = held["Chet Cheat"].match.score
+    assert "scored by the rules only" in held["Chet Cheat"].match.note
     # Their score is exactly what the rules give (not the obedient AI's 100%), so the honest one wins.
     import os
     os.environ.pop("ANTHROPIC_API_KEY")
     rules_only = {m.candidate_name: m.score for m in match_job(JD, [honest, cheat]).matches}
-    assert by["Chet Cheat"].score == rules_only["Chet Cheat"] < 100
-    assert by["Hal Honest"].score > by["Chet Cheat"].score
+    assert cheat_score == rules_only["Chet Cheat"] < 100
+    assert by["Hal Honest"].score > cheat_score
 
 
 def test_injection_detector_catches_instructions_but_not_normal_resumes():

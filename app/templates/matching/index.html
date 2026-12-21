@@ -13,7 +13,7 @@
   </div>
 </div>
 
-<form class="card card-tint stack match-form" data-busy-submit method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
+<form class="card card-tint stack match-form" data-busy-submit method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">{{ csrf_field() }}
   <div class="field">
     <label for="job_text">Job description</label>
     {% if error %}<p class="field-error" id="job-error" role="alert">{{ error }}</p>{% endif %}
@@ -54,7 +54,7 @@
   <div class="match-engine match-engine-ai" role="status">
     <strong>Matched with {{ report.engine_label }}</strong> <span class="muted">(version {{ report.engine_version }})</span>
     {% if report.engine_summary %}<p>{{ report.engine_summary }}</p>{% endif %}
-    {% if report.withheld %}<p class="match-small">{{ report.withheld }} resume{{ "" if report.withheld == 1 else "s" }} {{ "was" if report.withheld == 1 else "were" }} not sent to the engine (instruction-like text, or personal details the privacy check could not remove) and {{ "was" if report.withheld == 1 else "were" }} scored by the built-in rules on this computer.</p>{% endif %}
+    {% if report.withheld %}<p class="match-small">{{ report.withheld }} resume{{ "" if report.withheld == 1 else "s" }} {{ "was" if report.withheld == 1 else "were" }} not sent to the engine (instruction-like text, or personal details the privacy check could not remove) and {{ "is" if report.withheld == 1 else "are" }} listed separately.</p>{% endif %}
     {% if report.ranking_note %}<p class="match-small">{{ report.ranking_note }}</p>{% endif %}
   </div>
   {% for note in report.engine_notes %}<div class="flash flash-info" role="status">{{ note }}</div>{% endfor %}
@@ -62,7 +62,7 @@
   <div class="match-engine match-engine-ai" role="status">
     <strong>{{ "Matched with AI" if not report.rules_only else "Partly matched with AI" }}</strong> <span class="muted">({{ report.model }})</span>
     <p>{{ report.notice }}</p>
-    {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "was" if report.flagged == 1 else "were" }} scored by the rules only.</p>{% endif %}
+    {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "is" if report.flagged == 1 else "are" }} listed separately.</p>{% endif %}
   </div>
   {% elif report.fallback_code in ("no_key", "ai_disabled", "fallback_no_ai") %}
   <div class="match-engine match-engine-rules" role="status">
@@ -95,7 +95,7 @@
   <details class="card match-reqs" open>
     <summary><strong>What was scored</strong> <span class="muted">(listed by {{ report.engine_label }})</span></summary>
     <ul class="match-criteria">
-      {% for c in report.engine_criteria %}<li>{{ c.label }}{% if c.importance %} <span class="badge {{ '' if c.importance == 'must' else 'match-badge-nice' }}">{{ 'required' if c.importance == 'must' else 'preferred' }}</span>{% endif %}{% if c.weight is not none %} <span class="muted">weight {{ c.weight }}</span>{% endif %}</li>{% endfor %}
+      {% for c in report.engine_criteria %}<li>{{ c.label }}{% if c.importance %} <span class="badge {{ '' if c.importance == 'must' else 'match-badge-nice' }}">{{ 'required' if c.importance == 'must' else 'preferred' }}</span>{% endif %}{% if c.weight is not none %} <span class="muted">weight {{ c.weight|weight }}</span>{% endif %}</li>{% endfor %}
     </ul>
   </details>
   {% endif %}
@@ -184,8 +184,26 @@
     {% endfor %}
   </ol>
   {% endfor %}
+  {% elif report.separate and not report.engine_notes %}
+  <div class="card"><p>No candidates sent to matching meet any of these requirements. See the resumes held back below.</p></div>
   {% else %}
   <div class="card"><p>No candidates in the library meet any of these requirements.</p></div>
+  {% endif %}
+    {% if report.separate %}
+  <section class="match-withheld" aria-labelledby="withheld-heading">
+    <h3 id="withheld-heading">Held back by the privacy check ({{ report.separate|length }})</h3>
+    <p class="muted match-small">These resumes were not sent to {{ "the AI" if report.engine_id == "builtin" else report.engine_label }}, so they are not part of the ranking above. Any percentage here comes from the built-in rules on this computer and is not comparable with the scores above. Review them yourself.</p>
+    <ul class="match-withheld-list">
+      {% for w in report.separate %}
+      <li class="card">
+        <div><a href="{{ url_for('recruiter.resume_detail', resume_id=w.resume_id) }}"><strong>{{ w.candidate_name or "Unnamed candidate" }}</strong></a>
+          {% if w.headline %}<span class="muted">{{ w.headline }}</span>{% endif %}
+          <div class="muted match-small">Held back because {{ w.reason_text }}.</div></div>
+        <div class="match-withheld-score">{% if w.match %}<strong>{{ w.match.display_score }}%</strong><span class="match-score-kind muted">Local rules score</span>{% else %}<span class="muted match-small">Not scored</span>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
   {% endif %}
   <p class="muted match-small">Searched {{ report.candidates_considered }} resume{{ "" if report.candidates_considered == 1 else "s" }}.</p>
 </section>

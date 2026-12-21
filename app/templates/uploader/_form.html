@@ -1,7 +1,7 @@
 {# Upload form, shared by the upload page and the uploader home page. Needs `form` (dict) and `icon`. #}
 {% from "_icons.html" import icon %}
     <form class="stack" method="post" enctype="multipart/form-data"
-          action="{{ url_for('uploader.index') }}">
+          action="{{ url_for('uploader.index') }}">{{ csrf_field() }}
       <div class="field">
         <label for="resume">Resume file</label>
         {# The real file input covers the whole drop area (invisibly), so clicking,

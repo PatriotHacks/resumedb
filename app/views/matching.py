@@ -6,6 +6,7 @@ view only collects input and renders the MatchReport.
 """
 from flask import Blueprint, current_app, render_template, request
 
+from app import safelog
 from app.auth import require_role
 from app.data import get_store
 from app.data.models import Role
@@ -20,6 +21,15 @@ TOP_N = 5
 
 EMPTY_JOB_MESSAGE = ("There is no readable job description in that input. Links and citation markers such as "
                      "[1] are ignored, so paste the requirements themselves, or upload a PDF, Word (.docx) or .txt file.")
+
+
+@bp.app_template_filter("weight")
+def format_weight(value) -> str:
+    """An engine's criterion weight, short: 0.0888888 -> "0.089", 3.0 -> "3"."""
+    value = float(value)
+    if value and abs(value) < 0.001:
+        return "<0.001" if value > 0 else ">-0.001"
+    return f"{value:.3f}".rstrip("0").rstrip(".")
 
 
 @bp.route("/", methods=["GET", "POST"])
@@ -59,8 +69,8 @@ def index():
             else:
                 try:
                     resumes = get_store().list_resumes()
-                except Exception:
-                    current_app.logger.exception("could not read the resume library")
+                except Exception as exc:
+                    safelog.event("library_read_failed", error=type(exc).__name__, at=safelog.error_at(exc))
                     error, status = ("The resume library couldn't be read right now, so nothing was matched. "
                                      "Your job description is kept below; please try again in a moment."), 503
                 else:
@@ -72,8 +82,8 @@ def index():
                         error, status = (f"The matching engine could not produce results ({exc.message}). "
                                          "Nothing was changed. Your job description is kept below; try again, "
                                          "or ask the person who runs this app to check the engine setting."), 503
-                    except Exception:                 # never a bare 500 for a matching problem
-                        current_app.logger.exception("job matching failed")
+                    except Exception as exc:          # never a bare 500 for a matching problem
+                        safelog.event("matching_failed", error=type(exc).__name__, at=safelog.error_at(exc))
                         error, status = ("Matching could not be completed because of an internal problem. Nothing "
                                          "was changed. Your job description is kept below; please try again."), 503
                     # Keep exactly what was matched (pasted text + any uploaded file's

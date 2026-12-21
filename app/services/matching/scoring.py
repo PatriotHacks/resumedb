@@ -43,6 +43,12 @@ class Reason:
         return 0 < self.credit < FULL_CREDIT
 
 
+def whole_score(raw: float) -> int:
+    """Whole-number copy of a score, rounded half up, but never 100 unless the score really is 100."""
+    value = int(raw + 0.5)
+    return 99 if value >= 100 and raw < 100 else value
+
+
 @dataclass
 class CandidateMatch:
     resume_id: str
@@ -66,15 +72,18 @@ class CandidateMatch:
     def display_score(self) -> str:
         """The score as shown, to at most two decimal places with trailing zeros dropped ("72.25",
         "72.5", "88"). Never rounded to a whole number, so a valid fractional score is shown as
-        given and a 0.4 is not shown as 0."""
+        given, a 0.4 is not shown as 0 and 99.999 is not shown as 100."""
         value = round(float(self.raw_score), 2)
         if value == 0 and self.raw_score > 0:
             return "<0.01"
+        if value >= 100 and self.raw_score < 100:
+            value = 99.99
         return f"{value:.2f}".rstrip("0").rstrip(".")
 
     @property
     def meter_value(self) -> float:
-        return round(max(0.0, min(100.0, float(self.raw_score))), 2)
+        value = round(max(0.0, min(100.0, float(self.raw_score))), 2)
+        return 99.99 if value >= 100 and self.raw_score < 100 else value
 
 
 # ---- Per-requirement checks -----------------------------------------------
@@ -231,7 +240,7 @@ def combine(req_items: List[Requirement], credits: Dict[str, Tuple[float, str]],
         if credit >= FULL_CREDIT and r.importance == "must":
             must_met += 1
     raw = 100.0 * earned / total if total else 0.0
-    return CandidateMatch(resume_id=resume_id, score=int(round(raw)), raw_score=raw,
+    return CandidateMatch(resume_id=resume_id, score=whole_score(raw), raw_score=raw,
                           met=met, missing=missing, must_met=must_met)
 
 

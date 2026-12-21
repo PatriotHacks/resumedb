@@ -31,7 +31,7 @@ import urllib.error
 import urllib.request
 from typing import Dict, List, Tuple
 
-from .redact import CandidateProfile, compact_redacted, privacy_findings, redact_text
+from .redact import CandidateProfile, compact_redacted, privacy_findings, redact_text, strip_markers
 from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
                            is_section_heading, normalise, prepare_job_text, skill_options,
                            skill_spec)
@@ -333,8 +333,8 @@ REQUIREMENTS_SYSTEM = (
 def extract_requirements(job_text: str) -> JobRequirements:
     job_text = prepare_job_text(job_text)   # no citation markers, links or markdown marks
     # The JD shouldn't contain candidate data, but strip contact details anyway.
-    clean = redact_text(job_text)
-    leftover = privacy_findings(clean)
+    clean = strip_markers(redact_text(job_text, job=True))
+    leftover = privacy_findings(clean, job=True)
     if leftover:       # fail closed: don't send text that still looks personal
         raise AIError("job text still contains " + ", ".join(leftover), "privacy_check")
     data = call_json(REQUIREMENTS_SYSTEM, f"Job description:\n<<<\n{clean}\n>>>", REQUIREMENTS_SCHEMA,
