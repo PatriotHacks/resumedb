@@ -394,8 +394,10 @@ take its answer:
   If the same person uploaded again, an older record shows a "view the latest version" link.
 - **Caching.** Every page and file with candidate data is `private, no-store`. Static
   files are cacheable; vendored libraries live in version-named folders and are cached for a year.
-- **Not done here (Salam's side or later).** CSRF protection for cookie-backed forms (decide
-  it with the gateway), file scanning/quarantine, the Supabase adapter and its policies,
+- **CSRF.** Every state-changing request needs a token (see "Request and cookie security"). When
+  Salam's identity is integrated, bind the token to the verified user.
+- **Not done here (Salam's side or later).**
+  File scanning/quarantine, the Supabase adapter and its policies,
   audit logging, backups.
 
 ### Running the checks
