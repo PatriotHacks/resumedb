@@ -89,6 +89,12 @@ are never regenerated or changed.
 
 ## How matching works
 
+> **The matching engine is replaceable.** What follows describes the built-in engine, the default.
+> A replacement algorithm (for example the final one a teammate is writing) plugs in through
+> configuration only (`RESUMEDB_MATCH_ENGINE`), without changing routes, templates or the database.
+> Every engine gets the same redaction, privacy checks, output validation and honest labels. See
+> **[docs/matcher-integration.md](docs/matcher-integration.md)**.
+
 Matching scores candidates against the **job's requirements**, not against raw
 text similarity.
 
@@ -264,6 +270,7 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 | `RESUMEDB_SEED` | `true` | Seed fake sample resumes into an empty mock database. Never in production |
 | `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment** |
 | `ANTHROPIC_API_KEY` | — | Turns on AI matching (the main engine). Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
+| `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`) and `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds). See docs/matcher-integration.md |
 | `RESUMEDB_AI_ENABLED` | `true` | Explicit switch for sending anything to Anthropic, independent of the key. `false` keeps everything in-house (rule-based only). **Keep it `false` for real candidate data until your privacy review approves the provider** |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for AI matching |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | For the Supabase backend once implemented. Server-side only |
@@ -284,6 +291,9 @@ app/
     resume_fields.py      phone, location, skills, years from resume text
     matching/             requirements, redaction, scoring, optional AI
   views/                uploader, recruiter (library), admin, matching
+  matching_engine/      THE ENGINE CONTRACT: types, interface, validation, loader, template, sample data
+                        (no Flask, database or parsing code; see docs/matcher-integration.md)
+matchers/               put replacement matching engines here
   templates/, static/   pages and styles (one CSS file per feature)
   seed/                 FAKE sample resumes (+ generated fake PDFs) used to seed the mock store
   static/vendor/        PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)

@@ -57,7 +57,8 @@ class CandidateMatch:
     headline: str = ""
     rank: int = 0
     note: str = ""      # shown with the result, e.g. why the AI wasn't used for this resume
-    source: str = "rules"   # "ai" if the AI assessed this candidate, else "rules"
+    source: str = "rules"   # "ai" or "rules" (built-in engine), "engine" (any other engine)
+    source_label: str = ""  # the badge text on the result card, e.g. "Scored by AI"
 
 
 # ---- Per-requirement checks -----------------------------------------------

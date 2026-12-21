@@ -1,0 +1,34 @@
+"""Errors an engine can raise, and the codes the website understands."""
+from __future__ import annotations
+
+# code -> short, plain-language reason shown to recruiters when the engine could not be used.
+ERROR_TEXT = {
+    "invalid_input": "the engine rejected the job description or candidates it was given",
+    "unavailable": "the matching engine is not available right now",
+    "timeout": "the matching engine took too long to answer",
+    "not_configured": "the matching engine is not set up correctly",
+    "ai_disabled": "this engine sends data to an outside service and external AI is switched off",
+    "engine_failed": "the matching engine failed while scoring",
+    "invalid_output": "the matching engine returned results that failed validation",
+}
+
+
+class MatchEngineError(Exception):
+    """Raise this from `MatchEngine.match()` when you cannot produce results.
+
+    `code` should be one of the keys of ERROR_TEXT. `message` is shown to the
+    recruiter, so keep it short, plain and free of candidate data, secrets and stack traces.
+    Any OTHER exception type is treated as "engine_failed" and its text is never shown.
+    """
+
+    def __init__(self, message: str = "", code: str = "engine_failed"):
+        super().__init__(message or ERROR_TEXT.get(code, code))
+        self.code = code if code in ERROR_TEXT else "engine_failed"
+        self.message = message or ERROR_TEXT[self.code]
+
+
+class EngineOutputError(MatchEngineError):
+    """The framework rejected what an engine returned (see validation.py)."""
+
+    def __init__(self, message: str):
+        super().__init__(message, "invalid_output")

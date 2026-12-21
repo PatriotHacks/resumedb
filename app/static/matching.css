@@ -96,3 +96,5 @@
 textarea[aria-invalid="true"] { border-color: var(--danger); }
 .match-badge-rules { background: var(--tint); color: var(--navy); }
 .match-who .badge { margin-top: .3rem; }
+.match-criteria { margin: .75rem 0 0; padding-left: 1.2rem; }
+.match-criteria li { margin: .2rem 0; }

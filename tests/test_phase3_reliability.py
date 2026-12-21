@@ -238,7 +238,7 @@ def test_no_sendable_candidates_means_no_assessment_call_and_an_honest_label(api
     monkeypatch.setattr(redact_mod, "redact_resume", lambda r: r.text + "\nContact: a@example.com")   # redaction "fails"
     queue.append(EXTRACTION)
     report = match_job(JD, two_candidates())
-    assert len(calls) == 1                                       # only the job extraction was sent
+    assert len(calls) == 0       # nothing can be sent, so not even the job description leaves (changed from 1)
     assert report.mode == "rules" and report.fallback_code == "privacy_check"
 
 

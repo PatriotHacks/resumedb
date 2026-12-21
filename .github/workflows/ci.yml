@@ -25,6 +25,10 @@ jobs:
         run: python -m compileall -q app run.py
       - name: Tests
         run: python -m pytest -q tests
+      - name: Matching engine contract (built-in and template)
+        run: |
+          python -m app.matching_engine.check builtin
+          python -m app.matching_engine.check template
 
   dependency-audit:
     runs-on: ubuntu-latest

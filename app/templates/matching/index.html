@@ -32,15 +32,33 @@
 <section class="match-results" aria-labelledby="results-heading">
   <h2 id="results-heading">
     Results
-    {% if report.mode == "ai" %}
+    {% if report.engine_id != "builtin" %}
+      <span class="badge match-badge-ai">{{ report.engine_label }}</span>
+    {% elif report.mode == "ai" %}
       <span class="badge match-badge-ai">AI-assisted</span>
     {% else %}
       <span class="badge">Rule-based</span>
     {% endif %}
   </h2>
 
-  {# Which engine produced these results, and why AI wasn't used if it wasn't. #}
-  {% if report.mode == "ai" %}
+  {# Which engine produced these results. A replacement engine gets its own panel; the built-in
+     matcher keeps its AI/rules explanation (and why AI wasn't used, if it wasn't). #}
+  {% if report.engine_error %}
+  <div class="match-engine match-engine-fallback" role="alert">
+    <strong>{{ report.engine_error.engine }} could not be used: the built-in matcher was used instead</strong>
+    <p>Why: {{ report.engine_error.message }}.</p>
+    <p class="match-small muted">Reason code: {{ report.engine_error.code }}</p>
+  </div>
+  {% endif %}
+  {% if report.engine_id != "builtin" %}
+  <div class="match-engine match-engine-ai" role="status">
+    <strong>Matched with {{ report.engine_label }}</strong> <span class="muted">(version {{ report.engine_version }})</span>
+    {% if report.engine_summary %}<p>{{ report.engine_summary }}</p>{% endif %}
+    {% if report.withheld %}<p class="match-small">{{ report.withheld }} resume{{ "" if report.withheld == 1 else "s" }} {{ "was" if report.withheld == 1 else "were" }} not sent to the engine (instruction-like text, or personal details the privacy check could not remove) and {{ "was" if report.withheld == 1 else "were" }} scored by the built-in rules on this computer.</p>{% endif %}
+    {% if report.ranking_note %}<p class="match-small">{{ report.ranking_note }}</p>{% endif %}
+  </div>
+  {% for note in report.engine_notes %}<div class="flash flash-info" role="status">{{ note }}</div>{% endfor %}
+  {% elif report.mode == "ai" %}
   <div class="match-engine match-engine-ai" role="status">
     <strong>{{ "Matched with AI" if not report.rules_only else "Partly matched with AI" }}</strong> <span class="muted">({{ report.model }})</span>
     <p>{{ report.notice }}</p>
@@ -61,15 +79,24 @@
   {% else %}
   <div class="match-engine match-engine-rules" role="status"><strong>Rule-based matching</strong></div>
   {% endif %}
-  {% if report.no_requirements %}<div class="flash flash-info" role="status"><strong>No scoreable requirements were found.</strong>
+  {% if report.engine_id == "builtin" and report.no_requirements %}<div class="flash flash-info" role="status"><strong>No scoreable requirements were found.</strong>
     None of this text could be read as skills, years of experience, a degree or certifications{% if report.mode != "ai" %} (rule-based matching reads only those){% endif %},
     so {% if report.scored_requirements %}results are based on the role title only{% else %}no candidates were scored{% endif %}.
     Add the requirements as a list, for example "Must have: Python, Docker. 3+ years."</div>{% endif %}
   {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="status">{{ report.warning }}</div>{% endif %}
-  {% if report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
-  {% if report.mode != "ai" and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
+  {% if report.engine_id == "builtin" and report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
+  {% if report.engine_id == "builtin" and report.mode != "ai" and report.requirements and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
 
   {% set req = report.requirements %}
+  {% if not req and report.engine_criteria %}
+  <details class="card match-reqs" open>
+    <summary><strong>What was scored</strong> <span class="muted">(listed by {{ report.engine_label }})</span></summary>
+    <ul class="match-criteria">
+      {% for c in report.engine_criteria %}<li>{{ c.label }}{% if c.importance %} <span class="badge {{ '' if c.importance == 'must' else 'match-badge-nice' }}">{{ 'required' if c.importance == 'must' else 'preferred' }}</span>{% endif %}{% if c.weight is not none %} <span class="muted">weight {{ c.weight }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% if req %}
   <details class="card match-reqs" open>
     <summary><strong>Requirements scored</strong>
       <span class="muted">({{ "extracted by AI" if req.source == "ai" else "extracted by rules" }})</span></summary>
@@ -100,6 +127,7 @@
       must-have skill, required years or required certification 3; role fit and required degree 2;
       anything preferred, or mentioned only outside the qualifications (such as under responsibilities), 1. Partial credit for fewer years than asked or a related degree; "or equivalent experience" degree lines accept 2+ years of experience.</p>
   </details>
+  {% endif %}
 
   {% if report.matches %}
   <ol class="match-list">
@@ -110,7 +138,7 @@
         <div class="match-who">
           <a href="{{ url_for('recruiter.resume_detail', resume_id=m.resume_id) }}"><strong>{{ m.candidate_name or "Unnamed candidate" }}</strong></a>
           {% if m.headline %}<div class="muted">{{ m.headline }}</div>{% endif %}
-          <span class="badge {{ 'match-badge-ai' if m.source == 'ai' else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ "Scored by AI" if m.source == "ai" else "Scored by rules" }}</span>
+          <span class="badge {{ 'match-badge-ai' if m.source in ('ai', 'engine') else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ m.source_label or ("Scored by AI" if m.source == "ai" else "Scored by rules") }}</span>
         </div>
         <div class="match-score">
           <strong>{{ m.score }}%</strong>

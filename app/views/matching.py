@@ -9,8 +9,7 @@ from flask import Blueprint, current_app, render_template, request
 from app.auth import require_role
 from app.data import get_store
 from app.data.models import Role
-from app.services.matching import match_job
-from app.services.matching.requirements import prepare_job_text
+from app.services.matching import EngineFailure, match_job, normalise_job_text
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 
 bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
@@ -48,7 +47,7 @@ def index():
             # validation error, never a server error.
             if not full_text.strip():
                 error, status = "Please paste a job description or upload a PDF, Word (.docx) or .txt file.", 400
-            elif not prepare_job_text(full_text).strip():
+            elif not normalise_job_text(full_text).strip():
                 error, status = EMPTY_JOB_MESSAGE, 400
             else:
                 try:
@@ -62,6 +61,10 @@ def index():
                         report = match_job(full_text, resumes, top_n=TOP_N)
                     except ValueError:
                         error, status = EMPTY_JOB_MESSAGE, 400
+                    except EngineFailure as exc:
+                        error, status = (f"The matching engine could not produce results ({exc.message}). "
+                                         "Nothing was changed. Your job description is kept below; try again, "
+                                         "or ask the person who runs this app to check the engine setting."), 503
                     # Keep exactly what was matched (pasted text + any uploaded file's
                     # text) in the textarea so the recruiter can tweak and re-run.
                     job_text = full_text
