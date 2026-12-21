@@ -10,13 +10,39 @@ Everything else says exactly what is still open. Nothing here has been pushed or
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q tests` | **644 passed** (75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
+| `python -m pytest -q tests` | **779 passed** (Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
 | `pip-audit -r requirements.txt` | No known vulnerabilities (was 8 advisories on pypdf 5.9.0) |
 | `python scripts/check_vendor_advisories.py` | PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1: no advisories (GitHub advisory database) |
 | `python scripts/browser_smoke.py` (Chrome, `PW_CHANNEL=chrome`) | PDF.js draws a PDF, a Word file renders, no console errors, `/welcome/`, library, job match, admin **and the job-match results page** fit 320 px |
 | `python -m app.matching_engine.check builtin` / `template` | PASS |
 | `python -m compileall app run.py scripts` | Clean |
 | `.github/workflows/ci.yml` | Written but **not run on GitHub**; its steps were run locally as above |
+
+## Third round (Phase 5B): the 84/100 self-audit
+
+Regression tests: `tests/test_phase5b.py`. "Addressed" means tests and checks in this repository pass; it is the
+author's own verification, **not** an independent one.
+
+| Audit item | Status | What changed |
+|---|---|---|
+| H1 contact formats passed redaction and the gate | Addressed for the listed formats | `matching/sensitive.py`: international, national and unseparated phones, bare domains, handles, written-out emails, SSN / NI / labelled ID numbers, labelled person names; shared by redaction and the gate, for resumes and job text. Not anonymisation: see docs/matcher-integration.md 6.0. |
+| H2 no CSRF, weak cookie flags | Addressed | `app/csrf.py` on every state-changing method; HttpOnly, SameSite=Lax, Secure in production; production refuses CSRF off or insecure cookies. |
+| M1 engine failures not logged | Addressed | `app/safelog.py`: identifier-only JSON events. Existing traceback logging in auth, upload and matching replaced by type and line. |
+| M2 withheld candidates could vanish | Addressed | Listed separately for replacement engines and AI runs; a rules-only built-in run keeps one ranking (same rules, nothing sent anywhere). |
+| M3 `[redacted]` in job text | Addressed | Markers stripped before any engine or AI; input contract documented. |
+| L1, L2 spoofed labels, `builtin` id | Addressed | Reserved ids and labels. |
+| L3 properties re-read | Addressed | Engine attributes read once into `EngineInfo`. |
+| L4 rounding and weight format | Addressed | Never shows 100 below 100; weights to 3 decimals. |
+| L5 over-redaction | Reduced | Requisition numbers, round quantities and a job's `Location:` line are kept. |
+| L6 execution limits | Documented only | Per-process caps, stuck threads, isolation: docs/matcher-integration.md 6.1. No architecture change. |
+
+Found and fixed during this round: several older redaction patterns (email, and the `Location:`, contact and
+personal-characteristic line rules) took minutes on large hostile input, such as many blank lines. All are now linear
+and covered by a timing test.
+
+**Remaining limits of this round:** redaction misses unlabelled names and formats not listed; bare 10 to 13 digit
+quantities that are not round may be removed; the CSRF token is not bound to a verified user id (bind it when Salam's
+identity is integrated); no login rate limiting or security headers beyond those already present.
 
 ## Second round: the 75/100 audit (seven findings)
 
@@ -42,7 +68,7 @@ Commits after `0efec61`, all local (not pushed). Regression tests: `tests/test_a
 - Hard cancellation of a runaway engine needs a separate process or service.
 - `external` is a declaration: only network egress rules can enforce it against a dishonest engine or library.
 - Matching is still synchronous.
-- The open items listed below (recruiter-reviewed benchmark, verified-user ownership, CSRF, Supabase adapter, screen-reader check, CI run on GitHub, Python 3.10+) are unchanged.
+- The open items listed below (recruiter-reviewed benchmark, verified-user ownership, Supabase adapter, screen-reader check, CI run on GitHub, Python 3.10+) are unchanged.
 
 ## Findings (first round, 62/100 audit)
 
@@ -67,7 +93,7 @@ Commits after `0efec61`, all local (not pushed). Regression tests: `tests/test_a
 ### P0-4 Ownership, versions and caching: Partly resolved
 - Resolved: a record's text, preview and download always come from the same submission; a labelled link goes to the newest. Every HTML and file response is `private, no-store`. Tests: `tests/test_viewer.py`, `tests/test_phase3_reliability.py`.
 - Resolved (hook only): `RESUMEDB_IDENTITY` lets Salam's verified identity decide the role (401 with none, 403 for an unknown role, no preview switcher, client fields ignored, fail-closed). Tests: `tests/test_phase4_findings.py`.
-- **Open:** ownership by a stable verified user id (needs a user-id field on `Person` agreed with Salam; uploads still link by the typed email), the permission matrix, CSRF protection for cookie-backed forms, audit logging.
+- **Open:** ownership by a stable verified user id (needs a user-id field on `Person` agreed with Salam; uploads still link by the typed email), the permission matrix, audit logging.
 
 ### P1-5 AI vs rules provenance: Resolved
 Assessments count as AI only if complete, with unique known ids and finite numbers; others are scored by rules and labelled per candidate; the page reports how many of the shortlist were AI-assessed and out of how many in the library; AI-assessed rank first; a failure after a good extraction says so. Tests: `tests/test_phase3_reliability.py`. Policy: rules-only candidates in an AI run are ranked after AI-assessed ones.
@@ -90,7 +116,7 @@ A grid/overflow problem made the admin page 377 px wide at 320 px; it now fits (
 `.github/workflows/ci.yml` (tests on Python 3.9 and 3.12, dependency audit, vendor advisory check, browser smoke) and `scripts/`. The README lists the one-command local equivalents. The reverted-fix check ("CI catches ticket 1-9 regressions") was not done.
 
 ### Other findings from the first audit
-- H5 production configuration: `RESUMEDB_ENV=production` now refuses to start on development defaults and turns off debug in `run.py` (tested). CSRF tokens are **not** added.
+- H5 production configuration: `RESUMEDB_ENV=production` now refuses to start on development defaults and turns off debug in `run.py` (tested). CSRF tokens were added in Phase 5B.
 - L2 asset caching: done for vendored libraries; no compression.
 - L3 messages: done. L4 validation: the admin and uploader forms share limits and the admin form no longer puts oversized input in the cookie; the placeholder page was left alone.
 - L1 SEO metadata and public discovery: out of scope per the audit.

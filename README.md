@@ -417,6 +417,18 @@ The rule-based matcher also has a small labelled evaluation (`tests/test_eval_ru
 labels are the developer's stand-ins, not a recruiter-reviewed benchmark; see
 `docs/audit-remediation.md`.
 
+## Request and cookie security
+
+- Every `POST` needs a CSRF token (a hidden field in each form, or the `X-CSRF-Token` header); without it the request
+  is refused with a 400 page and nothing changes. This is not sign-in: identity still comes from the preview switcher
+  or Salam's identity function, and it works with either.
+- The session cookie is `HttpOnly` and `SameSite=Lax`. It is also `Secure` when `RESUMEDB_ENV=production` (local
+  development over plain http keeps working). `RESUMEDB_COOKIE_SECURE` and `RESUMEDB_COOKIE_SAMESITE`
+  (`Lax`, `Strict`, `None`) override them; `None` (needed only if the app is embedded in another site) forces `Secure`.
+  Production refuses to start with CSRF off or with insecure cookies.
+- Redaction before matching is pattern based. **It reduces personal details but does not guarantee anonymity**
+  (see docs/matcher-integration.md, section 6.0).
+
 ## Input limits
 
 Enforced by the routes themselves (over-limit input is refused with a message, or cut, never a server error);
