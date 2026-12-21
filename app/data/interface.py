@@ -7,7 +7,7 @@ RESUMEDB_BACKEND=supabase. Nothing else in the app should need to change.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .models import Person, Resume, Role, StoredFile
 
@@ -69,6 +69,11 @@ class DataStore(ABC):
     @abstractmethod
     def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
         """Original uploaded file, exactly as submitted, or None if there isn't one."""
+
+    @abstractmethod
+    def get_resume_file_info(self, resume_id: str) -> Optional[Tuple[str, str]]:
+        """(filename, content_type) of the stored file without loading its bytes, or None.
+        Pages that only need to know a file exists must use this, not get_resume_file."""
 
     @abstractmethod
     def set_resume_file(self, resume_id: str, file: StoredFile) -> None:

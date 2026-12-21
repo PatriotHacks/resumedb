@@ -28,7 +28,7 @@ import urllib.error
 import urllib.request
 from typing import Dict, List, Tuple
 
-from .redact import CandidateProfile, redact_text
+from .redact import CandidateProfile, compact_redacted, privacy_findings, redact_text
 from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
                            is_section_heading, normalise, prepare_job_text, skill_options,
                            skill_spec)
@@ -46,6 +46,10 @@ _FALLBACK_MODELS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5",
 
 # What the results page says for each failure code: (reason, what to do).
 FALLBACK_TEXT = {
+    "ai_disabled": ("external AI is switched off (RESUMEDB_AI_ENABLED is false)",
+                    "Nothing is sent to Anthropic. Set RESUMEDB_AI_ENABLED=true in the .env file to turn it on."),
+    "privacy_check": ("the privacy check could not confirm the text was free of personal details",
+                      "Nothing was sent to Anthropic; fix the text or use rule-based results."),
     "no_key": ("no Anthropic API key is set on the server",
                "Add ANTHROPIC_API_KEY to the .env file (see the README: AI matching setup)."),
     "invalid_key": ("Anthropic rejected the API key (it is invalid, revoked or not allowed)",
@@ -109,8 +113,14 @@ def model_name() -> str:
     return os.environ.get("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL
 
 
+def switch_on() -> bool:
+    """The explicit external-AI switch (RESUMEDB_AI_ENABLED, default on). Independent of
+    whether a key exists: set it to false to keep every resume and job description in-house."""
+    return os.environ.get("RESUMEDB_AI_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off", "")
+
+
 def is_enabled() -> bool:
-    return bool(api_key())
+    return switch_on() and bool(api_key())
 
 
 def _http_error_code(exc: urllib.error.HTTPError) -> str:
@@ -280,6 +290,9 @@ def extract_requirements(job_text: str) -> JobRequirements:
     job_text = prepare_job_text(job_text)   # no citation markers, links or markdown marks
     # The JD shouldn't contain candidate data, but strip contact details anyway.
     clean = redact_text(job_text)
+    leftover = privacy_findings(clean)
+    if leftover:       # fail closed: don't send text that still looks personal
+        raise AIError("job text still contains " + ", ".join(leftover), "privacy_check")
     data = call_json(REQUIREMENTS_SYSTEM, f"Job description:\n<<<\n{clean}\n>>>", REQUIREMENTS_SCHEMA,
                      max_tokens=4000)
     try:
@@ -393,7 +406,8 @@ def assess_candidates(req_items: List[Requirement], profiles: List[CandidateProf
     labels = {f"C{i + 1}": p for i, p in enumerate(profiles)}
     reqs = [{"id": r.id, "requirement": r.label, "importance": r.importance} for r in req_items]
     cands = [{"label": label, "headline": p.headline, "skills": p.skills,
-              "years_experience": p.years_experience, "resume_text": p.text[:MAX_RESUME_CHARS]}
+              "years_experience": p.years_experience,
+              "resume_text": compact_redacted(p.text)[:MAX_RESUME_CHARS]}
              for label, p in labels.items()]
     user = ("Requirements:\n" + json.dumps(reqs, indent=1) +
             "\n\nCandidates (anonymised):\n" + json.dumps(cands, indent=1))

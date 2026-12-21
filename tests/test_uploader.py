@@ -107,8 +107,8 @@ def test_existing_person_role_is_not_changed(uploader, store):
     ("casey.txt", b"plain text resume", "PDF or Word"),
     ("casey.doc", b"old word file", "Old .doc files"),
     ("casey.png", b"\x89PNG", "PDF or Word"),
-    ("casey.pdf", b"this is not really a pdf", "Couldn&#39;t read this PDF"),
-    ("casey.docx", b"not a zip", "Couldn&#39;t read this DOCX"),
+    ("casey.pdf", b"this is not really a pdf", "isn&#39;t a PDF"),
+    ("casey.docx", b"not a zip", "isn&#39;t a Word"),
 ])
 def test_unsupported_or_corrupt_file(uploader, store, filename, content, message):
     before = len(store.list_resumes())

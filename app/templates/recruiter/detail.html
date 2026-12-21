@@ -79,7 +79,7 @@
     {% if doc_kind %}
     <div class="rec-viewer" data-doc-viewer data-kind="{{ doc_kind }}"
          data-src="{{ url_for('recruiter.resume_file', resume_id=doc_resume.id) }}"
-         data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.js') }}"
+         data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.mjs') }}"
          aria-label="{{ doc_file.filename }}">
       <p class="rec-viewer-status muted" data-doc-status>Loading {{ doc_file.filename }}…</p>
       <noscript><p class="rec-viewer-status">The document viewer needs JavaScript. The resume text is shown below.</p></noscript>
@@ -99,7 +99,7 @@
 </section>
 
 {% if doc_kind == "pdf" %}
-<script src="{{ url_for('static', filename='vendor/pdfjs/pdf.min.js') }}" defer></script>
+<script type="module" src="{{ url_for('static', filename='vendor/pdfjs/bridge.mjs') }}"></script>
 {% elif doc_kind == "docx" %}
 <script src="{{ url_for('static', filename='vendor/jszip/jszip.min.js') }}" defer></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview/docx-preview.min.js') }}" defer></script>

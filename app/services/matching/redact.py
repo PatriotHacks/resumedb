@@ -27,16 +27,46 @@ URL_RE = re.compile(
     r"(?:https?://|www\.)\S+"
     r"|\b(?:linkedin\.com|github\.com|gitlab\.com|twitter\.com|x\.com|facebook\.com|instagram\.com)/\S*",
     re.I)
-# Street addresses: a house number, 1-4 Capitalised words and a street suffix
-# (e.g. "12 Maple Court, Springfield"). Words must be capitalised so ordinary
-# sentences like "5 years on the way" don't match.
+# ---- Addresses --------------------------------------------------------------
+# Words that are never part of a street name, so "10 years on the way" isn't an address.
+_NOT_STREET = (r"(?:years?|yrs?|months?|weeks?|days?|hours?|of|on|the|and|or|to|for|in|a|an|with|as|at|by|"
+               r"from|is|are|was|were|i|we|my|our|your|their|using|used|built|led|managed|across|over|per|"
+               r"people|users|customers|clients|projects?|teams?|engineers?|services?|systems?)")
+_STREET_WORD = rf"(?!(?i:{_NOT_STREET})\b)[A-Za-z0-9][\w'.-]*"
+_SUFFIX = (r"(?:St|Street|Rd|Road|Ave|Avenue|Blvd|Boulevard|Ln|Lane|Dr|Drive|Ct|Court|Way|Pl|Place|Sq|Square|"
+           r"Path|Terrace|Ter|Hwy|Highway|Pkwy|Parkway|Cres|Crescent|Close|Row|Alley|Plaza|Circle|Cir|Trail|"
+           r"Loop|Walk|Mews|Gardens|Grove|Hill|Rise|View|Park|Green|Lodge|Pike|Turnpike|Broadway)")
+_DIRECTION = r"(?:[ \t]+(?:N|S|E|W|NE|NW|SE|SW|North|South|East|West)\b\.?)?"
+_UNIT = r"(?:[, \t]+(?i:Apt|Apartment|Suite|Ste|Unit|Flat|Floor|Fl|Room|Rm|#)\.?[ \t]*#?[ \t]*[\w-]+)?"
+# A street address: number, up to five name words, a street suffix, then optional
+# direction, unit, ", City" and ", ST 12345". Names may be lowercase or ordinals ("5th").
 STREET_RE = re.compile(
-    r"\b\d{1,6}\s+(?:[A-Z][\w'.-]*\s+){1,4}"
-    r"(?i:St|Street|Rd|Road|Ave|Avenue|Blvd|Boulevard|Ln|Lane|Dr|Drive|Ct|Court|Way|Pl|Place|"
-    r"Sq|Square|Path|Terrace|Ter|Hwy|Highway|Pkwy|Parkway|Cres|Crescent|Close)\b\.?"
-    r"(?:,\s*[A-Z][\w'. -]*)?")  # optional ", City"
+    rf"\b\d{{1,6}}[A-Za-z]?(?:-\d{{1,6}})?[ \t]+(?:{_STREET_WORD}[ \t]+){{0,4}}(?i:{_SUFFIX})\b\.?{_DIRECTION}{_UNIT}"
+    r"(?:,[ \t]*[A-Z][a-z][\w'.-]*(?:[ \t]+[A-Z][a-z][\w'.-]*){0,2})?(?:,?[ \t]+[A-Z]{2}\.?[ \t]+\d{5}(?:-\d{4})?)?")
+# Name before number ("Baker Street 221B"), PO boxes, and loose unit lines ("Flat 3B,").
+STREET_FIRST_RE = re.compile(rf"\b(?:{_STREET_WORD}\s+){{1,3}}(?i:{_SUFFIX})\s+\d{{1,5}}[A-Za-z]?\b")
+PO_BOX_RE = re.compile(r"\bP\.?\s?O\.?\s*(?:Box|Drawer)\s+\w+", re.I)
+UNIT_RE = re.compile(r"\b(?:Apt|Apartment|Suite|Ste|Unit|Flat|Room)\.?\s*#?\s*\d[\w-]*,?", re.I)
+# Postal codes, where they can't be mistaken for other numbers: "IL 62704", "ZIP 62704",
+# UK "SW1A 1AA", Canada "K1A 0B1".
+POSTAL_RE = re.compile(
+    r"\b[A-Z]{2}\.?,?\s+\d{5}(?:-\d{4})?\b|\b(?:zip|postal\s*code|post\s*code|postcode)\s*[:#]?\s*[\w -]{3,8}\b"
+    r"|\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b"
+    r"|\b(?:NSW|VIC|QLD|SA|WA|TAS|ACT|NT)\s+\d{4}\b", re.I)
 # Lines like "Address: ..." or "Location: ..." are dropped entirely.
-LOCATION_LINE_RE = re.compile(r"^\s*(?:address|location|home|residence)\s*:.*$", re.I | re.M)
+LOCATION_LINE_RE = re.compile(r"^\s*(?:address|location|home|residence|mailing\s+address|city|based\s+in)\s*[:\-–].*$",
+                              re.I | re.M)
+# Personal characteristics that must never reach scoring (and are irrelevant to it):
+# date of birth, age, gender, marital status, nationality, religion, photo, ID numbers...
+PROTECTED_LINE_RE = re.compile(
+    r"^\s*(?:date\s+of\s+birth|d\.?o\.?b\.?|birth\s*date|birthday|born|age|gender|sex|pronouns|"
+    r"marital\s+status|nationality|citizenship|religion|race|ethnicity|national\s+id|ssn|"
+    r"social\s+security(?:\s+(?:no|number))?|passport(?:\s+(?:no|number))?|driver'?s?\s+licen[cs]e|"
+    r"visa\s+status|disabilit\w*|health|photo|picture|headshot)\b(?:[ \t]*[:#]|[ \t]+[-–][ \t]).*$"
+    r"|^\s*(?:born|d\.?o\.?b\.?|birth\s*date)\b[ \t]*(?:on|in)?[ \t]*\d[\d/.\- ]*.*$"
+    r"|^\s*born[ \t]+(?:on[ \t]+)?\d{1,2}[ \t]+\w+[ \t]+\d{4}.*$", re.I | re.M)
+# Header bullets such as "Phone: ...", "Email: ..." that survived as labels only.
+CONTACT_LABEL_RE = re.compile(r"^\s*(?:phone|tel|telephone|mobile|cell|email|e-mail|contact)\s*[:\-–].*$", re.I | re.M)
 
 
 def _redact_literal(text: str, value: str) -> str:
@@ -50,15 +80,19 @@ def _redact_literal(text: str, value: str) -> str:
 
 def redact_text(text: str, names: Optional[List[str]] = None,
                 literals: Optional[List[str]] = None) -> str:
-    """Generic redaction: emails, URLs, phones, street addresses, plus the given
-    names (each part removed as a whole word) and literal values."""
+    """Generic redaction: emails, URLs, phones, street addresses and postal codes,
+    lines about personal characteristics (birth date, age, gender, nationality...),
+    plus the given names (each part removed as a whole word) and literal values."""
     text = text or ""
     text = EMAIL_RE.sub(REDACTED, text)
     text = URL_RE.sub(REDACTED, text)
     text = LOCATION_LINE_RE.sub(REDACTED, text)
+    text = PROTECTED_LINE_RE.sub(REDACTED, text)
+    text = CONTACT_LABEL_RE.sub(REDACTED, text)
     for value in literals or []:
         text = _redact_literal(text, value)
-    text = STREET_RE.sub(REDACTED, text)
+    for rx in (STREET_RE, STREET_FIRST_RE, PO_BOX_RE, UNIT_RE, POSTAL_RE):
+        text = rx.sub(REDACTED, text)
     text = PHONE_RE.sub(REDACTED, text)
     for name in names or []:
         text = _redact_literal(text, name)  # full name first
@@ -69,6 +103,50 @@ def redact_text(text: str, names: Optional[List[str]] = None,
                 if len(sub) >= 2:
                     text = _redact_literal(text, sub)
     return text
+
+
+def compact_redacted(text: str) -> str:
+    """Drop lines that are nothing but redaction markers and separators (the old
+    name/contact header), so less empty noise is sent anywhere."""
+    keep = []
+    for line in (text or "").splitlines():
+        if line.strip() and not re.fullmatch(r"[\s|,;:/\\•·\-–—]*(?:\[redacted\][\s|,;:/\\•·\-–—]*)+", line):
+            keep.append(line.rstrip())
+        elif not line.strip() and keep and keep[-1] != "":
+            keep.append("")
+    return "\n".join(keep).strip()
+
+
+_DETECTORS = [("email", EMAIL_RE), ("web address", URL_RE), ("phone number", PHONE_RE), ("street address", STREET_RE),
+              ("street address", STREET_FIRST_RE), ("PO box", PO_BOX_RE), ("postal code", POSTAL_RE),
+              ("address line", LOCATION_LINE_RE), ("personal characteristic", PROTECTED_LINE_RE),
+              ("contact line", CONTACT_LABEL_RE)]
+
+
+def identity_values(resume: Resume) -> List[str]:
+    """Strings that identify this candidate: full name and its parts, email,
+    phone, and the location with its parts."""
+    values = [resume.candidate_name, resume.email, resume.phone, resume.location]
+    values += re.split(r"[\s,]+", resume.candidate_name or "")
+    values += [p for p in (resume.location or "").split(",")]
+    return [v.strip() for v in values if v and len(v.strip()) >= 3]
+
+
+def privacy_findings(text: str, identities: Optional[List[str]] = None) -> List[str]:
+    """What is still identifying in text that is about to leave the system:
+    labels such as "email" or "street address", or "name/contact value" when one
+    of the candidate's own identity values is still present. Empty means clean.
+    Used as a gate: a candidate with findings is not sent to the AI."""
+    text = text or ""
+    found = []
+    for label, rx in _DETECTORS:
+        if rx.search(text) and label not in found:
+            found.append(label)
+    for value in identities or []:
+        body = r"\s+".join(re.escape(p) for p in value.split())
+        if re.search(rf"(?<!\w){body}(?!\w)", text, re.I) and "name or contact value" not in found:
+            found.append("name or contact value")
+    return found
 
 
 def redact_resume(resume: Resume) -> str:

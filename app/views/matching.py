@@ -4,13 +4,13 @@ Recruiters paste and/or upload a job description and get the top candidates
 from the library. All matching logic lives in app.services.matching; this
 view only collects input and renders the MatchReport.
 """
-from flask import Blueprint, render_template, request
+from flask import Blueprint, current_app, render_template, request
 
 from app.auth import require_role
 from app.data import get_store
 from app.data.models import Role
 from app.services.matching import match_job
-from app.services.parsing import UnsupportedFile, extract_text
+from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 
 bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
 
@@ -30,7 +30,8 @@ def index():
         parts = [job_text] if job_text else []
         if upload and upload.filename:
             try:
-                parts.append(extract_text(upload.filename, upload.read()))
+                parts.append(extract_text(upload.filename, upload.read(),
+                                          limits=ParseLimits.from_config(current_app.config)))
             except UnsupportedFile as exc:
                 error = str(exc)
         if not error:

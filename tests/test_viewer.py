@@ -45,7 +45,7 @@ def test_detail_has_tabs_viewer_and_csp(client, store):
 def test_pdf_uses_pdfjs(client, store):
     r = store.add_resume(Resume(candidate_name="Pdf Kind", text="x"), StoredFile("cv.pdf", "application/pdf", b"%PDF"))
     page = _page(_rec(client).get(f"/recruiter/resumes/{r.id}"))
-    assert 'data-kind="pdf"' in page and "pdf.min.js" in page and "pdf.worker.min.js" in page
+    assert 'data-kind="pdf"' in page and "vendor/pdfjs/bridge.mjs" in page and "pdf.worker.min.mjs" in page
 
 
 def test_no_file_shows_text_with_reason(client, store):

@@ -1,6 +1,7 @@
 """Resume DB — Flask application factory."""
 from __future__ import annotations
 
+import mimetypes
 import os
 
 from flask import Flask, redirect, send_from_directory, url_for
@@ -25,6 +26,10 @@ def _load_dotenv(path: str) -> None:
             key = key.strip()
             if not os.environ.get(key):
                 os.environ[key] = value.strip().strip('"').strip("'")
+
+
+# Browsers refuse ES module scripts served with the wrong type (PDF.js is a .mjs bundle).
+mimetypes.add_type("text/javascript", ".mjs")
 
 
 def create_app(test_config: dict = None) -> Flask:

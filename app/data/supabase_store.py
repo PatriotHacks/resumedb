@@ -73,3 +73,6 @@ class SupabaseStore(DataStore):
 
     def set_resume_file(self, resume_id: str, file: StoredFile) -> None:
         raise NotImplementedError(_MSG)
+
+    def get_resume_file_info(self, resume_id: str):
+        raise NotImplementedError(_MSG)

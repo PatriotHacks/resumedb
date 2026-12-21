@@ -21,7 +21,7 @@ from app.data.models import Resume
 
 from . import ai
 from .ai import AIError
-from .redact import build_profile
+from .redact import build_profile, identity_values, privacy_findings
 from .requirements import (JobRequirements, Requirement, extract_requirements, prepare_job_text,
                            skill_spec)
 from .safety import looks_like_instructions
@@ -62,7 +62,7 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchRepo
     warning = ""
     fallback = None                       # the AIError (or "no key") that sent us to the rules
     if not use_ai:
-        fallback = AIError("no API key", "no_key")
+        fallback = AIError("external AI is off", "ai_disabled" if not ai.switch_on() else "no_key")
 
     # 2. Requirements
     reqs = None
@@ -93,6 +93,12 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchRepo
         # it: they are scored by the rules only, and say so.
         flagged = {rid for rid in shortlist if looks_like_instructions(
             f"{profiles[rid].headline}\n{profiles[rid].text}\n{' '.join(profiles[rid].skills)}")}
+        # Privacy gate: text that still looks personal after redaction is never sent.
+        by_resume = {r.id: r for r in resumes}
+        withheld = {rid for rid in shortlist if privacy_findings(
+            f"{profiles[rid].headline}\n{profiles[rid].text}\n{' '.join(profiles[rid].skills)}",
+            identity_values(by_resume[rid]))}
+        flagged |= withheld
         sendable = [rid for rid in shortlist if rid not in flagged]
         try:
             ai_credits = ai.assess_candidates(ai_items, [profiles[rid] for rid in sendable]) if sendable else {}
@@ -102,8 +108,9 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchRepo
                 if rid in flagged:
                     if rid in rule_by_id:
                         m = rule_by_id[rid]
-                        m.note = ("This resume contains text that looks like instructions to an AI. "
-                                  "It was ignored: this resume was scored by the rules only, not by AI.")
+                        m.note = ("This resume was not sent to the AI (it contains text that looks like "
+                                  "instructions, or personal details the privacy check could not remove). "
+                                  "It was scored by the rules only, not by AI.")
                         matches.append(m)
                     continue
                 credits = _merge(ai_items, ai_credits.get(rid, {}), rule_by_id.get(rid))

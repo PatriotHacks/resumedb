@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
 from app.auth import require_role
 from app.data import NotFound, get_store
@@ -83,12 +83,11 @@ def index():
     filename = upload.filename
     data = upload.read()
     try:
-        file_type = parsing.file_type_for(filename)
-        # parsing also understands .txt (used for job descriptions), but
-        # resumes must be a real document.
-        if file_type not in UPLOAD_TYPES:
-            raise parsing.UnsupportedFile("Please upload a PDF or Word (.docx) file.")
-        text = parsing.extract_text(filename, data)
+        # Resumes must be a real document (PDF or .docx), checked from the file's own
+        # bytes, and within the parsing limits. Nothing is stored until this passes.
+        file_type = parsing.file_type_for(filename, allowed=tuple(UPLOAD_TYPES))
+        text = parsing.extract_text(filename, data, limits=parsing.ParseLimits.from_config(current_app.config),
+                                    allowed=tuple(UPLOAD_TYPES))
     except parsing.UnsupportedFile as exc:
         flash(str(exc), "error")
         return show_form_again()
@@ -96,9 +95,28 @@ def index():
     store = get_store()
     # Reuse the existing person for this email (never change their role).
     person = store.find_person_by_email(form["email"])
-    if person is None:
-        person = store.add_person(form["name"], form["email"], Role.UPLOADER)
+    created_person = person is None
+    try:
+        if created_person:
+            person = store.add_person(form["name"], form["email"], Role.UPLOADER)
+        resume = _save_resume(store, person, form, filename, file_type, text, data)
+    except Exception:
+        # Leave nothing half-saved: a person created just for this upload goes too.
+        if created_person and person is not None:
+            try:
+                store.remove_person(person.id)
+            except Exception:
+                current_app.logger.exception("could not roll back person after a failed upload")
+        current_app.logger.exception("resume upload failed while saving")
+        flash("We couldn't save your resume because of a problem on our side. Nothing was stored; please try again.", "error")
+        return show_form_again()[0], 503
 
+    session[_LAST_UPLOAD_KEY] = resume.id
+    flash("Thanks! Your resume was uploaded.", "success")
+    return redirect(url_for("uploader.done"))
+
+
+def _save_resume(store, person, form, filename, file_type, text, data):
     fields = extract_fields(text, headline=form["headline"], name=form["name"])
     resume = Resume(
         candidate_name=form["name"],
@@ -114,12 +132,9 @@ def index():
         file_type=file_type,
         source="upload",
     )
-    resume = store.add_resume(
-        resume, StoredFile(filename, parsing.CONTENT_TYPES[file_type], data))
+    return store.add_resume(resume, StoredFile(filename, parsing.CONTENT_TYPES[file_type], data))
 
-    session[_LAST_UPLOAD_KEY] = resume.id
-    flash("Thanks! Your resume was uploaded.", "success")
-    return redirect(url_for("uploader.done"))
+
 
 
 @bp.route("/done", methods=["GET"])

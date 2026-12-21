@@ -28,6 +28,7 @@ class MockStore(DataStore):
             if seed:
                 from app.seed import seed_store
                 seed_store(self)
+        self.purge_orphans()
 
     # ---- storage helpers ------------------------------------------------
     def _read(self) -> dict:
@@ -137,13 +138,19 @@ class MockStore(DataStore):
         return safe
 
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
+        """All or nothing: if the record can't be written, the file written for it
+        is removed too, so a failed submission leaves nothing visible or downloadable."""
         with self._lock:
-            if file is not None:
-                safe = self._write_file(resume.id, file)
-                resume.filename = resume.filename or safe
-            db = self._read()
-            db["resumes"].append(resume.to_dict())
-            self._write(db)
+            try:
+                if file is not None:
+                    safe = self._write_file(resume.id, file)
+                    resume.filename = resume.filename or safe
+                db = self._read()
+                db["resumes"].append(resume.to_dict())
+                self._write(db)
+            except BaseException:
+                shutil.rmtree(os.path.join(self.files_dir, resume.id), ignore_errors=True)
+                raise
             return resume
 
     def delete_resume(self, resume_id: str) -> None:
@@ -153,17 +160,53 @@ class MockStore(DataStore):
             db["resumes"] = [r for r in db["resumes"] if r["id"] != resume_id]
             if len(db["resumes"]) == before:
                 raise NotFound(f"resume {resume_id}")
-            self._write(db)
-            shutil.rmtree(os.path.join(self.files_dir, resume_id), ignore_errors=True)
+            self._write(db)                       # the record goes first: nothing can reach the file now
+            self._remove_files(resume_id)
 
-    def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
-        folder = os.path.join(self.files_dir, resume_id)
-        meta_path = os.path.join(folder, "meta.json")
+    def _remove_files(self, resume_id: str) -> None:
+        """Delete a resume's folder. If that fails the file is already unreachable
+        (files are served only for existing records) and purge_orphans() retries."""
+        try:
+            shutil.rmtree(os.path.join(self.files_dir, resume_id))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+    def purge_orphans(self) -> int:
+        """Remove file folders that have no resume record (left by a crash or a
+        failed delete). Returns how many were removed. Runs at startup."""
+        with self._lock:
+            known = {r["id"] for r in self._read()["resumes"]}
+            removed = 0
+            for name in os.listdir(self.files_dir):
+                path = os.path.join(self.files_dir, name)
+                if os.path.isdir(path) and name not in known:
+                    shutil.rmtree(path, ignore_errors=True)
+                    removed += 1
+            return removed
+
+    def _file_meta(self, resume_id: str):
+        """meta.json for a resume that exists and has a file, else None. A file
+        whose record is gone is never served."""
+        if not any(r["id"] == resume_id for r in self._read()["resumes"]):
+            return None
+        meta_path = os.path.join(self.files_dir, resume_id, "meta.json")
         if not os.path.exists(meta_path):
             return None
         with open(meta_path, "r", encoding="utf-8") as f:
-            meta = json.load(f)
-        with open(os.path.join(folder, meta["filename"]), "rb") as f:
+            return json.load(f)
+
+    def get_resume_file_info(self, resume_id: str):
+        """(filename, content_type) of the stored file without reading its bytes, or None."""
+        meta = self._file_meta(resume_id)
+        return (meta["filename"], meta["content_type"]) if meta else None
+
+    def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
+        meta = self._file_meta(resume_id)
+        if meta is None:
+            return None
+        with open(os.path.join(self.files_dir, resume_id, meta["filename"]), "rb") as f:
             data = f.read()
         return StoredFile(filename=meta["filename"], content_type=meta["content_type"], data=data)
 

@@ -46,9 +46,9 @@
   <div class="match-engine match-engine-ai" role="status">
     <strong>Matched with AI</strong> <span class="muted">({{ report.model }})</span>
     <p>{{ report.notice }}</p>
-    {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} contained text that looks like instructions to an AI. {{ "It was" if report.flagged == 1 else "They were" }} ignored and scored by the rules only.</p>{% endif %}
+    {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "was" if report.flagged == 1 else "were" }} scored by the rules only.</p>{% endif %}
   </div>
-  {% elif report.fallback_code == "no_key" %}
+  {% elif report.fallback_code in ("no_key", "ai_disabled") %}
   <div class="match-engine match-engine-rules" role="status">
     <strong>Rule-based matching</strong>
     <p>AI matching is off because {{ report.fallback_reason }}. {{ report.fallback_hint }}</p>
@@ -63,7 +63,7 @@
   <div class="match-engine match-engine-rules" role="status"><strong>Rule-based matching</strong></div>
   {% endif %}
   {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="status">{{ report.warning }}</div>{% endif %}
-  {% if report.mode != "ai" and report.notice and report.fallback_code != "no_key" and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
+  {% if report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
   {% if report.mode != "ai" and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
 
   {% set req = report.requirements %}
