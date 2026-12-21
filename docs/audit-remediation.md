@@ -1,7 +1,7 @@
 # Audit remediation (Codex readiness audit of 6d5f581, scored 62/100)
 
 Source of truth: the Codex "revised audit and fix backlog" (62/100) and the earlier production audit (41/100).
-Scope respected: no standalone authentication (Salam supplies identity), no redesign of working features.
+Scope respected: no standalone authentication, no Supabase, no Salam identity integration (Salam supplies identity), no redesign of working features.
 
 A finding is marked **Resolved** only when a test or a check run in this repository demonstrates it.
 Everything else says exactly what is still open. Nothing here has been pushed or deployed.
@@ -10,14 +10,41 @@ Everything else says exactly what is still open. Nothing here has been pushed or
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q tests` | **492 passed** (was 301). Run after each phase: 349 → 421 → 448 → 492 |
+| `python -m pytest -q tests` | **644 passed** (75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
 | `pip-audit -r requirements.txt` | No known vulnerabilities (was 8 advisories on pypdf 5.9.0) |
 | `python scripts/check_vendor_advisories.py` | PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1: no advisories (GitHub advisory database) |
-| `python scripts/browser_smoke.py` (Chrome) | PDF.js draws a PDF, a Word file renders, no console errors, `/welcome/`, library, job match and admin fit 320 px |
+| `python scripts/browser_smoke.py` (Chrome, `PW_CHANNEL=chrome`) | PDF.js draws a PDF, a Word file renders, no console errors, `/welcome/`, library, job match, admin **and the job-match results page** fit 320 px |
+| `python -m app.matching_engine.check builtin` / `template` | PASS |
 | `python -m compileall app run.py scripts` | Clean |
 | `.github/workflows/ci.yml` | Written but **not run on GitHub**; its steps were run locally as above |
 
-## Findings
+## Second round: the 75/100 audit (seven findings)
+
+Commits after `0efec61`, all local (not pushed). Regression tests: `tests/test_audit75_findings.py` (68 tests).
+"Resolved" means a test in this repository demonstrates it; this is **not** an independent verification.
+
+| # | Finding | Status | What changed | Tests (in `test_audit75_findings.py`) |
+|---|---|---|---|---|
+| 1 | Job-text privacy only in the built-in AI path | **Resolved** | `pipeline.sanitise_job_text()` redacts the job text once, before any engine (built-in, replacement, fallback). If anything still looks personal, no engine and no AI receives it; everyone is scored by local rules and the page says so. | `test_a_custom_engine_receives_the_job_text_without_contact_details`, `test_the_fallback_engine_receives_...`, `test_the_builtin_engine_and_its_ai_receive_...`, `test_a_job_text_that_stays_personal_...`, `test_the_residual_job_check_also_applies_...` |
+| 2 | Engine faults became HTTP 500 | **Resolved** | `_number` accepts any `numbers.Real` and rejects overflow; `load_engine`/`check_engine` turn any factory, constructor, import or property exception into `not_configured`; validation of an unreadable object becomes `invalid_output`; `BaseException` (e.g. `SystemExit`) inside `match()` becomes `engine_failed`; engine error messages with personal data are replaced; the route turns any remaining error into a 503 page. | `test_engine_contract_violations_fall_back_instead_of_500` and `..._with_fallback_off_are_a_controlled_503` (14 cases each), `test_a_registered_factory_that_raises_...`, `test_an_engine_error_message_with_personal_data_...`, `test_an_unexpected_error_inside_matching_is_a_503_not_a_500` |
+| 3 | Unbounded timed-out work; separate fallback time | **Resolved, with a documented limit** | Engines run in daemon threads; at most `MATCH_ENGINE_MAX_CONCURRENT` (default 4) can be alive, timed-out ones included, so a new search answers `busy` (fallback) instead of starting more threads. One deadline (default 150 s, capped at 600) covers the engine and the fallback; the fallback starts no AI call without time left. **Limit:** Python can't kill a thread, so an abandoned engine keeps its CPU and slot until it returns (docs/matcher-integration.md, section 6.1). | `test_a_slow_engine_is_abandoned_on_time_...`, `test_timed_out_engine_calls_keep_their_slot_...`, `test_engine_threads_are_daemons`, `test_the_engine_and_the_fallback_share_one_deadline`, timeout-parsing tests |
+| 4 | External AI could run unintentionally | **Resolved in-process; network enforcement documented** | `RESUMEDB_AI_ENABLED` is now **fail-closed** (off unless true/1/yes/on). The fallback uses no AI unless `RESUMEDB_MATCH_FALLBACK_AI=true` as well. The built-in engine's `external` is true only when it may really call out, and a non-bool `external` is refused. Egress controls are in docs/matcher-integration.md, section 6.2. | `test_by_default_nothing_is_sent_to_anthropic_even_with_a_key`, `test_by_default_an_external_engine_is_refused`, `test_the_fallback_never_uses_external_ai_...`, `test_fallback_ai_is_used_only_when_both_switches_are_on`, `test_the_builtin_engine_declares_external_honestly`, `test_phase2_privacy::test_switch_defaults_to_off_fail_closed` |
+| 5 | Incomparable scores shown as one list | **Resolved** | Results are grouped by scoring method (`MatchReport.tiers`: AI / rules / engine / local rules). With more than one group, each has a heading and an explanation that the scales differ, each card says what kind of score it shows, and numbering continues with `<ol start>`. | `test_ai_and_rules_scores_are_shown_as_separate_groups`, `test_the_page_shows_group_headings_and_score_kinds`, `test_engine_and_locally_scored_resumes_are_separate_groups`, `test_a_single_method_has_no_group_headings` |
+| 6 | Limits only in helpers | **Resolved** | The routes enforce them: job description up to 200,000 characters (pasted and uploaded together, 400, text kept; `match_job` also refuses longer text); search boxes in the library, highlight and admin filter cut to 200; uploaded file names up to 255. `validate_request` runs before every replacement engine. All numbers are in `app/validation.py` and the README's "Input limits". | `test_an_oversized_pasted_job_description_is_a_400_...`, `test_pasted_plus_uploaded_text_over_the_limit_...`, `test_match_job_itself_refuses_oversized_text`, `test_the_route_limit_matches_the_engine_contract`, three search-box tests, `test_an_overlong_upload_file_name_is_refused` |
+| 7 | Fractional scores rounded or dropped | **Resolved** | `raw_score` keeps the exact value; the "above 0" filter uses it (0.4 is kept); the page shows up to two decimals (`72.25%`), with `aria-valuenow` and the bar exact; half-up rounding replaces banker's rounding for the legacy whole-number field. | `test_fractional_scores_survive_validation_and_ranking`, `..._are_shown_exactly_on_the_page`, `test_a_fraction_object_is_accepted_and_kept`, `..._survive_json_serialisation`, `test_close_fractional_scores_must_still_be_in_order` |
+
+**Visible changes from this round:**
+- Built-in scores now show decimals (for example `66.67%` instead of `67%`).
+- AI is off until `RESUMEDB_AI_ENABLED=true` is set. Earlier tests that exercise the AI path opt in through `tests/conftest.py`; tests marked `ai_default` check the unset default.
+- Found during browser checks and fixed: result cards were 2 px too wide at 320 px. This was there before this round. `scripts/browser_smoke.py` now checks the results page too.
+
+**Still open after this round:**
+- Hard cancellation of a runaway engine needs a separate process or service.
+- `external` is a declaration: only network egress rules can enforce it against a dishonest engine or library.
+- Matching is still synchronous.
+- The open items listed below (recruiter-reviewed benchmark, verified-user ownership, CSRF, Supabase adapter, screen-reader check, CI run on GitHub, Python 3.10+) are unchanged.
+
+## Findings (first round, 62/100 audit)
 
 ### P0-1 Evidence before credit: Resolved (with a caveat)
 - Negated skills, certificates and degrees earn nothing, scoped by clause ("No AWS experience, but strong Docker" keeps Docker). A stale tag can't override a negating resume.
