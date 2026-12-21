@@ -98,3 +98,103 @@ def make(kind):
 def make_skill_engine():
     """A zero-argument factory, one of the ways RESUMEDB_MATCH_ENGINE can name an engine."""
     return SkillCountEngine()
+
+
+# ---- engines for the 75/100 audit regressions ---------------------------------------------------------------
+
+def exploding_factory():
+    """A factory that fails while building the engine."""
+    raise RuntimeError("factory failed (PRIVATE-SENTINEL)")
+
+
+class ExplodingConstructor(SkillCountEngine):
+    engine_id = "exploding-init"
+
+    def __init__(self):
+        raise ValueError("constructor failed")
+
+
+class BrokenProperty(SkillCountEngine):
+    """Reading `external` raises."""
+    engine_id = "broken-property"
+
+    @property
+    def external(self):
+        raise RuntimeError("broken property")
+
+
+class NonBoolExternal(SkillCountEngine):
+    engine_id = "non-bool-external"
+    external = "no"
+
+
+class ScoreEngine(SkillCountEngine):
+    """Returns the given scores, best first, for the first len(scores) candidates."""
+    engine_id = "fixed-scores"
+    display_name = "Fixed scores"
+    scores = ()
+
+    def match(self, request):
+        out = [CandidateResult(c.candidate_id, s, reasons=[MatchReason("Python", "listed", 1.0, "must")])
+               for c, s in zip(request.candidates, self.scores)]
+        return EngineResponse(results=out, summary="Fixed scores for tests.")
+
+
+def score_engine(*scores, ranking="by_score"):
+    class E(ScoreEngine):
+        pass
+    E.scores = scores
+
+    def match(self, request, _orig=E.match):
+        resp = _orig(self, request)
+        resp.ranking = ranking
+        return resp
+    E.match = match
+    return E()
+
+
+class UnreadableResult(CandidateResult):
+    """A result object whose fields can't even be read."""
+
+    @property
+    def reasons(self):
+        raise RuntimeError("unreadable")
+
+    @reasons.setter
+    def reasons(self, value):
+        pass
+
+
+class UnreadableEngine(SkillCountEngine):
+    engine_id = "unreadable"
+
+    def match(self, request):
+        return EngineResponse(results=[UnreadableResult(request.candidates[0].candidate_id, 50.0)])
+
+
+class LeakyErrorEngine(SkillCountEngine):
+    """Raises a MatchEngineError whose message contains personal data."""
+    engine_id = "leaky-error"
+
+    def match(self, request):
+        raise MatchEngineError("failed on jane.private@example.com, call 555-867-5309", "unavailable")
+
+
+class SystemExitEngine(SkillCountEngine):
+    engine_id = "system-exit"
+
+    def match(self, request):
+        raise SystemExit(3)
+
+
+class BlockingEngine(SkillCountEngine):
+    """Blocks until `release` is set (simulates a runaway engine). Counts its calls."""
+    engine_id = "blocking"
+    display_name = "Blocking"
+    calls = 0
+    release = None
+
+    def match(self, request):
+        type(self).calls += 1
+        type(self).release.wait(10)
+        return super().match(request)

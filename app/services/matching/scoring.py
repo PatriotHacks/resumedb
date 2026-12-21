@@ -64,12 +64,13 @@ class CandidateMatch:
 
     @property
     def display_score(self) -> str:
-        """The score as shown: exact to one decimal place ("72.5", "88"), never rounded to a whole
-        number, so a valid fractional score is shown as given and a 0.4 is not shown as 0."""
-        value = round(float(self.raw_score), 1)
+        """The score as shown, to at most two decimal places with trailing zeros dropped ("72.25",
+        "72.5", "88"). Never rounded to a whole number, so a valid fractional score is shown as
+        given and a 0.4 is not shown as 0."""
+        value = round(float(self.raw_score), 2)
         if value == 0 and self.raw_score > 0:
-            return "<0.1"
-        return str(int(value)) if value.is_integer() else f"{value:.1f}"
+            return "<0.01"
+        return f"{value:.2f}".rstrip("0").rstrip(".")
 
     @property
     def meter_value(self) -> float:
