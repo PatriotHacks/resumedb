@@ -36,7 +36,7 @@
 
   <div class="rec-actions">
     {% if has_file %}
-    <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=doc_resume.id) }}">Download original</a>
+    <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>
     {% endif %}
     {# Two-step delete without JS: the real delete form is only revealed
        after the user opens this <details> element. #}
@@ -67,18 +67,17 @@
   </div>
 
   <p class="flash flash-info rec-doc-reason" role="status" data-doc-reason {% if not doc_reason %}hidden{% endif %}>{{ doc_reason }}</p>
-  {% if doc_is_newer %}
+  {% if newer_version %}
   <p class="muted rec-doc-note">
-    Showing the newest version, uploaded {{ doc_resume.uploaded_at[:10] }}
-    (<a href="{{ url_for('recruiter.resume_detail', resume_id=doc_resume.id) }}">open that version</a>).
-    The Text tab shows this older version.
+    This is the version uploaded {{ resume.uploaded_at[:10] }}. A newer version from the same person was uploaded
+    {{ newer_version.uploaded_at[:10] }}: <a href="{{ url_for('recruiter.resume_detail', resume_id=newer_version.id) }}">view the latest version</a>.
   </p>
   {% endif %}
 
   <div class="rec-panel" role="tabpanel" id="panel-doc" aria-labelledby="tab-doc" data-panel="doc">
     {% if doc_kind %}
     <div class="rec-viewer" data-doc-viewer data-kind="{{ doc_kind }}"
-         data-src="{{ url_for('recruiter.resume_file', resume_id=doc_resume.id) }}"
+         data-src="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}"
          data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.mjs') }}"
          aria-label="{{ doc_file.filename }}">
       <p class="rec-viewer-status muted" data-doc-status>Loading {{ doc_file.filename }}…</p>

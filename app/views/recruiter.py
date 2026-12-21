@@ -103,27 +103,23 @@ FILE_CSP = "default-src 'none'; sandbox"
 VIEWABLE = {"pdf": "pdf", "docx": "docx"}
 
 
-def _newest_document(resume: Resume):
-    """The file to show for this resume: the newest stored file from the same
-    person (so a newer upload wins), else this resume's own file.
-    Returns (resume_the_file_belongs_to, StoredFile) or (resume, None)."""
-    store = get_store()
-    candidates = [resume]
-    if resume.person_id:
-        candidates = [r for r in store.list_resumes() if r.person_id == resume.person_id] or [resume]
-    for r in sorted(candidates, key=lambda r: r.uploaded_at, reverse=True):
-        stored = store.get_resume_file(r.id)
-        if stored is not None:
-            return r, stored
-    return resume, None
+def _newer_version(resume: Resume):
+    """The newest *other* record from the same person that was uploaded after this
+    one, or None. Used only to offer a clearly labelled link: a record's text,
+    preview and download always belong to that record's own submission."""
+    if not resume.person_id:
+        return None
+    newer = [r for r in get_store().list_resumes()
+             if r.person_id == resume.person_id and r.id != resume.id and r.uploaded_at > resume.uploaded_at]
+    return max(newer, key=lambda r: r.uploaded_at) if newer else None
 
 
-def _viewer_kind(stored) -> str:
-    name = (stored.filename or "").lower()
+def _viewer_kind(filename: str, content_type: str) -> str:
+    name = (filename or "").lower()
     ext = name.rsplit(".", 1)[-1] if "." in name else ""
     if ext in VIEWABLE:
         return VIEWABLE[ext]
-    if stored.content_type == "application/pdf":
+    if content_type == "application/pdf":
         return "pdf"
     return ""
 
@@ -134,20 +130,22 @@ def resume_detail(resume_id):
     resume = _get_resume_or_404(resume_id)
     # `q` is carried over from the library link so matches can be highlighted.
     q = request.args.get("q", "").strip()
-    doc_resume, stored = _newest_document(resume)
+    # Only the file's name and type are needed to render this page; the viewer
+    # fetches the bytes on demand from the file route.
+    info = get_store().get_resume_file_info(resume.id)
     doc_kind, doc_reason = "", ""
-    if stored is None:
+    if info is None:
         doc_reason = "No original file was stored for this resume, so its text is shown instead."
     else:
-        doc_kind = _viewer_kind(stored)
+        doc_kind = _viewer_kind(*info)
         if not doc_kind:
-            doc_reason = (f"“{stored.filename}” can't be shown in the browser (only PDF and Word .docx "
+            doc_reason = (f"“{info[0]}” can't be shown in the browser (only PDF and Word .docx "
                           "files can), so its text is shown instead. You can still download it.")
     resp = make_response(render_template(
         "recruiter/detail.html", title=resume.candidate_name,
-        resume=resume, q=q, has_file=stored is not None,
-        doc_resume=doc_resume, doc_file=stored, doc_kind=doc_kind, doc_reason=doc_reason,
-        doc_is_newer=stored is not None and doc_resume.id != resume.id,
+        resume=resume, q=q, has_file=info is not None,
+        doc_file={"filename": info[0]} if info else None, doc_kind=doc_kind, doc_reason=doc_reason,
+        newer_version=_newer_version(resume),
         highlighted_text=highlight(resume.text, q)))
     resp.headers["Content-Security-Policy"] = DETAIL_CSP
     return resp

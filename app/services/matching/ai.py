@@ -21,6 +21,7 @@ message, a log line or a page.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import socket
@@ -37,6 +38,7 @@ API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
 DEFAULT_MODEL = "claude-opus-5-5"
 TIMEOUT_SECONDS = 60
+MIN_ASSESSMENT_COVERAGE = 1.0   # an assessment must rate every requirement to count as AI-assessed
 MAX_RESUME_CHARS = 12000      # per candidate, keeps the request a sensible size
 
 # Models that accept the server-side refusal fallback (`fallbacks: "default"`).
@@ -415,20 +417,40 @@ def assess_candidates(req_items: List[Requirement], profiles: List[CandidateProf
 
     valid_ids = {r.id for r in req_items}
     out: Dict[str, Dict[str, Tuple[float, str]]] = {}
+    seen_labels = set()
+    rejected = []
     try:
         for cand in data.get("candidates") or []:
-            profile = labels.get(str(cand.get("label")))
-            if not profile:
+            label = str(cand.get("label"))
+            profile = labels.get(label)
+            if not profile or label in seen_labels:       # unknown, or the same candidate twice
+                if profile:
+                    out.pop(profile.resume_id, None)
+                    rejected.append(profile.resume_id)
                 continue
-            credits = {}
+            seen_labels.add(label)
+            credits, ok = {}, True
             for a in cand.get("assessments") or []:
                 rid = str(a.get("id"))
-                if rid in valid_ids:
-                    credit = max(0.0, min(1.0, float(a.get("credit", 0))))
-                    credits[rid] = (credit, str(a.get("evidence") or "")[:200])
-            out[profile.resume_id] = credits
+                if rid not in valid_ids:
+                    continue
+                try:
+                    credit = float(a.get("credit"))
+                except (TypeError, ValueError):
+                    ok = False
+                    break
+                if not math.isfinite(credit) or rid in credits:    # NaN/inf, or the same requirement twice
+                    ok = False
+                    break
+                credits[rid] = (max(0.0, min(1.0, credit)), str(a.get("evidence") or "")[:200])
+            # Only a complete assessment counts as "assessed by AI": every requirement
+            # must be covered, otherwise that candidate is scored by the rules instead.
+            if ok and len(credits) / max(1, len(valid_ids)) >= MIN_ASSESSMENT_COVERAGE:
+                out[profile.resume_id] = credits
+            else:
+                rejected.append(profile.resume_id)
     except (TypeError, ValueError, AttributeError) as exc:
-        raise AIError("the AI returned assessments in an unexpected shape") from exc
+        raise AIError("the AI returned assessments in an unexpected shape", "bad_response") from exc
     if not out:
-        raise AIError("the AI didn't assess any candidates")
+        raise AIError("the AI didn't give a usable assessment for any candidate", "bad_response")
     return out

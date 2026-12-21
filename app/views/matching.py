@@ -10,11 +10,16 @@ from app.auth import require_role
 from app.data import get_store
 from app.data.models import Role
 from app.services.matching import match_job
+from app.services.matching.requirements import prepare_job_text
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 
 bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
 
 TOP_N = 5
+
+
+EMPTY_JOB_MESSAGE = ("There is no readable job description in that input. Links and citation markers such as "
+                     "[1] are ignored, so paste the requirements themselves, or upload a PDF, Word (.docx) or .txt file.")
 
 
 @bp.route("/", methods=["GET", "POST"])
@@ -23,9 +28,11 @@ def index():
     job_text = ""
     error = ""
     report = None
+    status = 200
 
     if request.method == "POST":
-        job_text = request.form.get("job_text", "").strip()
+        pasted = request.form.get("job_text", "")
+        job_text = pasted.strip()                     # shown again whatever happens next
         upload = request.files.get("job_file")
         parts = [job_text] if job_text else []
         if upload and upload.filename:
@@ -33,17 +40,31 @@ def index():
                 parts.append(extract_text(upload.filename, upload.read(),
                                           limits=ParseLimits.from_config(current_app.config)))
             except UnsupportedFile as exc:
-                error = str(exc)
+                error, status = str(exc), 400
         if not error:
             full_text = "\n\n".join(parts)
+            # Validate what will actually be matched (after links and citation markers are
+            # stripped), not the raw input, so URL-only or citation-only text is a normal
+            # validation error, never a server error.
             if not full_text.strip():
-                error = "Please paste a job description or upload a PDF, Word (.docx) or .txt file."
+                error, status = "Please paste a job description or upload a PDF, Word (.docx) or .txt file.", 400
+            elif not prepare_job_text(full_text).strip():
+                error, status = EMPTY_JOB_MESSAGE, 400
             else:
-                report = match_job(full_text, get_store().list_resumes(), top_n=TOP_N)
-                # Keep exactly what was matched (pasted text + any uploaded file's
-                # text) in the textarea so the recruiter can tweak and re-run.
-                job_text = full_text
+                try:
+                    resumes = get_store().list_resumes()
+                except Exception:
+                    current_app.logger.exception("could not read the resume library")
+                    error, status = ("The resume library couldn't be read right now, so nothing was matched. "
+                                     "Your job description is kept below; please try again in a moment."), 503
+                else:
+                    try:
+                        report = match_job(full_text, resumes, top_n=TOP_N)
+                    except ValueError:
+                        error, status = EMPTY_JOB_MESSAGE, 400
+                    # Keep exactly what was matched (pasted text + any uploaded file's
+                    # text) in the textarea so the recruiter can tweak and re-run.
+                    job_text = full_text
 
-    status = 400 if error else 200
     return render_template("matching/index.html", title="Job match", job_text=job_text,
                            error=error, report=report), status

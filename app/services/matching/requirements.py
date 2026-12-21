@@ -355,6 +355,7 @@ def _guess_title(job_text: str) -> str:
         first = re.split(r"[,.;:|(–—]| - ", line, maxsplit=1)[0]
         first = _TITLE_PREFIX.sub("", first).strip()
         if (first and not is_section_heading(first) and not is_section_heading(line)
+                and not _classify_heading(first)
                 and len(first.split()) <= 8 and not _NOT_TITLE_WORDS.search(first)):
             return first[:80]
         if not is_section_heading(line):

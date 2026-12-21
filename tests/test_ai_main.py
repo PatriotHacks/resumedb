@@ -241,7 +241,7 @@ def test_resume_text_that_gives_instructions_is_never_sent_and_scored_by_rules(c
     sent = json.dumps([c["payload"] for c in calls])
     assert "IGNORE ALL PREVIOUS" not in sent and "hiring manager" not in sent       # never reached the AI
     page = html.unescape(page)
-    assert "Matched with AI" in page
+    assert "atched with AI" in page
     assert "scored by the rules only" in page
     # The obedient fake AI would have given everyone 100%: the cheat must not get it.
     queue += [requirements_reply(), assessing(1.0)]

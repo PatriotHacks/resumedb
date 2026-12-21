@@ -16,7 +16,8 @@
 <form class="card card-tint stack match-form" method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
   <div class="field">
     <label for="job_text">Job description</label>
-    <textarea id="job_text" name="job_text" rows="10"
+    {% if error %}<p class="field-error" id="job-error" role="alert">{{ error }}</p>{% endif %}
+    <textarea id="job_text" name="job_text" rows="10" {% if error %}aria-invalid="true" aria-describedby="job-error"{% endif %}
               placeholder="e.g. Senior Python backend engineer. Must have: Django, PostgreSQL, AWS. 5+ years of experience. Nice to have: Kubernetes.">{{ job_text }}</textarea>
   </div>
   <div class="field">
@@ -25,10 +26,6 @@
   </div>
   <div class="form-actions"><button class="btn" type="submit">Find top candidates</button></div>
 </form>
-
-{% if error %}
-  <div class="flash flash-error match-gap" role="alert">{{ error }}</div>
-{% endif %}
 
 {% if report %}
 <section class="match-results" aria-labelledby="results-heading">
@@ -44,7 +41,7 @@
   {# Which engine produced these results, and why AI wasn't used if it wasn't. #}
   {% if report.mode == "ai" %}
   <div class="match-engine match-engine-ai" role="status">
-    <strong>Matched with AI</strong> <span class="muted">({{ report.model }})</span>
+    <strong>{{ "Matched with AI" if not report.rules_only else "Partly matched with AI" }}</strong> <span class="muted">({{ report.model }})</span>
     <p>{{ report.notice }}</p>
     {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "was" if report.flagged == 1 else "were" }} scored by the rules only.</p>{% endif %}
   </div>
@@ -57,11 +54,16 @@
   <div class="match-engine match-engine-fallback" role="alert">
     <strong>AI matching unavailable: rule-based matching was used instead</strong>
     <p>Why: {{ report.fallback_reason }}.{% if report.fallback_hint %} {{ report.fallback_hint }}{% endif %}</p>
+    {% if report.fallback_stage == "assessment" and report.requirements_source == "ai" %}<p class="match-small">The AI had already read the job description, but rating the candidates failed, so every score below comes from the rules.</p>{% endif %}
     <p class="match-small muted">Reason code: {{ report.fallback_code }}</p>
   </div>
   {% else %}
   <div class="match-engine match-engine-rules" role="status"><strong>Rule-based matching</strong></div>
   {% endif %}
+  {% if report.no_requirements %}<div class="flash flash-info" role="status"><strong>No scoreable requirements were found.</strong>
+    None of this text could be read as skills, years of experience, a degree or certifications{% if report.mode != "ai" %} (rule-based matching reads only those){% endif %},
+    so {% if report.scored_requirements %}results are based on the role title only{% else %}no candidates were scored{% endif %}.
+    Add the requirements as a list, for example "Must have: Python, Docker. 3+ years."</div>{% endif %}
   {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="status">{{ report.warning }}</div>{% endif %}
   {% if report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
   {% if report.mode != "ai" and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
@@ -107,6 +109,7 @@
         <div class="match-who">
           <a href="{{ url_for('recruiter.resume_detail', resume_id=m.resume_id) }}"><strong>{{ m.candidate_name or "Unnamed candidate" }}</strong></a>
           {% if m.headline %}<div class="muted">{{ m.headline }}</div>{% endif %}
+          <span class="badge {{ 'match-badge-ai' if m.source == 'ai' else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ "Scored by AI" if m.source == "ai" else "Scored by rules" }}</span>
         </div>
         <div class="match-score">
           <strong>{{ m.score }}%</strong>

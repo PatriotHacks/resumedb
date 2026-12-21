@@ -57,6 +57,7 @@ class CandidateMatch:
     headline: str = ""
     rank: int = 0
     note: str = ""      # shown with the result, e.g. why the AI wasn't used for this resume
+    source: str = "rules"   # "ai" if the AI assessed this candidate, else "rules"
 
 
 # ---- Per-requirement checks -----------------------------------------------

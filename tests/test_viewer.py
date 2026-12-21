@@ -64,17 +64,19 @@ def test_unviewable_file_type_explains_and_keeps_download(client, store):
     assert "Download original" in page and "data-doc-viewer" not in page
 
 
-def test_newest_upload_from_same_person_is_shown(client, store):
+def test_a_historical_record_shows_its_own_version_and_links_to_the_latest(client, store):
     person = store.add_person("Vee Version", "vee@example.com")
-    old = store.add_resume(Resume(candidate_name="Vee Version", text="v1", person_id=person.id, uploaded_at="2026-01-01T00:00:00Z"),
+    old = store.add_resume(Resume(candidate_name="Vee Version", text="v1 text", person_id=person.id, uploaded_at="2026-01-01T00:00:00Z"),
                            StoredFile("v1.pdf", "application/pdf", b"%PDF v1"))
-    new = store.add_resume(Resume(candidate_name="Vee Version", text="v2", person_id=person.id, uploaded_at="2026-06-01T00:00:00Z"),
+    new = store.add_resume(Resume(candidate_name="Vee Version", text="v2 text", person_id=person.id, uploaded_at="2026-06-01T00:00:00Z"),
                            StoredFile("v2.pdf", "application/pdf", b"%PDF v2"))
     page = _page(_rec(client).get(f"/recruiter/resumes/{old.id}"))
-    assert f"/recruiter/resumes/{new.id}/file" in page and f"/recruiter/resumes/{old.id}/file" not in page
-    assert "Showing the newest version" in page
-    page = _page(client.get(f"/recruiter/resumes/{new.id}"))
-    assert "Showing the newest version" not in page
+    assert "v1 text" in page and "v2 text" not in page
+    assert f"/recruiter/resumes/{old.id}/file" in page and f"/recruiter/resumes/{new.id}/file" not in page   # preview + download
+    assert "v1.pdf" in page and "v2.pdf" not in page
+    assert "view the latest version" in page and f'href="/recruiter/resumes/{new.id}"' in page
+    latest = _page(client.get(f"/recruiter/resumes/{new.id}"))
+    assert "v2 text" in latest and "view the latest version" not in latest
 
 
 def test_samples_get_valid_generated_pdfs(store):

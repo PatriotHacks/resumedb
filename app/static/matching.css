@@ -90,3 +90,9 @@
 .match-engine-rules { border-left-color: var(--teal); background: var(--tint); }
 .match-engine-fallback { border-left-color: #B7791F; background: var(--warn-soft); }
 .match-note { margin: .75rem 0 0; padding: .4rem .75rem; border-radius: 8px; background: var(--warn-soft); color: #5E4B12; }
+
+.field-error { margin: 0 0 .5rem; padding: .5rem .8rem; border-left: 4px solid var(--danger); background: var(--danger-soft);
+  color: var(--danger); border-radius: 0 8px 8px 0; font-weight: 600; }
+textarea[aria-invalid="true"] { border-color: var(--danger); }
+.match-badge-rules { background: var(--tint); color: var(--navy); }
+.match-who .badge { margin-top: .3rem; }

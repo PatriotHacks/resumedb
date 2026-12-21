@@ -4,7 +4,7 @@ from __future__ import annotations
 import mimetypes
 import os
 
-from flask import Flask, redirect, send_from_directory, url_for
+from flask import Flask, redirect, render_template, request, send_from_directory, url_for
 
 from . import auth
 from .data import build_store
@@ -78,8 +78,35 @@ def create_app(test_config: dict = None) -> Flask:
         return send_from_directory(app.static_folder, "favicon.svg", mimetype="image/svg+xml",
                                    max_age=86400)
 
+    def _error_page(status, heading, message):
+        # Every error offers a way back: the page they came from if it is on this site, else home.
+        back = request.referrer if request.referrer and request.host in request.referrer else None
+        return render_template("error.html", heading=heading, message=message, back_url=back or url_for("home"),
+                               back_label="Go back" if back else "Go to my home page"), status
+
     @app.errorhandler(413)
     def too_large(_e):
-        return "File too large (max 10 MB).", 413
+        limit = app.config["MAX_CONTENT_LENGTH"] // (1024 * 1024)
+        return _error_page(413, "That file is too large",
+                           f"Files can be at most {limit} MB. Please choose a smaller file, or save it as a "
+                           "smaller PDF, and try again.")
+
+    @app.errorhandler(404)
+    def not_found(_e):
+        return _error_page(404, "Page not found", "That page or record doesn't exist (it may have been deleted).")
+
+    @app.errorhandler(500)
+    def server_error(_e):
+        return _error_page(500, "Something went wrong",
+                           "The request couldn't be completed and nothing was changed. Please try again; "
+                           "if it keeps happening, tell the person who runs this app.")
+
+    @app.after_request
+    def keep_candidate_data_private(resp):
+        """Pages and files here contain candidate data (or session state), so shared
+        caches and browsers must not keep them. Static assets are exempt."""
+        if request.endpoint != "static" and "Cache-Control" not in resp.headers:
+            resp.headers["Cache-Control"] = "private, no-store"
+        return resp
 
     return app

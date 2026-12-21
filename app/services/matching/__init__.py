@@ -46,7 +46,15 @@ class MatchReport:
     fallback_code: str = ""          # "" or one of ai.FALLBACK_TEXT's keys
     fallback_reason: str = ""        # e.g. "the Anthropic account has no credit left"
     fallback_hint: str = ""          # what to do about it
-    flagged: int = 0                 # resumes with instruction-like text, scored by rules only
+    flagged: int = 0                 # resumes not sent to the AI (instruction-like or personal text)
+    # Provenance: how many candidates each engine actually scored.
+    library_size: int = 0            # resumes in the library
+    shortlist_size: int = 0          # resumes put forward for AI assessment (top by rules)
+    ai_assessed: int = 0             # shortlisted candidates the AI fully assessed
+    rules_only: int = 0              # shortlisted candidates scored by the rules (in an AI run)
+    fallback_stage: str = ""         # "requirements" | "assessment": which AI step failed
+    requirements_source: str = "rules"   # who read the job description: "ai" | "rules"
+    no_requirements: bool = False    # nothing scoreable was found in the job text
 
 
 def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchReport:
@@ -86,64 +94,82 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchRepo
     matches, items = rule_matches, rule_items
 
     # 4. AI assessment of a shortlist
+    report.library_size = len(resumes)
+    report.requirements_source = reqs.source
     if use_ai:
         ai_items = reqs.items()
         shortlist = [m.resume_id for m in rule_matches][:SHORTLIST_SIZE] or sorted(profiles)[:SHORTLIST_SIZE]
+        report.shortlist_size = len(shortlist)
         # Resumes containing text that reads like instructions to an AI never reach
-        # it: they are scored by the rules only, and say so.
-        flagged = {rid for rid in shortlist if looks_like_instructions(
-            f"{profiles[rid].headline}\n{profiles[rid].text}\n{' '.join(profiles[rid].skills)}")}
-        # Privacy gate: text that still looks personal after redaction is never sent.
+        # it, and neither does text that still looks personal after redaction (the
+        # privacy gate): they are scored by the rules only, and say so.
+        def _text(rid):
+            p = profiles[rid]
+            return f"{p.headline}\n{p.text}\n{' '.join(p.skills)}"
         by_resume = {r.id: r for r in resumes}
-        withheld = {rid for rid in shortlist if privacy_findings(
-            f"{profiles[rid].headline}\n{profiles[rid].text}\n{' '.join(profiles[rid].skills)}",
-            identity_values(by_resume[rid]))}
-        flagged |= withheld
+        flagged = {rid for rid in shortlist if looks_like_instructions(_text(rid))}
+        flagged |= {rid for rid in shortlist if privacy_findings(_text(rid), identity_values(by_resume[rid]))}
         sendable = [rid for rid in shortlist if rid not in flagged]
+        rule_by_id = {m.resume_id: m for m in rule_matches}
         try:
-            ai_credits = ai.assess_candidates(ai_items, [profiles[rid] for rid in sendable]) if sendable else {}
-            rule_by_id = {m.resume_id: m for m in rule_matches}
-            matches = []
+            if not sendable:
+                raise AIError("no shortlisted resume could be sent", "privacy_check")
+            ai_credits = ai.assess_candidates(ai_items, [profiles[rid] for rid in sendable])
+            matches, assessed = [], 0
             for rid in shortlist:
-                if rid in flagged:
-                    if rid in rule_by_id:
-                        m = rule_by_id[rid]
-                        m.note = ("This resume was not sent to the AI (it contains text that looks like "
-                                  "instructions, or personal details the privacy check could not remove). "
-                                  "It was scored by the rules only, not by AI.")
-                        matches.append(m)
+                rm = rule_by_id.get(rid)
+                if rid in ai_credits:
+                    credits = _merge(ai_items, ai_credits[rid], rm)
+                    m = combine(ai_items, _group_safety_net(ai_items, credits, rm), rid)
+                    m.source = "ai"
+                    assessed += 1
+                elif rm is not None:
+                    m = rm
+                    m.source = "rules"
+                    m.note = ("This resume was not sent to the AI (it contains text that looks like "
+                              "instructions, or personal details the privacy check could not remove). "
+                              "It was scored by the rules only, not by AI." if rid in flagged else
+                              "The AI did not return a complete assessment for this resume, so it was "
+                              "scored by the rules only, not by AI.")
+                else:
                     continue
-                credits = _merge(ai_items, ai_credits.get(rid, {}), rule_by_id.get(rid))
-                matches.append(combine(ai_items, _group_safety_net(ai_items, credits, rule_by_id.get(rid)), rid))
+                matches.append(m)
             items = ai_items
             report.mode, report.model, report.flagged = "ai", ai.model_name(), len(flagged)
+            report.ai_assessed, report.rules_only = assessed, len(matches) - assessed
         except AIError as exc:
             fallback = exc
+            report.fallback_stage = "assessment"
             warning = f"AI assessment unavailable ({exc.reason}). Scores below are rule-based."
 
     if report.mode != "ai" and fallback is not None:
         report.fallback_code = fallback.code
         report.fallback_reason, report.fallback_hint = fallback.reason, fallback.hint
+        if not report.fallback_stage and fallback.code not in ("no_key", "ai_disabled"):
+            report.fallback_stage = "requirements"
 
     report.scored_requirements = items
     if report.mode == "ai":
-        report.notice = (f"AI-assisted matching ({ai.model_name()}): the top {SHORTLIST_SIZE} rule-based "
-                         "candidates were re-assessed by AI. Names and contact details were removed first, "
-                         "and only the job's requirements were scored.")
+        report.notice = (f"The AI assessed {report.ai_assessed} of the {report.shortlist_size} shortlisted candidates "
+                         f"(the top {report.shortlist_size} of {report.library_size} in the library, ranked by the rules first)"
+                         + (f"; {report.rules_only} were scored by the rules only." if report.rules_only else ".")
+                         + " Names and contact details were removed first, and only the job's requirements were scored.")
     else:
         report.notice = "Rule-based matching." if use_ai or warning else (
             "Rule-based matching (set ANTHROPIC_API_KEY to enable AI-assisted matching).")
         if reqs.other or reqs.other_nice:
             report.notice += " Free-text requirements are listed but not scored without AI."
-    if not any(r.kind != "title" for r in items):
-        warning = warning or ("No recognisable requirements (skills, years, degree, certifications) "
-                              "were found in this job description, so results are based on the "
-                              "role title only.")
+    report.no_requirements = not any(r.kind != "title" for r in items)
     report.warning = warning
 
     # 5. Filter, rank, trim; add display-only details AFTER scoring.
     by_id = {r.id: r for r in resumes}
-    kept = sorted((m for m in matches if m.score > 0), key=rank_key)[:top_n]
+    # In an AI run, AI-assessed candidates rank before rules-only ones: their scores cover
+    # the same requirements (including AI-only free-text ones), the others' do not.
+    def order(m):
+        tier = 0 if (report.mode != "ai" or m.source == "ai") else 1
+        return (tier,) + tuple(rank_key(m))
+    kept = sorted((m for m in matches if m.score > 0), key=order)[:top_n]
     for i, m in enumerate(kept, start=1):
         r = by_id[m.resume_id]
         m.rank, m.candidate_name, m.headline = i, r.candidate_name, r.headline

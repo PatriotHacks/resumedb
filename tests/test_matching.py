@@ -125,7 +125,7 @@ def test_empty_job_text_rejected(resumes):
 def test_no_requirements_warns(resumes):
     report = match_job("We are a friendly company.", resumes)
     assert report.matches == []
-    assert "No recognisable requirements" in report.warning
+    assert report.no_requirements and not report.requirements.title
 
 
 # ---- Fairness: identity is ignored -----------------------------------------
