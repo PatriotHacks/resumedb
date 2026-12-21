@@ -25,6 +25,8 @@ import math
 import os
 import re
 import socket
+import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Dict, List, Tuple
@@ -161,8 +163,34 @@ def _post_json(url: str, headers: Dict[str, str], payload: dict, timeout: float)
         return json.loads(resp.read().decode("utf-8"))
 
 
+# One deadline for a whole match (job extraction + candidate assessment), so a slow
+# provider can't hold a request for two full timeouts back to back.
+_local = threading.local()
+MIN_USEFUL_SECONDS = 3.0
+_now = time.monotonic
+
+
+def start_deadline(seconds: float) -> None:
+    _local.end = _now() + seconds
+
+
+def clear_deadline() -> None:
+    _local.end = None
+
+
+def _request_timeout() -> float:
+    end = getattr(_local, "end", None)
+    if end is None:
+        return TIMEOUT_SECONDS
+    remaining = end - _now()
+    if remaining < MIN_USEFUL_SECONDS:
+        raise AIError("the time allowed for AI matching ran out", "timeout")
+    return min(TIMEOUT_SECONDS, remaining)
+
+
 def call_json(system: str, user: str, schema: dict, max_tokens: int = 8000) -> dict:
     """Ask Claude for a JSON object matching `schema`. Raises AIError on any problem."""
+    timeout = _request_timeout()
     model = model_name()
     headers = {
         "content-type": "application/json",
@@ -182,7 +210,7 @@ def call_json(system: str, user: str, schema: dict, max_tokens: int = 8000) -> d
         headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
         payload["fallbacks"] = "default"
     try:
-        resp = _post_json(API_URL, headers, payload, TIMEOUT_SECONDS)
+        resp = _post_json(API_URL, headers, payload, timeout)
     except urllib.error.HTTPError as exc:
         code = _http_error_code(exc)
         raise AIError(f"AI service returned HTTP {exc.code}", code) from None

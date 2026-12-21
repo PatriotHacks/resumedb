@@ -13,7 +13,7 @@
   </div>
 </div>
 
-<form class="card card-tint stack match-form" method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
+<form class="card card-tint stack match-form" data-busy-submit method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">
   <div class="field">
     <label for="job_text">Job description</label>
     {% if error %}<p class="field-error" id="job-error" role="alert">{{ error }}</p>{% endif %}
@@ -25,6 +25,7 @@
     <input class="match-file" type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt">
   </div>
   <div class="form-actions"><button class="btn" type="submit">Find top candidates</button></div>
+  <p class="match-busy muted" data-busy-status role="status" hidden>Matching… this can take up to a minute when AI is on. Please keep this page open.</p>
 </form>
 
 {% if report %}

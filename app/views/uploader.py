@@ -9,7 +9,6 @@ Uploading again simply adds another resume record (a newer version).
 """
 from __future__ import annotations
 
-import re
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
@@ -18,6 +17,7 @@ from app.data import NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
 from app.services.resume_fields import extract_fields
+from app.validation import name_error, email_error
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
 
@@ -25,24 +25,16 @@ bp = Blueprint("uploader", __name__, url_prefix="/upload")
 # confirmation page only ever shows the visitor their own upload.
 _LAST_UPLOAD_KEY = "uploader_last_resume_id"
 
-# Deliberately loose: something@something.something, no spaces.
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-MAX_NAME = 120
 MAX_HEADLINE = 120
 UPLOAD_TYPES = {"pdf", "docx"}  # file types candidates may upload
 
 
 def _validate(name: str, email: str, headline: str, upload) -> list:
     """Return a list of user-readable error messages (empty if all good)."""
-    errors = []
-    if not name:
-        errors.append("Please enter your full name.")
-    elif len(name) > MAX_NAME:
-        errors.append(f"Name is too long (max {MAX_NAME} characters).")
-    if not email:
-        errors.append("Please enter your email address.")
-    elif not _EMAIL_RE.match(email) or len(email) > 254:
-        errors.append("Please enter a valid email address.")
+    errors = [e for e in (
+        name_error(name, required_message="Please enter your full name."),
+        email_error(email, required_message="Please enter your email address."),
+    ) if e]
     if len(headline) > MAX_HEADLINE:
         errors.append(f"Headline is too long (max {MAX_HEADLINE} characters).")
     if upload is None or not upload.filename:

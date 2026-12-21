@@ -1,0 +1,92 @@
+"""Browser smoke test: the document viewer (PDF.js and docx-preview) and narrow-screen layout.
+
+Starts the app on a free local port with a throwaway data folder, uploads a fake PDF and a
+fake Word file through the uploader page, opens each from the library, and checks that
+the pages draw, nothing errors in the console, and no page scrolls sideways at 320 px.
+
+    pip install -r requirements-dev.txt playwright && playwright install chromium
+    python scripts/browser_smoke.py            # PW_CHANNEL=chrome to use installed Chrome
+"""
+import io
+import logging
+import os
+import sys
+import tempfile
+import threading
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+from werkzeug.serving import make_server  # noqa: E402
+
+from app import create_app  # noqa: E402
+from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
+
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
+TEXT = "Vera Viewer\nData Engineer\nviewer.test@example.com | (555) 010-9999\nSKILLS\nPython, Docker\nEXPERIENCE\nEngineer, Example Corp, 2019 - 2024\n"
+failures = []
+
+
+def check(ok, message):
+    print(("PASS " if ok else "FAIL ") + message)
+    if not ok:
+        failures.append(message)
+
+
+INK = """() => { const c = document.querySelector('.rec-page'); if (!c) return 0;
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+  for (let i = 0; i < d.length; i += 16) if (d[i] < 200) n++; return n; }"""
+
+
+def main():
+    data_dir = tempfile.mkdtemp(prefix="resumedb-smoke-")
+    app = create_app({"TESTING": True, "SECRET_KEY": "smoke", "RESUMEDB_DATA_DIR": data_dir})
+    server = make_server("127.0.0.1", 0, app, threaded=True)
+    base = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    files = {"vera.pdf": make_pdf(TEXT), "wade.docx": make_docx(TEXT.replace("Vera", "Wade"))}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("PW_CHANNEL") or None)
+        up = browser.new_context()
+        up.request.post(base + "/preview-role", form={"role": "uploader"})
+        page = up.new_page()
+        for name, content in files.items():
+            page.goto(base + "/upload/")
+            page.set_input_files("#resume", files={"name": name, "mimeType": "application/octet-stream", "buffer": content})
+            page.fill("#name", name.split(".")[0].title() + " Viewer")
+            page.fill("#email", name.split(".")[0] + "@example.com")
+            page.click("button[type=submit]")
+            page.wait_for_url("**/upload/done")
+            check(True, f"uploaded {name} through the uploader page")
+
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        ctx.request.post(base + "/preview-role", form={"role": "recruiter"})
+        pg = ctx.new_page()
+        errors = []
+        pg.on("console", lambda m: m.type == "error" and errors.append(m.text))
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(base + "/recruiter/")
+        pg.locator(".rec-name", has_text="Vera Viewer").click()
+        pg.wait_for_timeout(2500)
+        check(pg.evaluate(INK) > 200, "PDF page is drawn by PDF.js")
+        pg.goto(base + "/recruiter/")
+        pg.locator(".rec-name", has_text="Wade Viewer").click()
+        pg.wait_for_timeout(2000)
+        check("Wade Viewer" in pg.frame_locator("iframe.rec-docx-frame").locator("body").inner_text(), "Word file is rendered")
+        check(not errors, f"no console errors {errors[:2]}")
+
+        narrow = browser.new_context(viewport={"width": 320, "height": 700}, has_touch=True)
+        narrow.request.post(base + "/preview-role", form={"role": "admin"})
+        npg = narrow.new_page()
+        for path in ("/welcome/", "/recruiter/", "/recruiter/match/", "/recruiter/admin/"):
+            npg.goto(base + path)
+            npg.wait_for_timeout(400)
+            width = npg.evaluate("document.documentElement.scrollWidth")
+            check(width <= 320, f"{path} fits a 320 px screen (page width {width})")
+        browser.close()
+    server.shutdown()
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

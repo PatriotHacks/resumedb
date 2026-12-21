@@ -10,6 +10,16 @@ create table if not exists people (
   created_at  timestamptz not null default now()
 );
 
+-- A generated column may only use IMMUTABLE functions, and array_to_string() is only
+-- STABLE, so the generated expression goes through this immutable wrapper (the usual
+-- workaround; it is safe here because the inputs are plain text). NOTE: this file has
+-- not been run against a PostgreSQL instance yet; validate it on an empty staging database.
+create or replace function resume_search_text(candidate_name text, headline text, skills text[], body text)
+returns text language sql immutable parallel safe as $$
+  select coalesce(candidate_name, '') || ' ' || coalesce(headline, '') || ' ' ||
+         coalesce(array_to_string(skills, ' '), '') || ' ' || coalesce(body, '')
+$$;
+
 create table if not exists resumes (
   id                text primary key,
   person_id         text references people(id) on delete set null,
@@ -26,9 +36,7 @@ create table if not exists resumes (
   source            text not null default 'upload',
   uploaded_at       timestamptz not null default now(),
   search            tsvector generated always as (
-    to_tsvector('english',
-      coalesce(candidate_name, '') || ' ' || coalesce(headline, '') || ' ' ||
-      array_to_string(skills, ' ') || ' ' || coalesce(text, ''))
+    to_tsvector('english', resume_search_text(candidate_name, headline, skills, text))
   ) stored
 );
 

@@ -54,7 +54,7 @@ Opening a resume shows two tabs:
   shown, with a note.
   - **PDF:** drawn page by page with PDF.js.
   - **Word (.docx):** rendered with docx-preview.
-  - Both libraries are stored in `app/static/vendor/` (with their licenses), so
+  - Both libraries are stored in `app/static/vendor/<name>-<version>/` (with their licenses; the version in the folder name lets browsers cache them for a year), so
     resumes are never sent to an outside viewing service.
 - **Text** shows the extracted text, with search words highlighted.
 
@@ -260,6 +260,8 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 |---|---|---|
 | `RESUMEDB_BACKEND` | `mock` | `mock` (local JSON) or `supabase` (not implemented yet) |
 | `RESUMEDB_DATA_DIR` | `./instance` | Where the mock database and uploaded files live |
+| `RESUMEDB_ENV` | `development` | `production` makes the app refuse to start on development defaults (default `SECRET_KEY`, the mock backend, sample data, no identity function) and turns off debug mode in `run.py` |
+| `RESUMEDB_SEED` | `true` | Seed fake sample resumes into an empty mock database. Never in production |
 | `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment** |
 | `ANTHROPIC_API_KEY` | — | Turns on AI matching (the main engine). Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
 | `RESUMEDB_AI_ENABLED` | `true` | Explicit switch for sending anything to Anthropic, independent of the key. `false` keeps everything in-house (rule-based only). **Keep it `false` for real candidate data until your privacy review approves the provider** |
@@ -354,13 +356,61 @@ Resumes are personal data. **Do not load real resumes until these are done:**
       step.
 - [ ] Review the skills dictionary and weights with the recruiting team.
 
+## Salam integration (identity, versions, checks)
+
+The app does not log anyone in. Salam's infrastructure does that, and the app is built to
+take its answer:
+- **Identity hook.** Set `app.config["RESUMEDB_IDENTITY"]` to a function
+  `identity(request) -> {"subject": "<stable user id>", "role": "uploader|recruiter|admin"} | None`
+  that reads the identity Salam's gateway verified. Then the role comes only from
+  that function: no identity gets **401**, an unknown role **403**, the preview
+  switcher and `/preview-role` are gone, and form fields or headers the client sends can't
+  change the role. A function that raises fails closed (401).
+  Still to agree with Salam: a stable user id on `Person` so uploads are owned by the verified
+  user and not by a typed email, and the exact permission matrix (today: uploaders upload,
+  recruiters read, match and delete resumes, admins also manage people).
+- **Versions.** A resume record's text, preview and download always come from the same submission.
+  If the same person uploaded again, an older record shows a "view the latest version" link.
+- **Caching.** Every page and file with candidate data is `private, no-store`. Static
+  files are cacheable; vendored libraries live in version-named folders and are cached for a year.
+- **Not done here (Salam's side or later).** CSRF protection for cookie-backed forms (decide
+  it with the gateway), file scanning/quarantine, the Supabase adapter and its policies,
+  audit logging, backups.
+
+### Running the checks
+
+```
+pip install -r requirements-dev.txt
+python -m pytest -q tests                    # all tests (fake data, stubbed AI)
+python scripts/browser_smoke.py              # needs: pip install playwright && playwright install chromium
+                                             # (PW_CHANNEL=chrome uses an installed Chrome instead)
+pip install pip-audit && pip-audit -r requirements.txt
+python scripts/check_vendor_advisories.py    # PDF.js, docx-preview, JSZip versions vs GitHub advisories
+```
+`.github/workflows/ci.yml` runs the same steps (Python 3.9 and 3.12). Python 3.9 is past
+end of life and is only what this project was developed on; use 3.10 or newer in production
+(`pypdf` is pinned to `>=6.21.4,<7`, the newest line that supports 3.9; 7.x needs 3.10+ and has
+not been tested here).
+
+The rule-based matcher also has a small labelled evaluation (`tests/test_eval_rules.py`). Its
+labels are the developer's stand-ins, not a recruiter-reviewed benchmark; see
+`docs/audit-remediation.md`.
+
 ## Known limitations
 
 - **Scanned (image-only) PDFs** have no text and are rejected: there's no OCR.
   Old `.doc` files aren't supported; save as `.docx` or PDF.
 - **Fields read from resumes are best-effort.**
-  - When a resume doesn't state "N years", years of experience are estimated
-    from date ranges, *including education dates*, so they can run high.
+  - When a resume doesn't state "N years of experience", years are estimated
+    from the date ranges in its work-experience section (or, with no
+    headings, ranges not next to school words), merged so overlapping jobs
+    count once. Education dates never count; an education-only resume gives
+    "unknown". Numbers that aren't about experience ("migrated 10 years of
+    data") are ignored. Resumes uploaded before this change keep the values
+    they were stored with until they are uploaded again.
+  - A skill mentioned only as a denial ("No professional AWS experience")
+    is not a skill. Negation is read by clause; unusual phrasing can still be
+    misread, so spot-check results.
   - Location is only found from a "Location:" line or a "City, ST" line.
   - Very short skill names (Go, R, C) aren't auto-tagged, to avoid false
     matches.

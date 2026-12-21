@@ -70,6 +70,7 @@
         <span>Salam Consulting <span class="brand-sub">Resume DB</span></span>
       </a>
       {% endif %}
+      {% if preview_mode %}
       <p class="preview-note">{{ icon("eye", 18) }}<span>Preview mode: no sign-in yet. Pick a role to see that view.</span></p>
       <form class="role-switcher" method="post" action="{{ url_for('set_preview_role') }}">
         <label for="role-select">Viewing as</label>
@@ -80,6 +81,7 @@
         </select>
         <noscript><button class="btn btn-small" type="submit">Switch</button></noscript>
       </form>
+      {% endif %}
     </header>
 
     <main id="main" class="container" tabindex="-1">

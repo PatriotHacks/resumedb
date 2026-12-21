@@ -19,9 +19,8 @@ from app.data.models import Resume, Role
 
 bp = Blueprint("recruiter", __name__, url_prefix="/recruiter")
 
-# Upper bound on library results. The store's default (50) is fine for
-# searches, but the "list everything" view should show the whole library.
-LIBRARY_LIMIT = 1000
+# Resumes per library page. Every match is reachable through the pager.
+PAGE_SIZE = 50
 
 # How many skills to show as badges in the library table.
 TOP_SKILLS = 5
@@ -75,9 +74,19 @@ def _get_resume_or_404(resume_id: str) -> Resume:
 @require_role(Role.RECRUITER)
 def library():
     q = request.args.get("q", "").strip()
-    resumes = get_store().search_resumes(q, limit=LIBRARY_LIMIT)
-    return render_template("recruiter/library.html", title="Resume library",
-                           q=q, resumes=resumes, top_skills=TOP_SKILLS)
+    store = get_store()
+    total = store.count_resumes(q)
+    pages = max(1, -(-total // PAGE_SIZE))
+    try:
+        page = int(request.args.get("page", "1"))
+    except ValueError:
+        page = 1
+    page = min(max(1, page), pages)
+    resumes = store.search_resumes(q, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+    first = (page - 1) * PAGE_SIZE + 1 if resumes else 0
+    return render_template("recruiter/library.html", title="Resume library", q=q, resumes=resumes,
+                           top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
+                           first=first, last=first + len(resumes) - 1 if resumes else 0)
 
 
 # Content-Security-Policy for the resume detail page. Scripts only from our

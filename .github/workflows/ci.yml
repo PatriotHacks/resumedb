@@ -1,0 +1,54 @@
+# Repeatable checks. Everything here uses fake fixtures and stubbed AI calls:
+# no real keys, resumes or network services are needed.
+name: ci
+
+on:
+  push:
+    branches: [main, first-build]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install
+        run: pip install -r requirements-dev.txt
+      - name: First-party syntax check
+        run: python -m compileall -q app run.py
+      - name: Tests
+        run: python -m pytest -q tests
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit production dependencies
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+      - name: Check vendored browser libraries
+        # PDF.js, docx-preview and JSZip are copied into app/static/vendor/<name>-<version>/.
+        # Check each version against GitHub's advisory database.
+        run: python scripts/check_vendor_advisories.py
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt playwright && playwright install --with-deps chromium
+      - name: Document viewer and narrow-screen smoke test
+        run: python scripts/browser_smoke.py

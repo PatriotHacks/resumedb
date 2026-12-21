@@ -12,7 +12,7 @@ import shutil
 import threading
 from typing import List, Optional
 
-from .interface import DataStore, NotFound
+from .interface import DataStore, LastAdminError, NotFound
 from .models import Person, Resume, Role, StoredFile
 
 
@@ -73,11 +73,17 @@ class MockStore(DataStore):
             self._write(db)
             return person
 
+    @staticmethod
+    def _admins(db: dict) -> int:
+        return sum(1 for p in db["people"] if p["role"] == Role.ADMIN.value)
+
     def set_role(self, person_id: str, role: Role) -> Person:
         with self._lock:
             db = self._read()
             for p in db["people"]:
                 if p["id"] == person_id:
+                    if p["role"] == Role.ADMIN.value and role != Role.ADMIN and self._admins(db) <= 1:
+                        raise LastAdminError("the last admin can't be demoted")
                     p["role"] = role.value
                     self._write(db)
                     return Person.from_dict(p)
@@ -87,6 +93,9 @@ class MockStore(DataStore):
         with self._lock:
             db = self._read()
             before = len(db["people"])
+            target = next((p for p in db["people"] if p["id"] == person_id), None)
+            if target and target["role"] == Role.ADMIN.value and self._admins(db) <= 1:
+                raise LastAdminError("the last admin can't be removed")
             db["people"] = [p for p in db["people"] if p["id"] != person_id]
             if len(db["people"]) == before:
                 raise NotFound(f"person {person_id}")
@@ -98,7 +107,7 @@ class MockStore(DataStore):
     # ---- resumes --------------------------------------------------------
     def list_resumes(self) -> List[Resume]:
         resumes = [Resume.from_dict(r) for r in self._read()["resumes"]]
-        return sorted(resumes, key=lambda r: r.uploaded_at, reverse=True)
+        return sorted(resumes, key=lambda r: (r.uploaded_at, r.id), reverse=True)
 
     def get_resume(self, resume_id: str) -> Resume:
         for r in self._read()["resumes"]:
@@ -106,11 +115,12 @@ class MockStore(DataStore):
                 return Resume.from_dict(r)
         raise NotFound(f"resume {resume_id}")
 
-    def search_resumes(self, query: str, limit: int = 50) -> List[Resume]:
-        resumes = self.list_resumes()
+    def _matching(self, query: str) -> List[Resume]:
+        """Every resume matching the query, in one total, stable order."""
+        resumes = self.list_resumes()                    # newest first, ties broken by id
         words = [w for w in re.split(r"\s+", query.lower().strip()) if w]
         if not words:
-            return resumes[:limit]
+            return resumes
         # Whole-word match so short terms like "go", "r" or "c++" don't hit
         # inside other words ("google", "react").
         patterns = [re.compile(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])") for w in words]
@@ -120,9 +130,15 @@ class MockStore(DataStore):
             hits = [len(p.findall(hay)) for p in patterns]
             if all(hits):
                 scored.append((sum(hits), r))
-        # stable sort keeps newest-first among equal scores
+        # stable sort keeps newest-first (then id) among equal scores
         scored.sort(key=lambda t: t[0], reverse=True)
-        return [r for _, r in scored[:limit]]
+        return [r for _, r in scored]
+
+    def count_resumes(self, query: str = "") -> int:
+        return len(self._matching(query))
+
+    def search_resumes(self, query: str, limit: int = 50, offset: int = 0) -> List[Resume]:
+        return self._matching(query)[max(0, offset):max(0, offset) + limit]
 
     def _write_file(self, resume_id: str, file: StoredFile) -> str:
         """Save the bytes exactly as given; returns the stored filename."""

@@ -50,6 +50,10 @@ _SENTENCE_WORDS = re.compile(
     r"supervis\w*|with|using|for|by|our|the|a|an|to|of)\b", re.I)
 
 
+# Words that mean the person is learning the field or only aspiring to it.
+_NOT_A_JOB = {"student", "students", "trainee", "apprentice", "aspiring", "bootcamp", "seeking", "looking"}
+
+
 def _tokens(line: str) -> List[str]:
     text = (line or "").lower()
     for pattern, repl in _REPLACEMENTS:
@@ -70,7 +74,7 @@ def classify_title(line: str) -> Tuple[str, Set[str]]:
         window = tokens[max(0, i - 3):i]
         found = {w for w in window if w in SOFTWARE_QUALIFIERS}
         if "software" in window:
-            return "exact", found
+            return ("field", found) if _NOT_A_JOB.intersection(tokens) else ("exact", found)
         if found:
             if best != "related":
                 best, quals = "related", found
@@ -79,6 +83,8 @@ def classify_title(line: str) -> Tuple[str, Set[str]]:
         elif tok in _BARE_OK and (not window or window[-1] not in _NON_SOFTWARE_DEVELOPER):
             if best != "related":
                 best, quals = "related", set()
+    if best and _NOT_A_JOB.intersection(tokens):
+        return "field", quals              # "Software Engineering Student": studying it, not doing the job
     if best:
         return best, quals
     if "software" in tokens:

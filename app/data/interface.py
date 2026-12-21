@@ -12,6 +12,10 @@ from typing import List, Optional, Tuple
 from .models import Person, Resume, Role, StoredFile
 
 
+class LastAdminError(ValueError):
+    """The change would leave the system without an admin."""
+
+
 class NotFound(LookupError):
     """Raised when a requested record does not exist."""
 
@@ -36,12 +40,13 @@ class DataStore(ABC):
 
     @abstractmethod
     def set_role(self, person_id: str, role: Role) -> Person:
-        """Change a person's role. Raises NotFound."""
+        """Change a person's role. Raises NotFound, or LastAdminError (atomically, in the same
+        transaction as the change) if it would demote the only admin."""
 
     @abstractmethod
     def remove_person(self, person_id: str) -> None:
         """Delete a person. Their resumes stay but lose the person link.
-        Raises NotFound."""
+        Raises NotFound, or LastAdminError (atomically) if they are the only admin."""
 
     # ---- Resumes ------------------------------------------------------
     @abstractmethod
@@ -53,10 +58,16 @@ class DataStore(ABC):
         """Raises NotFound."""
 
     @abstractmethod
-    def search_resumes(self, query: str, limit: int = 50) -> List[Resume]:
+    def count_resumes(self, query: str = "") -> int:
+        """How many resumes match `query` (all of them for an empty query). Same
+        matching as search_resumes, so counts and pages always agree."""
+
+    @abstractmethod
+    def search_resumes(self, query: str, limit: int = 50, offset: int = 0) -> List[Resume]:
         """Keyword search over name, headline, skills and text.
         All query words must appear as whole words (case-insensitive). Empty query returns
-        everything. Results ranked by number of hits, then newest first."""
+        everything. Results are ordered by number of hits, then newest first, then id, so the order
+        is total and stable: paging with limit/offset reaches every match exactly once."""
 
     @abstractmethod
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:

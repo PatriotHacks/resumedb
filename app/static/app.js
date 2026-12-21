@@ -193,6 +193,24 @@
     sel.addEventListener("change", function () { sel.form.submit(); });
   });
 
+  /* ---- Slow forms (job match): show progress and ignore a second submit ---- */
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-busy-submit]"), function (form) {
+    var status = form.querySelector("[data-busy-status]");
+    var button = form.querySelector("button[type=submit]");
+    function reset() {
+      form.removeAttribute("aria-busy");
+      if (button) { button.disabled = false; }
+      if (status) { status.hidden = true; }
+    }
+    form.addEventListener("submit", function (e) {
+      if (form.getAttribute("aria-busy") === "true") { e.preventDefault(); return; }   // already running
+      form.setAttribute("aria-busy", "true");
+      if (button) { button.disabled = true; }
+      if (status) { status.hidden = false; }
+    });
+    window.addEventListener("pageshow", reset);       // back/forward cache restores a busy page
+  });
+
   /* ---- Drag-and-drop file areas ----
      The real <input type=file> covers the drop area (invisible), so clicking,
      tapping, keyboard (Enter/Space) and native drag-and-drop all work. This

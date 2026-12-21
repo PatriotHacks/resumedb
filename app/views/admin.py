@@ -9,20 +9,17 @@ demoting the last admin is refused.
 """
 from __future__ import annotations
 
-import re
 from collections import Counter
 
 from flask import (Blueprint, abort, flash, redirect, render_template, request,
                    session, url_for)
 
 from app.auth import require_role
-from app.data import NotFound, get_store
+from app.data import LastAdminError, NotFound, get_store
 from app.data.models import Role
+from app.validation import MAX_EMAIL, MAX_NAME, email_error, name_error
 
 bp = Blueprint("admin", __name__, url_prefix="/recruiter/admin")
-
-# Deliberately simple: "something@something.something", no spaces.
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # When "Add person" fails validation we redirect (PRG) but still want the form
 # to show what the admin typed, so the values ride along in the session once.
@@ -92,13 +89,10 @@ def add_person():
     email = request.form.get("email", "").strip()
     role_value = request.form.get("role", Role.UPLOADER.value)
 
-    errors = []
-    if not name:
-        errors.append("Name is required.")
-    if not email:
-        errors.append("Email is required.")
-    elif not _EMAIL_RE.match(email):
-        errors.append("Email doesn't look valid (expected something like name@example.com).")
+    errors = [e for e in (
+        name_error(name),
+        email_error(email, invalid_message="Email doesn't look valid (expected something like name@example.com)."),
+    ) if e]
     try:
         role = Role.parse(role_value)
     except ValueError:
@@ -114,7 +108,8 @@ def add_person():
     if errors:
         for e in errors:
             flash(e, "error")
-        session[_FORM_KEY] = {"name": name, "email": email, "role": role_value}
+        # The values ride in the signed cookie once, so keep them within the validated limits.
+        session[_FORM_KEY] = {"name": name[:MAX_NAME], "email": email[:MAX_EMAIL], "role": role_value}
         return _back()
 
     flash(f"Added {person.name} as {person.role.value}.", "success")
@@ -141,7 +136,12 @@ def set_role(person_id):
               "Make someone else an admin first.", "error")
         return _back()
 
-    store.set_role(person.id, new_role)
+    try:
+        store.set_role(person.id, new_role)
+    except LastAdminError:               # someone else changed admins since the check above
+        flash(f"{person.name} is the last admin and can't be demoted. "
+              "Make someone else an admin first.", "error")
+        return _back()
     flash(f"{person.name} is now {new_role.value}.", "success")
     return _back()
 
@@ -156,6 +156,11 @@ def remove_person(person_id):
               "Make someone else an admin first.", "error")
         return _back()
 
-    store.remove_person(person.id)
+    try:
+        store.remove_person(person.id)
+    except LastAdminError:
+        flash(f"{person.name} is the last admin and can't be removed. "
+              "Make someone else an admin first.", "error")
+        return _back()
     flash(f"Removed {person.name}. Their resumes are still in the library.", "success")
     return _back()

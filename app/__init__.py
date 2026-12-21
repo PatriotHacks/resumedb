@@ -4,7 +4,7 @@ from __future__ import annotations
 import mimetypes
 import os
 
-from flask import Flask, redirect, render_template, request, send_from_directory, url_for
+from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
 
 from . import auth
 from .data import build_store
@@ -32,6 +32,26 @@ def _load_dotenv(path: str) -> None:
 mimetypes.add_type("text/javascript", ".mjs")
 
 
+def _check_production(app: Flask) -> None:
+    """With RESUMEDB_ENV=production, refuse to start on development defaults rather than
+    run insecurely. (Anything else, including unset, is development.)"""
+    env = os.environ.get("RESUMEDB_ENV", "development").strip().lower()
+    app.config["RESUMEDB_ENV"] = env
+    if env != "production":
+        return
+    problems = []
+    if app.config["SECRET_KEY"] in ("", "dev-only-not-secret", "change-me"):
+        problems.append("SECRET_KEY is the development default; set a long random SECRET_KEY")
+    if app.config["RESUMEDB_BACKEND"] == "mock":
+        problems.append("RESUMEDB_BACKEND=mock is a local JSON file for development; use the real backend")
+    if app.config.get("RESUMEDB_SEED"):
+        problems.append("sample data would be seeded; set RESUMEDB_SEED to false")
+    if not callable(app.config.get("RESUMEDB_IDENTITY")):
+        problems.append("no RESUMEDB_IDENTITY function: the preview role switcher lets anyone act as an admin")
+    if problems:
+        raise RuntimeError("Refusing to start in production: " + "; ".join(problems) + ".")
+
+
 def create_app(test_config: dict = None) -> Flask:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     _load_dotenv(os.path.join(root, ".env"))
@@ -41,11 +61,12 @@ def create_app(test_config: dict = None) -> Flask:
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-not-secret"),
         RESUMEDB_BACKEND=os.environ.get("RESUMEDB_BACKEND", "mock"),
         RESUMEDB_DATA_DIR=os.environ.get("RESUMEDB_DATA_DIR", os.path.join(root, "instance")),
-        RESUMEDB_SEED=True,
+        RESUMEDB_SEED=os.environ.get("RESUMEDB_SEED", "true").strip().lower() not in ("0", "false", "no", "off"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,  # 10 MB upload limit
     )
     if test_config:
         app.config.update(test_config)
+    _check_production(app)
 
     app.extensions["resumedb_store"] = build_store(app.config)
     if app.config["RESUMEDB_BACKEND"] == "mock" and app.config.get("RESUMEDB_SEED"):
@@ -68,7 +89,10 @@ def create_app(test_config: dict = None) -> Flask:
 
     @app.route("/")
     def home():
-        if auth.current_role().value == "uploader":
+        role = auth.current_role()
+        if role is None:
+            abort(401 if auth.current_identity() is None else 403)
+        if role.value == "uploader":
             return redirect(url_for("uploader.home"))
         return redirect(url_for("welcome.index"))
 
@@ -107,6 +131,10 @@ def create_app(test_config: dict = None) -> Flask:
         caches and browsers must not keep them. Static assets are exempt."""
         if request.endpoint != "static" and "Cache-Control" not in resp.headers:
             resp.headers["Cache-Control"] = "private, no-store"
+        elif request.path.startswith("/static/vendor/"):
+            # Third-party libraries live in folders named after their version, so a
+            # changed file always has a new URL and these can be cached for a year.
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return resp
 
     return app

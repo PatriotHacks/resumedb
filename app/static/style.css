@@ -266,8 +266,13 @@ summary.btn { list-style: none; }
 summary.btn::-webkit-details-marker { display: none; }
 
 /* ---- Tables -------------------------------------------------------------- */
+/* Grid and flex children default to min-width:auto, which lets a wide table stretch
+   its whole column (and the page). Letting them shrink keeps the scrolling inside the table. */
+.stack > *, .container > * { min-width: 0; }
 .table-wrap {
-  overflow-x: auto; background: var(--surface); border-radius: var(--radius);
+  /* position:relative makes this the containing block for absolutely positioned cells
+     content (the visually-hidden labels), so they are clipped here instead of widening the page. */
+  position: relative; max-width: 100%; overflow-x: auto; background: var(--surface); border-radius: var(--radius);
   border: 1px solid rgba(29, 64, 80, .07); box-shadow: var(--shadow-sm);
 }
 table { width: 100%; border-collapse: collapse; }

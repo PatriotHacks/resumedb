@@ -109,6 +109,14 @@
         return chain;
       };
       viewer.textContent = "";
+      // Screen-reader and keyboard users: the pages below are images, so offer the text
+      // version first (visible when focused).
+      var alt = document.createElement("button");
+      alt.type = "button";
+      alt.className = "rec-text-alt";
+      alt.textContent = "This document is shown as page images. Read the text version instead.";
+      alt.addEventListener("click", function () { select(tabs[1], true); });
+      viewer.appendChild(alt);
       viewer.appendChild(pages);
       var lastWidth = viewer.clientWidth, timer;
       window.addEventListener("resize", function () {

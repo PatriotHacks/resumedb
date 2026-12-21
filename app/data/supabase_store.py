@@ -59,7 +59,10 @@ class SupabaseStore(DataStore):
     def get_resume(self, resume_id: str) -> Resume:
         raise NotImplementedError(_MSG)
 
-    def search_resumes(self, query: str, limit: int = 50) -> List[Resume]:
+    def count_resumes(self, query: str = "") -> int:
+        raise NotImplementedError(_MSG)
+
+    def search_resumes(self, query: str, limit: int = 50, offset: int = 0) -> List[Resume]:
         raise NotImplementedError(_MSG)
 
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:

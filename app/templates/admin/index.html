@@ -68,7 +68,7 @@
     <p class="muted">Showing {{ people|length }} of {{ total }} {{ "person" if total == 1 else "people" }}.</p>
 
     {% if people %}
-    <div class="table-wrap">
+    <div class="table-wrap" role="region" tabindex="0" aria-label="People and roles table. Scrolls sideways on narrow screens.">
       <table>
         <thead>
           <tr>

@@ -30,6 +30,7 @@ from .scoring import CandidateMatch, combine, rank_key, score_candidate
 __all__ = ["MatchReport", "CandidateMatch", "JobRequirements", "match_job"]
 
 SHORTLIST_SIZE = 15
+AI_DEADLINE_SECONDS = 100   # total time allowed for all AI calls in one match
 
 
 @dataclass
@@ -59,6 +60,14 @@ class MatchReport:
 
 def match_job(job_text: str, resumes: List[Resume], top_n: int = 5) -> MatchReport:
     """Rank `resumes` against `job_text`. Raises ValueError if job_text is empty."""
+    ai.start_deadline(AI_DEADLINE_SECONDS)
+    try:
+        return _match_job(job_text, resumes, top_n)
+    finally:
+        ai.clear_deadline()
+
+
+def _match_job(job_text: str, resumes: List[Resume], top_n: int) -> MatchReport:
     # Citation markers ("[1] (https://...)"), links and markdown marks carry no
     # requirements; drop them before either matcher (rules or AI) reads the text.
     job_text = prepare_job_text(job_text or "").strip()
