@@ -27,5 +27,9 @@ instance/
 # Graphify output (generated, holds extracted content)
 graphify-out/
 
+# Local handoff and audit reports (generated; ROADMAP.md, CLAUDE.md and AGENTS.md are tracked)
+/HANDOFF.md
+/AUDIT.md
+
 # Claude Code local worktrees and settings
 .claude/
