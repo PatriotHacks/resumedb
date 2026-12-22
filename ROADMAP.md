@@ -4,8 +4,8 @@ Phases and their status. Test results belong in `HANDOFF.md`, audit findings in 
 
 ## Current phase
 
-**Phase 5B: privacy and security hardening.** Implementation and the targeted remediation are finished (`0cf076f`),
-tested by the developer only. **Awaiting independent verification.** Phase 6A has not started.
+**Phase 5B: privacy and security hardening.** Implementation, the targeted remediation (`0cf076f`) and the performance
+hotfix (`ef9d4ed`) are finished, tested by the developer only. **Awaiting independent verification.** Phase 6A has not started.
 
 ## Completed (implementation; not a statement of audit approval)
 
@@ -20,6 +20,7 @@ tested by the developer only. **Awaiting independent verification.** Phase 6A ha
 | 75/100 audit round | Shared job redaction, bounded engine calls, AI off by default, score groups, input limits | `9c993c2` to `1362d7c` |
 | 5B | Stronger redaction, CSRF and cookies, safe logging, withheld candidates listed separately | `ef6a0b2` to `7f04b6c` |
 | 5B remediation | Audited privacy leaks, requisition numbers, kept requirements, `prod` alias, input isolation, CSRF rotation | `0cf076f` |
+| 5B hotfix | Slow redaction and parsing on blank runs, more labelled names, kept requirements, malformed identity | `ef9d4ed` |
 
 There is no phase named "5A" in the repository history.
 
