@@ -469,8 +469,9 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
 | Uploaded files | type, pages, text and unpacked-size limits above; file name 255 characters |
 | Names / emails / headline | 120 / 254 / 120 characters |
-| Search boxes and library filters | 200 characters each (longer input is cut); years 0 to 80 |
-| Tags | 40 characters, 20 per resume, 20 per filter |
+| Search boxes (library, highlight, admin filter) | 200 characters (longer input is cut) |
+| Library filters | 200 characters each, years 0 to 80 (refused with a message, never cut) |
+| Tags | 40 characters, 20 per resume, 20 different ones per filter (more are refused with a message) |
 | Notes | 4,000 characters (400, text kept) |
 
 ## Known limitations

@@ -17,8 +17,8 @@ from app.auth import current_identity, require_role
 from app.data import NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.matching.text import skill_aliases
-from app.validation import (MAX_NOTE, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query, clean_note, clean_tag, note_error,
-                            tag_error)
+from app.validation import (MAX_NOTE, MAX_QUERY, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query, clean_note, clean_tag,
+                            note_error, tag_error)
 
 bp = Blueprint("recruiter", __name__, url_prefix="/recruiter")
 
@@ -82,16 +82,22 @@ SORT_LABELS = dict(zip(SORTS, ("Best match", "Newest first", "Oldest first", "Na
 def _library_args() -> dict:
     """The library's search, filters, order and page from the URL, cleaned and without empty ones. Detail
     pages carry them along so "Back to library" returns to the same list."""
-    args = {k: clamp_query(request.args.get(k, "")) for k in ("q", *FILTER_FIELDS, "sort", "page")}
+    args = {k: clamp_query(request.args.get(k, "")) for k in ("q", "sort", "page")}
+    # Filters are never cut: a shortened one would match more people than asked for. _filters() refuses them.
+    args.update((k, request.args.get(k, "").strip()) for k in FILTER_FIELDS)
     if args["sort"] not in SORTS:
         args["sort"] = ""
-    tags = [clean_tag(clamp_query(t)) for t in request.args.getlist("tag")[:MAX_TAGS]]
+    tags = [clean_tag(t) for t in request.args.getlist("tag")]
     args["tag"] = list({t.casefold(): t for t in tags if t}.values())
     return {k: v for k, v in args.items() if v}
 
 
 def _filters(args: dict) -> Tuple[ResumeFilters, str]:
     """(the filters in `args`, "" or what is wrong with them)."""
+    if any(len(args.get(k, "")) > MAX_QUERY for k in FILTER_FIELDS):
+        return ResumeFilters(), f"Each filter can have at most {MAX_QUERY} characters."
+    if len(args.get("tag", ())) > MAX_TAGS:
+        return ResumeFilters(), f"Choose at most {MAX_TAGS} tags. {len(args['tag'])} are ticked."
     years = {}
     for key, label in (("min_years", "Minimum"), ("max_years", "Maximum")):
         if key in args:
@@ -117,25 +123,23 @@ def library():
     q = args.get("q", "")
     filters, error = _filters(args)
     store = get_store()
-    total = 0 if error else store.count_resumes(q, filters)
-    pages = max(1, -(-total // PAGE_SIZE))
     try:
         page = int(request.args.get("page", "1"))
     except ValueError:
         page = 1
-    page = min(max(1, page), pages)
-    resumes = [] if error else store.search_resumes(q, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
-                                                    filters=filters, sort=args.get("sort", ""))
+    resumes, total, page = ([], 0, 1) if error else store.search_page(q, page, PAGE_SIZE, filters, args.get("sort", ""))
+    pages = max(1, -(-total // PAGE_SIZE))
     selected = args.get("tag", [])
     known = store.list_tags()
     # A selected tag nobody has any more stays listed, so it can be seen and unticked.
-    all_tags = known + [t for t in selected if t.casefold() not in {k.casefold() for k in known}]
+    known_keys = {k.casefold() for k in known}
+    all_tags = known + [t for t in selected if t.casefold() not in known_keys]
     first = (page - 1) * PAGE_SIZE + 1 if resumes else 0
     return render_template("recruiter/library.html", title="Resume library", q=q, resumes=resumes,
                            args=args, error=error, filtered=bool(args.keys() & {*FILTER_FIELDS, "tag"}),
                            sort_labels=SORT_LABELS, all_tags=all_tags,
                            selected_tags={t.casefold() for t in selected},
-                           resume_tags=store.get_tags([r.id for r in resumes]), max_years=MAX_YEARS,
+                           resume_tags=store.get_tags([r.id for r in resumes]), max_years=MAX_YEARS, max_tags=MAX_TAGS,
                            top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
                            first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
 

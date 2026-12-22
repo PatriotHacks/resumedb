@@ -9,7 +9,7 @@ from app import create_app
 from app.data import NotFound
 from app.data.mock_store import MockStore
 from app.data.models import SORTS, Resume, ResumeFilters
-from app.validation import MAX_NOTE, MAX_TAG, MAX_TAGS
+from app.validation import MAX_NOTE, MAX_QUERY, MAX_TAG, MAX_TAGS
 from tests.conftest import as_role
 from tests.engines import Recorder
 
@@ -124,6 +124,48 @@ def test_back_to_library_returns_to_the_same_list_even_after_a_change(c, store):
     r = c.post(link.replace("?", "/notes?"), data={"body": "hello"}, follow_redirects=True)
     back = re.search(r'class="rec-back"><a href="([^"]+)"', r.get_data(as_text=True)).group(1)
     assert all(part in back for part in ("location=port", "tag=Shortlist", "sort=name"))
+
+
+def test_twenty_tags_are_applied_and_twenty_one_are_refused(c, store):
+    tags = [f"T{i:02}" for i in range(MAX_TAGS + 1)]
+    for t in tags[:MAX_TAGS]:
+        store.add_tag("r0", t)
+    store.add_tag("r1", tags[-1])
+    assert "20 at most" in c.get(LIB).get_data(as_text=True)
+    assert shown(c, tag=tags[:MAX_TAGS]) == ["Ada"]
+    assert shown(c, tag=tags[1:]) == []                                       # the last one counts too
+    assert shown(c, tag=tags[:MAX_TAGS] + ["t00", " T01 ", "\uff3402"]) == ["Ada"]    # repeats are one selection
+    r = c.get(LIB, query_string={"tag": tags})
+    page = r.get_data(as_text=True)
+    assert r.status_code == 400 and "Choose at most 20 tags. 21 are ticked." in page and names(page) == []
+    assert page.count(" checked>") == 21                                      # nothing is silently unticked
+
+
+@pytest.mark.parametrize("field", ["title", "location", "skills"])
+def test_a_long_filter_is_refused_instead_of_cut(c, field):
+    value = ("Python," * MAX_QUERY)[:MAX_QUERY - 1] + "x"
+    assert c.get(LIB, query_string={field: value}).status_code == 200
+    r = c.get(LIB, query_string={field: value + "y"})
+    page = r.get_data(as_text=True)
+    assert r.status_code == 400 and "at most 200 characters" in page and names(page) == [] and value + "y" in page
+
+
+@pytest.mark.parametrize("matches,page,rows", [(1, 1, 1), (51, 2, 1), (51, 9, 1)])
+def test_a_deletion_during_the_request_keeps_count_page_and_rows_consistent(c, store, monkeypatch, matches, page, rows):
+    for i in range(matches):
+        store.add_resume(Resume(candidate_name="Eve Synth", headline="Racer", text="x", id=f"e{i:02}"))
+    original, deleted = store._matching, []
+
+    def then_delete(*args, **kwargs):                # another recruiter deletes right after the first read
+        found = original(*args, **kwargs)
+        if not deleted:
+            deleted.append("e00")
+            store.delete_resume("e00")
+        return found
+    monkeypatch.setattr(store, "_matching", then_delete)
+    html = c.get(LIB, query_string={"title": "racer", "page": page}).get_data(as_text=True)
+    assert deleted and f"{matches} resume" in html and len(names(html)) == rows and "No resumes match" not in html
+    assert ("51–51" in html) == (matches == 51)
 
 
 # ---- tags ------------------------------------------------------------------------------------------------------

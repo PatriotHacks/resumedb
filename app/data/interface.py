@@ -73,6 +73,12 @@ class DataStore(ABC):
         limit/offset reaches every match exactly once."""
 
     @abstractmethod
+    def search_page(self, query: str, page: int, page_size: int, filters: Optional[ResumeFilters] = None,
+                    sort: str = "") -> Tuple[List[Resume], int, int]:
+        """(rows, total matches, page number) for one page of search_resumes, all from one snapshot so they
+        agree while others change the data. A page out of range becomes the nearest one that exists."""
+
+    @abstractmethod
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
         """Store a resume and, optionally, its original file."""
 

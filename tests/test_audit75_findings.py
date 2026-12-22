@@ -451,12 +451,12 @@ def test_search_boxes_are_cut_to_the_documented_limit(tmp_path, monkeypatch):
     app, c = client_with(tmp_path)
     store = app.extensions["resumedb_store"]
     seen = []
-    original = store.search_resumes
+    original = store.search_page
 
     def spy(q, *a, **k):
         seen.append(q)
         return original(q, *a, **k)
-    monkeypatch.setattr(store, "search_resumes", spy)
+    monkeypatch.setattr(store, "search_page", spy)
     resp = c.get("/recruiter/", query_string={"q": "p" * 10_000})
     assert resp.status_code == 200 and seen and len(seen[0]) == MAX_QUERY
 

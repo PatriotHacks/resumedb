@@ -46,7 +46,7 @@
     </div>
     {% if all_tags %}
     <fieldset class="rec-tag-filter">
-      <legend>Tags (all ticked are required)</legend>
+      <legend>Tags (all ticked are required, {{ max_tags }} at most)</legend>
       <div class="rec-tag-options">
         {% for t in all_tags %}<label class="rec-tag-option"><input type="checkbox" name="tag" value="{{ t }}" {% if t.casefold() in selected_tags %}checked{% endif %}> {{ t }}</label>{% endfor %}
       </div>

@@ -102,7 +102,8 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 - **Limit.** Notes are free text about a person, with no retention period, edit history or, in preview mode, author. Agree on a policy
   before real use. Search words, filters and tags are part of the library's address, so a web server's access log would hold them.
 - Deleting a resume removes its record, tags and notes first, then its files, and repeated deletes are safe. The store itself enforces the last-admin rule.
-- The library is paged (50 per page) with exact totals and a stable order; filters and counts share one matching function. Matching runs inside the request.
+- The library is paged (50 per page) with exact totals and a stable order; rows and total come from one read of the
+  store, so they agree while others make changes. A filter that is over a limit is refused, never shortened. Matching runs inside the request.
 - The Supabase adapter is a stub, and `supabase/schema.sql` has not been run against PostgreSQL. Contract tests cover the mock store only.
 - Uploads are linked to a person by the typed email, not by a verified user id.
 

@@ -10,7 +10,7 @@ import os
 import re
 import shutil
 import threading
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from app.validation import MAX_TAGS
 
@@ -174,6 +174,13 @@ class MockStore(DataStore):
     def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
                        filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
         return self._matching(query, filters, sort)[max(0, offset):max(0, offset) + limit]
+
+    def search_page(self, query: str, page: int, page_size: int, filters: Optional[ResumeFilters] = None,
+                    sort: str = "") -> Tuple[List[Resume], int, int]:
+        with self._lock:
+            found = self._matching(query, filters, sort)
+        page = min(max(1, page), max(1, -(-len(found) // page_size)))
+        return found[(page - 1) * page_size:page * page_size], len(found), page
 
     def _write_file(self, resume_id: str, file: StoredFile) -> str:
         """Save the bytes exactly as given; returns the stored filename."""

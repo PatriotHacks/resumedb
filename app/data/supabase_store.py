@@ -17,12 +17,13 @@ Suggested mapping:
   original files    -> storage bucket `resumes`, path `<resume_id>/<filename>`
   search_resumes    -> Postgres full-text search on a generated tsvector column; the filters are ordinary
                        WHERE conditions, shared with count_resumes so pages and totals agree
+  search_page       -> rows and total from one statement or one repeatable-read transaction
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
   notes             -> table `resume_notes`
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .interface import DataStore
 from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile
@@ -67,6 +68,10 @@ class SupabaseStore(DataStore):
 
     def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
                        filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
+        raise NotImplementedError(_MSG)
+
+    def search_page(self, query: str, page: int, page_size: int, filters: Optional[ResumeFilters] = None,
+                    sort: str = "") -> Tuple[List[Resume], int, int]:
         raise NotImplementedError(_MSG)
 
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:

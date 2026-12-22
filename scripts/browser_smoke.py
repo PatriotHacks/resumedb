@@ -107,6 +107,24 @@ def main():
               f"a tag and a note are saved and fit a 320 px screen (page width {width})")
         npg.click("text=Back to library")
         check("min_years=1" in npg.url and "sort=name" in npg.url, "back to library keeps the filters")
+        # Tag filter limit: 20 are applied, 21 are refused with everything still ticked.
+        store = app.extensions["resumedb_store"]
+        first, second = store.search_resumes("", limit=2, sort="name")
+        for i in range(19):                                  # the first resume already has one tag from above
+            store.add_tag(first.id, f"Limit {i:02}")
+        store.add_tag(second.id, "Zz last")
+        npg.goto(base + "/recruiter/?sort=name")
+        for box in npg.locator("input[name=tag]").all()[:20]:
+            box.check()
+        npg.click("text=Apply")
+        check(npg.locator(".rec-name").all_inner_texts() == [first.candidate_name], "20 ticked tags are all applied")
+        npg.check("input[value='Zz last']")
+        npg.click("text=Apply")
+        npg.wait_for_selector("[role=alert]")
+        width = npg.evaluate("document.documentElement.scrollWidth")
+        check("at most 20 tags" in npg.inner_text("[role=alert]") and npg.locator("input[name=tag]:checked").count() == 21
+              and npg.locator(".rec-name").count() == 0 and width <= 320,
+              f"21 ticked tags are refused with a reason, still ticked (page width {width})")
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")
         npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")
