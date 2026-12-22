@@ -26,9 +26,16 @@ def _phone(resume: Resume) -> str:
     return digits if len(digits) >= 9 else ""
 
 
+def _same_contact(resume: Resume, other: Resume) -> bool:
+    # Uploads are linked to a person by email, so a shared person means a shared email.
+    return (bool(_email(resume)) and _email(resume) == _email(other)
+            or bool(resume.person_id) and resume.person_id == other.person_id)
+
+
 def is_version_of(resume: Resume, other: Resume) -> bool:
-    """Same email and name: another version from the same candidate, not a suspected duplicate."""
-    return bool(_email(resume)) and _email(resume) == _email(other) and _name(resume) == _name(other)
+    """Same email and name: another version from the same candidate. This is the only rule for that, so a pair
+    is never called a version in one place and a possible duplicate in another."""
+    return _same_contact(resume, other) and _name(resume) == _name(other)
 
 
 def possible_duplicates(resume: Resume, others: List[Resume]) -> List[Tuple[Resume, str]]:
@@ -37,7 +44,7 @@ def possible_duplicates(resume: Resume, others: List[Resume]) -> List[Tuple[Resu
     for other in others:
         if other.id == resume.id or is_version_of(resume, other):
             continue
-        if _email(resume) and _email(resume) == _email(other):
+        if _same_contact(resume, other):
             reason = "same email address, different name"
         elif _phone(resume) and _phone(resume) == _phone(other):
             reason = "same phone number, different email address"

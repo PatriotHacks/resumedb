@@ -55,9 +55,10 @@ corner to preview each role:
 - `/upload/bulk` (uploaders and admins) takes up to 20 files. Each file needs the name and email of its candidate; they are never
   guessed. Files are checked and stored one at a time like single uploads, and the page reports **stored**, **duplicate**, **rejected**
   or **error** for each. One bad file doesn't stop the others. The page needs JavaScript; the single upload doesn't.
-- **Identical files** are found by SHA-256. A batch stores a file only once, and not at all if it is already in the library. A single
-  upload is refused only if the file, name, email and headline are all unchanged, so a mistyped name or email can be corrected; both records stay.
-- **A changed file with the same name and email** is a newer version, as before.
+- **Identical files** are found by SHA-256. A batch stores a file only once, and not at all if it is already in the library. The
+  single upload does the same for uploaders, with one answer whatever details they typed. Only an admin can upload a known file again with a
+  corrected name, email or headline; both records stay.
+- **A changed file with the same name and email** is a newer version. A different name on the same email is not: it is flagged as a possible duplicate.
 - **Possible duplicates** are flagged when two records share an email but not a name, or a phone number but not an email. The same name
   alone is never a reason. Recruiters and admins see the warning on the profile. Uploaders are only warned about files in their own
   batch, so the form can't be used to find out who is in the library.
@@ -125,8 +126,7 @@ when a file exists.
   for Word files (zip bombs are refused), and 20 seconds of work (checked
   between pages and paragraphs).
 - **Rejections:** a refused file stores nothing: no resume, no person, no file.
-  If saving fails halfway, the half-written file and any person created for the
-  upload are removed.
+  If saving fails halfway, the half-written file is removed and nothing else has changed.
 
 The built-in sample candidates get a generated **fake** PDF
 (`app/seed/fake_pdf.py`) so the viewer has something to show. Uploaded resumes

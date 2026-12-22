@@ -32,8 +32,12 @@ bp = Blueprint("uploader", __name__, url_prefix="/upload")
 # confirmation page only ever shows the visitor their own upload.
 _LAST_UPLOAD_KEY = "uploader_last_resume_id"
 
-_ALREADY_STORED = ("This exact file was uploaded before, so it was not stored again. To correct the name or email it was "
-                   "stored with, use the single upload.")
+# Uploaders get the same answer for a known file whatever details they typed: whether those match the stored
+# record must not show. Only an admin may store the file again with corrected details.
+_ALREADY_STORED = ("This exact file was uploaded before, so it was not stored again. If its details need correcting, "
+                   "please contact Salam Consulting.")
+_ALREADY_STORED_ADMIN = ("This exact file was uploaded before, so it was not stored again. To correct the name or email it "
+                         "was stored with, use the single upload.")
 
 UPLOAD_TYPES = {"pdf", "docx"}  # file types candidates may upload
 
@@ -86,13 +90,19 @@ def index():
     filename = upload.filename
     data = upload.read()
     store = get_store()
+    is_admin = current_role() == Role.ADMIN
     try:
-        resume = _read_resume(form, filename, data)
         copies = store.resumes_with_file(hashlib.sha256(data).hexdigest())
+        if copies and not is_admin:
+            raise DuplicateFile
+        resume = _read_resume(form, filename, data)
         if any(is_version_of(resume, c) and resume.headline == c.headline for c in copies):
             flash("This exact resume is already stored with the same details, so nothing was added.", "info")
             return show_form_again()[0], 409
-        _store_resume(store, resume, data)
+        _store_resume(store, resume, data, unique_file=not is_admin)
+    except DuplicateFile:
+        flash(_ALREADY_STORED, "info")
+        return show_form_again()[0], 409
     except parsing.UnsupportedFile as exc:
         flash(str(exc), "error")
         return show_form_again()
@@ -104,7 +114,7 @@ def index():
     session[_LAST_UPLOAD_KEY] = resume.id
     flash("Thanks! Your resume was uploaded.", "success")
     if copies:
-        # Kept as before, so someone can correct a mistyped name or email by uploading the file again.
+        # Admins only: this is how a mistyped name or email is corrected.
         flash("The same file was uploaded before with different details. Both records are kept.", "info")
     return redirect(url_for("uploader.done"))
 
@@ -133,26 +143,8 @@ def _read_resume(form, filename, data) -> Resume:
     )
 
 
-def _store_resume(store, resume: Resume, data: bytes, unique_file: bool = False) -> None:
-    """Store the resume, its file and, if the email is new, its person: all or nothing."""
-    person, created_person = None, False
-    try:
-        # Reuse the existing person for this email (never change their role).
-        person = store.find_person_by_email(resume.email)
-        if person is None:
-            person = store.add_person(resume.candidate_name, resume.email, Role.UPLOADER)
-            created_person = True
-        resume.person_id = person.id
-        store.add_resume(resume, StoredFile(resume.filename, parsing.CONTENT_TYPES[resume.file_type], data),
-                         unique_file=unique_file)
-    except Exception:
-        # Leave nothing half-saved: a person created just for this upload goes too.
-        if created_person:
-            try:
-                store.remove_person(person.id)
-            except Exception as rollback:
-                safelog.event("upload_rollback_failed", error=type(rollback).__name__, at=safelog.error_at(rollback))
-        raise
+def _store_resume(store, resume: Resume, data: bytes, unique_file: bool) -> None:
+    store.add_upload(resume, StoredFile(resume.filename, parsing.CONTENT_TYPES[resume.file_type], data), unique_file=unique_file)
 
 
 # ---- Several resumes at once ------------------------------------------------
@@ -219,6 +211,7 @@ def bulk():
 
 def _process_file(store, form, upload, stored):
     """(status, message, resume or None) for one file of a batch. Never raises."""
+    already_stored = _ALREADY_STORED_ADMIN if current_role() == Role.ADMIN else _ALREADY_STORED
     try:
         errors = [e for e in (
             name_error(form["name"], required_message="Please enter this candidate's full name."),
@@ -237,14 +230,14 @@ def _process_file(store, form, upload, stored):
             twin = next((r for r in stored if r.id in copies), None)
             if twin is not None:
                 return "duplicate", f"Same file as “{twin.filename}” in this batch, so it was stored only once.", None
-            return "duplicate", _ALREADY_STORED, None
+            return "duplicate", already_stored, None
         resume = _read_resume(form, upload.filename, data)
         _store_resume(store, resume, data, unique_file=True)
         return "stored", "", resume
     except parsing.UnsupportedFile as exc:
         return "rejected", str(exc), None
     except DuplicateFile:                        # stored by someone else since the check above
-        return "duplicate", _ALREADY_STORED, None
+        return "duplicate", already_stored, None
     except Exception as exc:
         safelog.event("batch_file_failed", error=type(exc).__name__, at=safelog.error_at(exc))
         return "error", "This file couldn't be saved because of a problem on our side. Please try it again.", None

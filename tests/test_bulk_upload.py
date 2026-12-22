@@ -4,6 +4,8 @@ import io
 import json
 import logging
 import os
+import re
+import threading
 
 import pytest
 
@@ -35,8 +37,12 @@ def post(client, *entries, **extra):
 
 
 def statuses(resp):
-    import re
     return re.findall(r'class="up-result up-(\w+)"', resp.get_data(as_text=True))
+
+
+def text_of(resp):
+    """The page without the visitor's random CSRF token."""
+    return re.sub(r'(name="csrf_token" value=")[^"]+', r"\1", resp.get_data(as_text=True))
 
 
 def uploaded(store):
@@ -75,13 +81,13 @@ def test_bad_files_do_not_stop_good_ones_and_leave_nothing(uploader, store):
 
 
 def test_one_save_failure_is_rolled_back_and_the_rest_continue(uploader, store, monkeypatch, caplog):
-    real = type(store).add_resume
+    real = type(store).add_upload
 
     def flaky(self, resume, *args, **kwargs):
         if resume.candidate_name == "Fail Fake":
             raise OSError("disk full for fail.fake@example.com")
         return real(self, resume, *args, **kwargs)
-    monkeypatch.setattr(type(store), "add_resume", flaky)
+    monkeypatch.setattr(type(store), "add_upload", flaky)
     with caplog.at_level(logging.DEBUG):
         resp = post(uploader, entry("Ann Fake"), entry("Fail Fake"), entry("Zed Fake"))
     assert statuses(resp) == ["stored", "error", "stored"] and "disk full" not in resp.get_data(as_text=True)
@@ -198,11 +204,12 @@ def test_same_file_in_a_later_batch_changes_nothing(uploader, store, tmp_path):
 def test_store_check_and_write_are_one_step(store):
     file = StoredFile("a.pdf", "application/pdf", b"same")
     first = store.add_resume(Resume("Ann Fake", "text"), file)
-    second = Resume("Bo Fake", "text")
+    second = Resume("Bo Fake", "text", email="bo.fake@example.com")
     with pytest.raises(DuplicateFile):
-        store.add_resume(second, file, unique_file=True)
+        store.add_upload(second, file, unique_file=True)
     assert [r.id for r in store.resumes_with_file(hashlib.sha256(b"same").hexdigest())] == [first.id]
     assert not os.path.exists(os.path.join(store.files_dir, second.id))
+    assert store.find_person_by_email("bo.fake@example.com") is None
 
 
 def test_race_between_check_and_save_rolls_back_the_person(uploader, store, monkeypatch):
@@ -298,7 +305,8 @@ def single(client, content, name="Ann Fake", email="ann.fake@example.com", headl
                                          "resume": (io.BytesIO(content), "a.pdf")})
 
 
-def test_single_upload_skips_an_exact_repeat_but_allows_corrections(uploader, client, store):
+def test_admin_single_upload_skips_an_exact_repeat_but_allows_corrections(client, store):
+    uploader = as_role(client, "admin")
     same = pdf("Ann Fake")
     assert single(uploader, same).status_code == 302
     repeat = single(uploader, same)
@@ -325,3 +333,198 @@ def test_bulk_resumes_are_searchable_and_matched(client, store):
     assert "Ann Fake" in client.get("/recruiter/?q=Fortran").get_data(as_text=True)
     page = client.post("/recruiter/match/", data={"job_text": "Backend Developer. Must have Python and Docker."})
     assert page.status_code == 200 and "Ann Fake" in page.get_data(as_text=True)
+
+
+# ---- what an uploader may learn (audit finding 6C-2) ------------------------------
+@pytest.mark.parametrize("url", ["single", "bulk"])
+def test_uploader_answer_for_a_known_file_does_not_depend_on_the_details(app, store, url):
+    same = pdf("Ann Fake")
+    store.add_upload(Resume("Ann Fake", "text", email="ann.fake@example.com", headline="Backend Developer"),
+                     StoredFile("a.pdf", "application/pdf", same))
+    before = open(store.db_path, "rb").read()
+    seen = set()
+    for name, email, headline in (("Ann Fake", "ann.fake@example.com", ""), ("Ann Fake", "ann.fake@example.com", "Backend Developer"),
+                                  ("Ann Fake", "ann.fake@example.com", "Other"), ("Ann Fake", "new@example.com", ""),
+                                  ("Bo Fake", "ann.fake@example.com", ""), ("Bo Fake", "new@example.com", "")):
+        c = as_role(app.test_client(), "uploader")
+        resp = (single(c, same, name, email, headline) if url == "single"
+                else post(c, entry(name, same, "a.pdf", email)))
+        page = text_of(resp)
+        assert "uploaded before" in page and "use the single upload" not in page
+        # The single form repeats what this visitor typed; nothing else may differ.
+        page = re.sub(r'(<input[^>]* name="(?:name|email|headline)"[^>]* value=")[^"]*', r"\1", page)
+        done = c.get("/upload/done")
+        with c.session_transaction() as s:
+            state = sorted(s)
+        seen.add((resp.status_code, resp.headers.get("Location"), page, done.status_code, done.headers.get("Location"), tuple(state)))
+    assert len(seen) == 1
+    assert open(store.db_path, "rb").read() == before
+
+
+def test_uploader_answer_for_a_new_file_does_not_depend_on_known_details(app, store):
+    store.add_upload(Resume("Ann Fake", "text", email="ann.fake@example.com"), StoredFile("a.pdf", "application/pdf", b"old"))
+    seen = set()
+    for i, (name, email) in enumerate((("Ann Fake", "ann.fake@example.com"), ("Bo Fake", "ann.fake@example.com"), ("Bo Fake", "new@example.com"))):
+        c = as_role(app.test_client(), "uploader")
+        resp = single(c, pdf("Resume", extra=f"Version {i}"), name, email)
+        done = text_of(c.get("/upload/done")).replace(name, "NAME").replace(email, "EMAIL")
+        c = as_role(app.test_client(), "uploader")
+        bulk = text_of(post(c, entry(name, pdf("Resume", extra=f"Bulk {i}"), "a.pdf", email)))
+        seen.add((resp.status_code, resp.headers["Location"], done, bulk.replace(name, "NAME").replace(email, "EMAIL")))
+    assert len(seen) == 1
+
+
+def test_only_admins_are_pointed_to_the_correction_workflow(client, store):
+    same = pdf("Ann Fake")
+    as_role(client, "admin")
+    post(client, entry("Ann Fake", same))
+    assert "use the single upload" in post(client, entry("Ann Fake", same)).get_data(as_text=True)
+    as_role(client, "recruiter")
+    assert single(client, same).status_code == 403
+
+
+# ---- one identity rule for versions and warnings (6C-3) ---------------------------------
+def test_conflicting_names_on_one_email_are_a_warning_not_a_version(client, store):
+    as_role(client, "admin")
+    html = post(client, entry("Ann Fake", email="shared@example.com"), entry("Bo Fake", email="shared@example.com")).get_data(as_text=True)
+    assert "newer version" not in html and html.count("same email address, different name") == 2
+    first, second = sorted(uploaded(store), key=lambda r: r.uploaded_at)
+    for shown, other in ((first, second), (second, first)):
+        page = client.get(f"/recruiter/resumes/{shown.id}").get_data(as_text=True)
+        assert "same email address, different name" in page and other.id in page
+        assert "newer version" not in page and "latest version" not in page
+    # A genuine update of the first is still linked, although someone else shares the email.
+    assert statuses(post(client, entry("ann  FAKE", pdf("Ann Fake", extra="Kubernetes"), email="Shared@example.com"))) == ["stored"]
+    update = uploaded(store)[0]
+    page = client.get(f"/recruiter/resumes/{first.id}").get_data(as_text=True)
+    link = page[page.index("A newer version"):page.index("view the latest version")]
+    assert update.id in link and second.id not in link
+    assert "latest version" not in client.get(f"/recruiter/resumes/{second.id}").get_data(as_text=True)
+
+
+def test_admin_correction_of_the_headline_is_a_version_only(client, store):
+    same = pdf("Ann Fake")
+    as_role(client, "admin")
+    single(client, same)
+    single(client, same, headline="Platform Engineer")
+    new, old = uploaded(store)
+    page = client.get(f"/recruiter/resumes/{old.id}").get_data(as_text=True)
+    assert "view the latest version" in page and new.id in page and "Possible duplicate" not in page
+
+
+# ---- simultaneous uploads (6C-1) ------------------------------------------------------
+def run_pair(app, monkeypatch, method, first, second, held):
+    """Send two batches from two clients. The first stops on entering MockStore.`method`. With `held` it is inside
+    the store's lock there, so the second must wait for it; otherwise the second finishes before the first goes on."""
+    store = app.extensions["resumedb_store"]
+    real, entered, go_on, answers = getattr(type(store), method), threading.Event(), threading.Event(), {}
+
+    def paused(self, *args, **kwargs):
+        if threading.current_thread().name == "first" and not entered.is_set():
+            entered.set()
+            assert go_on.wait(10)
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(type(store), method, paused)
+    clients = {n: as_role(app.test_client(), "uploader") for n in ("first", "second")}
+
+    def send(item):
+        name = threading.current_thread().name
+        answers[name] = statuses(post(clients[name], item))
+    a = threading.Thread(target=send, args=(first,), name="first")
+    b = threading.Thread(target=send, args=(second,), name="second")
+    a.start()
+    assert entered.wait(10)
+    b.start()
+    b.join(0.3 if held else 10)
+    waiting = b.is_alive()
+    go_on.set()
+    a.join(10)
+    b.join(10)
+    assert waiting == held and not a.is_alive() and not b.is_alive()
+    return answers["first"], answers["second"]
+
+
+def check_intact(store, count):
+    """Every upload has its person, its own bytes and hash, and there is nothing left over."""
+    resumes = uploaded(store)
+    assert len(resumes) == count
+    for r in resumes:
+        assert store.get_person(r.person_id).email.lower() == r.email.lower()
+        assert store.file_hash(r.id) == hashlib.sha256(store.get_resume_file(r.id).data).hexdigest()
+    db = json.load(open(store.db_path))
+    ids = {r["id"] for r in db["resumes"]}
+    assert set(db["file_hashes"]) == ids == set(os.listdir(store.files_dir))
+    emails = [p["email"].lower() for p in db["people"]]
+    assert len(emails) == len(set(emails))
+    return resumes
+
+
+@pytest.mark.parametrize("email", ["shared@example.com", "other@example.com"])
+def test_losing_a_duplicate_race_does_not_touch_the_winner(app, store, monkeypatch, email):
+    same = pdf("Ann Fake")
+    answers = run_pair(app, monkeypatch, "add_upload", entry("Ann Fake", same, email=email),
+                       entry("Ann Fake", same, email="shared@example.com"), held=False)
+    assert answers == (["duplicate"], ["stored"])
+    [kept] = check_intact(store, 1)
+    assert kept.email == "shared@example.com" and store.get_resume_file(kept.id).data == same
+    assert email == kept.email or store.find_person_by_email(email) is None
+
+
+def test_identical_bytes_while_the_first_is_being_saved(app, store, monkeypatch):
+    same = pdf("Ann Fake")
+    answers = run_pair(app, monkeypatch, "_write_file", entry("Ann Fake", same), entry("Ann Fake", same), held=True)
+    assert answers == (["stored"], ["duplicate"])
+    check_intact(store, 1)
+
+
+@pytest.mark.parametrize("method,held", [("add_upload", False), ("_write_file", True)])
+def test_simultaneous_changed_files_of_one_person_are_two_versions(app, client, store, monkeypatch, method, held):
+    answers = run_pair(app, monkeypatch, method, entry("Ann Fake", pdf("Ann Fake", extra="One")),
+                       entry("Ann Fake", pdf("Ann Fake", extra="Two")), held)
+    assert answers == (["stored"], ["stored"])
+    new, old = check_intact(store, 2)
+    assert new.person_id == old.person_id and new.uploaded_at > old.uploaded_at
+    as_role(client, "recruiter")
+    page = client.get(f"/recruiter/resumes/{old.id}").get_data(as_text=True)
+    assert "view the latest version" in page and new.id in page and "Possible duplicate" not in page
+
+
+@pytest.mark.parametrize("method,held", [("add_upload", False), ("_write_file", True)])
+def test_failed_save_leaves_the_other_upload_and_its_person_alone(app, store, monkeypatch, method, held):
+    real_write, same = type(store)._write, pdf("Ann Fake")
+
+    def write(self, db):                                     # a full disk, after this upload's file was written
+        if any(r["filename"] == "fails.pdf" for r in db["resumes"]):
+            raise OSError("disk full")
+        real_write(self, db)
+    monkeypatch.setattr(type(store), "_write", write)
+    answers = run_pair(app, monkeypatch, method, entry("Ann Fake", filename="fails.pdf"), entry("Ann Fake", same), held)
+    assert answers == (["error"], ["stored"])
+    [kept] = check_intact(store, 1)
+    assert store.get_resume_file(kept.id).data == same
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_file_or_record_failure_changes_nothing(uploader, store, monkeypatch, known):
+    if known:
+        post(uploader, entry("Ann Fake"))
+    before, folders = open(store.db_path, "rb").read(), set(os.listdir(store.files_dir))
+    real = type(store)._write_file
+    broken = {"_write_file": lambda self, *a: (real(self, *a), 1 / 0), "_write": lambda self, db: 1 / 0}
+    for method, replacement in broken.items():
+        with monkeypatch.context() as m:
+            m.setattr(type(store), method, replacement)
+            assert statuses(post(uploader, entry("Ann Fake", pdf("Ann Fake", extra="Changed")))) == ["error"]
+            assert single(uploader, pdf("Ann Fake", extra="Changed")).status_code == 503
+        assert open(store.db_path, "rb").read() == before and set(os.listdir(store.files_dir)) == folders
+
+
+def test_simultaneous_identical_single_uploads_are_stored_once(app, store, monkeypatch):
+    same = pdf("Ann Fake")
+    real = type(store).resumes_with_file
+    calls = []
+    # Both requests look before either has stored: the answer has to come from the store's own check.
+    monkeypatch.setattr(type(store), "resumes_with_file", lambda self, sha: calls.append(1) or ([] if len(calls) in (1, 3) else real(self, sha)))
+    codes = [single(as_role(app.test_client(), "uploader"), same).status_code for _ in range(2)]
+    assert codes == [302, 409]
+    check_intact(store, 1)

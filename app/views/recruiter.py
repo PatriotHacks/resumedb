@@ -17,7 +17,7 @@ from markupsafe import Markup, escape
 from app.auth import current_identity, require_role
 from app.data import NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
-from app.services.duplicates import possible_duplicates
+from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching.text import skill_aliases
 from app.services.resume_fields import find_education
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
@@ -188,13 +188,11 @@ VIEWABLE = {"pdf": "pdf", "docx": "docx"}
 
 
 def _newer_version(resume: Resume, everyone):
-    """The newest *other* record from the same person that was uploaded after this
+    """The newest *other* version (same email and name) that was uploaded after this
     one, or None. Used only to offer a clearly labelled link: a record's text,
     preview and download always belong to that record's own submission."""
-    if not resume.person_id:
-        return None
     newer = [r for r in everyone
-             if r.person_id == resume.person_id and r.id != resume.id and r.uploaded_at > resume.uploaded_at]
+             if is_version_of(resume, r) and r.id != resume.id and r.uploaded_at > resume.uploaded_at]
     return max(newer, key=lambda r: r.uploaded_at) if newer else None
 
 
@@ -228,7 +226,7 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
     duplicates = possible_duplicates(resume, everyone)
     listed = {resume.id} | {other.id for other, _ in duplicates}
     duplicates += [(r, "identical file") for r in store.resumes_with_file(store.file_hash(resume.id))
-                   if r.id not in listed]
+                   if r.id not in listed and not is_version_of(resume, r)]
     doc_kind, doc_reason = "", ""
     if info is None:
         doc_reason = "No original file was stored for this resume, so its text is shown instead."

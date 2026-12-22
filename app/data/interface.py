@@ -87,9 +87,15 @@ class DataStore(ABC):
         agree while others change the data. A page out of range becomes the nearest one that exists."""
 
     @abstractmethod
-    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None, unique_file: bool = False) -> Resume:
-        """Store a resume and, optionally, its original file. With `unique_file`, raises DuplicateFile and
-        stores nothing if any record already has the same bytes; the check and the write are one step."""
+    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
+        """Store a resume and, optionally, its original file."""
+
+    @abstractmethod
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+        """Store an uploaded resume and its file, linked to the person with its email. That person is created
+        if there is none; an existing one is never changed. With `unique_file`, raises DuplicateFile if any
+        record already has the same bytes. All of it is one atomic step: on any error nothing is stored, and
+        nothing that another upload stored or uses is touched."""
 
     @abstractmethod
     def file_hash(self, resume_id: str) -> str:

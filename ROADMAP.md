@@ -3,7 +3,7 @@
 ## Status
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management) and 6B (shortlists and
-comparisons) are complete. Phase 6C is implemented and awaits independent verification. The app is not ready for real candidate data; see
+comparisons) are complete. Phase 6C is implemented and awaits independent re-verification. The app is not ready for real candidate data; see
 "Before real resumes are used" in the [README](README.md).
 
 ## Completed
@@ -24,7 +24,7 @@ comparisons) are complete. Phase 6C is implemented and awaits independent verifi
 
 ## Upcoming
 
-**Phase 6C, bulk resume uploads and duplicate detection** (implemented on the mock store, awaiting independent verification)
+**Phase 6C, bulk resume uploads and duplicate detection** (implemented on the mock store; audit findings 6C-1 to 6C-3 fixed, awaiting re-verification)
 
 - Up to 20 PDF or Word files in one batch, each with its candidate's name and email, with a result per file. 10 MB per file, 50 MB together.
 - Byte-identical files found by SHA-256, within a batch and against the library.

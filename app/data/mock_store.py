@@ -206,26 +206,37 @@ class MockStore(DataStore):
             json.dump({"filename": safe, "content_type": file.content_type}, f)
         return safe
 
-    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None, unique_file: bool = False) -> Resume:
+    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
         """All or nothing: if the record can't be written, the file written for it
         is removed too, so a failed submission leaves nothing visible or downloadable."""
         with self._lock:
-            sha256 = hashlib.sha256(file.data).hexdigest() if file is not None else ""
-            if unique_file and self.resumes_with_file(sha256):
+            return self._save_resume(self._read(), resume, file)
+
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+        with self._lock:
+            if unique_file and self.resumes_with_file(hashlib.sha256(file.data).hexdigest()):
                 raise DuplicateFile("this file is already stored")
-            try:
-                if file is not None:
-                    safe = self._write_file(resume.id, file)
-                    resume.filename = resume.filename or safe
-                db = self._read()
-                if sha256:
-                    db["file_hashes"][resume.id] = sha256
-                db["resumes"].append(resume.to_dict())
-                self._write(db)
-            except BaseException:
-                shutil.rmtree(os.path.join(self.files_dir, resume.id), ignore_errors=True)
-                raise
-            return resume
+            db = self._read()
+            person = self.find_person_by_email(resume.email)
+            if person is None:                       # saved by the same write as the resume, so never on its own
+                person = Person(name=resume.candidate_name.strip(), email=resume.email.strip())
+                db["people"].append(person.to_dict())
+            resume.person_id = person.id
+            return self._save_resume(db, resume, file)
+
+    def _save_resume(self, db: dict, resume: Resume, file: Optional[StoredFile]) -> Resume:
+        """Write the file and then `db` with the resume added. The caller holds the lock."""
+        try:
+            if file is not None:
+                safe = self._write_file(resume.id, file)
+                resume.filename = resume.filename or safe
+                db["file_hashes"][resume.id] = hashlib.sha256(file.data).hexdigest()
+            db["resumes"].append(resume.to_dict())
+            self._write(db)
+        except BaseException:
+            shutil.rmtree(os.path.join(self.files_dir, resume.id), ignore_errors=True)
+            raise
+        return resume
 
     def file_hash(self, resume_id: str) -> str:
         return self._read()["file_hashes"].get(resume_id, "")

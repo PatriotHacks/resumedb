@@ -55,16 +55,18 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 
 - File type is checked from the bytes. Encrypted, image-only, corrupt and mislabelled files are rejected.
 - Pages, text length, unpacked Word size, compression ratio, zip entries and parsing time are bounded (`app/services/parsing.py`).
-- A failed save removes the file and any person created for the upload. Files without records are never served and are removed at
+- A failed save leaves no file, record or new person behind. Files without records are never served and are removed at
   startup.
 - PDF.js runs with `isEvalSupported: false`. Word output is cleaned and shown in a sandboxed frame. The detail page has a strict
   Content-Security-Policy.
 
 - Bulk uploads go through the same checks, one file at a time. The larger request limit applies to that page only, and only for roles
   allowed to use it. Each file is stored completely or not at all, whatever happens to the others.
-- Identical files are found by SHA-256, kept apart from the resume record so engines never receive it. In a batch, the check and the write are one step.
+- Identical files are found by SHA-256, kept apart from the resume record so engines never receive it. The duplicate
+  check, finding or creating the person, and saving the file and record are one store operation, so simultaneous uploads can't undo each other.
 - Possible-duplicate warnings about the library are shown to recruiters and admins only. An uploader who submits a file that is already
-  stored learns that the exact file is known, but not under whose name.
+  stored learns that the exact file is known, but not whether the details they typed match the record. Storing it again with corrected
+  details is for admins only.
 
 **Limit.** A phone number is read from the resume text, so a shared or referee's number can cause a false warning, and a person with a new
 email and phone number is not recognised. A re-saved copy of the same document has different bytes and is stored as a new version.
