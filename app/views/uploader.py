@@ -4,27 +4,36 @@ Flow (POST/redirect/GET):
   GET  /upload/       -> the form
   POST /upload/       -> validate, extract text + fields, store, redirect
   GET  /upload/done   -> confirmation of what was stored
+  GET  /upload/bulk   -> the form for up to MAX_BATCH_FILES files
+  POST /upload/bulk   -> the same steps for each file, then a result per file
 
 Uploading again simply adds another resume record (a newer version).
 """
 from __future__ import annotations
 
+import hashlib
+import time
+from collections import Counter
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
 from app import safelog
-from app.auth import require_role
-from app.data import NotFound, get_store
+from app.auth import current_role, require_role
+from app.data import DuplicateFile, NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
+from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.resume_fields import extract_fields
-from app.validation import MAX_HEADLINE, email_error, filename_error, name_error
+from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
 
 # Session key holding the id of the resume this browser just uploaded, so the
 # confirmation page only ever shows the visitor their own upload.
 _LAST_UPLOAD_KEY = "uploader_last_resume_id"
+
+_ALREADY_STORED = ("This exact file was uploaded before, so it was not stored again. To correct the name or email it was "
+                   "stored with, use the single upload.")
 
 UPLOAD_TYPES = {"pdf", "docx"}  # file types candidates may upload
 
@@ -76,43 +85,40 @@ def index():
 
     filename = upload.filename
     data = upload.read()
+    store = get_store()
     try:
-        # Resumes must be a real document (PDF or .docx), checked from the file's own
-        # bytes, and within the parsing limits. Nothing is stored until this passes.
-        file_type = parsing.file_type_for(filename, allowed=tuple(UPLOAD_TYPES))
-        text = parsing.extract_text(filename, data, limits=parsing.ParseLimits.from_config(current_app.config),
-                                    allowed=tuple(UPLOAD_TYPES))
+        resume = _read_resume(form, filename, data)
+        copies = store.resumes_with_file(hashlib.sha256(data).hexdigest())
+        if any(is_version_of(resume, c) and resume.headline == c.headline for c in copies):
+            flash("This exact resume is already stored with the same details, so nothing was added.", "info")
+            return show_form_again()[0], 409
+        _store_resume(store, resume, data)
     except parsing.UnsupportedFile as exc:
         flash(str(exc), "error")
         return show_form_again()
-
-    store = get_store()
-    # Reuse the existing person for this email (never change their role).
-    person = store.find_person_by_email(form["email"])
-    created_person = person is None
-    try:
-        if created_person:
-            person = store.add_person(form["name"], form["email"], Role.UPLOADER)
-        resume = _save_resume(store, person, form, filename, file_type, text, data)
     except Exception as exc:
-        # Leave nothing half-saved: a person created just for this upload goes too.
-        if created_person and person is not None:
-            try:
-                store.remove_person(person.id)
-            except Exception as rollback:
-                safelog.event("upload_rollback_failed", error=type(rollback).__name__, at=safelog.error_at(rollback))
         safelog.event("upload_save_failed", error=type(exc).__name__, at=safelog.error_at(exc))
         flash("We couldn't save your resume because of a problem on our side. Nothing was stored; please try again.", "error")
         return show_form_again()[0], 503
 
     session[_LAST_UPLOAD_KEY] = resume.id
     flash("Thanks! Your resume was uploaded.", "success")
+    if copies:
+        # Kept as before, so someone can correct a mistyped name or email by uploading the file again.
+        flash("The same file was uploaded before with different details. Both records are kept.", "info")
     return redirect(url_for("uploader.done"))
 
 
-def _save_resume(store, person, form, filename, file_type, text, data):
+def _read_resume(form, filename, data) -> Resume:
+    """The parsed upload, not yet stored. Raises UnsupportedFile.
+
+    Resumes must be a real document (PDF or .docx), checked from the file's own bytes, and within
+    the parsing limits. Nothing is stored until this passes."""
+    file_type = parsing.file_type_for(filename, allowed=tuple(UPLOAD_TYPES))
+    text = parsing.extract_text(filename, data, limits=parsing.ParseLimits.from_config(current_app.config),
+                                allowed=tuple(UPLOAD_TYPES))
     fields = extract_fields(text, headline=form["headline"], name=form["name"])
-    resume = Resume(
+    return Resume(
         candidate_name=form["name"],
         email=form["email"],
         text=text,
@@ -121,14 +127,127 @@ def _save_resume(store, person, form, filename, file_type, text, data):
         headline=fields.headline,
         skills=fields.skills,
         years_experience=fields.years_experience,
-        person_id=person.id,
         filename=filename,
         file_type=file_type,
         source="upload",
     )
-    return store.add_resume(resume, StoredFile(filename, parsing.CONTENT_TYPES[file_type], data))
 
 
+def _store_resume(store, resume: Resume, data: bytes, unique_file: bool = False) -> None:
+    """Store the resume, its file and, if the email is new, its person: all or nothing."""
+    person, created_person = None, False
+    try:
+        # Reuse the existing person for this email (never change their role).
+        person = store.find_person_by_email(resume.email)
+        if person is None:
+            person = store.add_person(resume.candidate_name, resume.email, Role.UPLOADER)
+            created_person = True
+        resume.person_id = person.id
+        store.add_resume(resume, StoredFile(resume.filename, parsing.CONTENT_TYPES[resume.file_type], data),
+                         unique_file=unique_file)
+    except Exception:
+        # Leave nothing half-saved: a person created just for this upload goes too.
+        if created_person:
+            try:
+                store.remove_person(person.id)
+            except Exception as rollback:
+                safelog.event("upload_rollback_failed", error=type(rollback).__name__, at=safelog.error_at(rollback))
+        raise
+
+
+# ---- Several resumes at once ------------------------------------------------
+@bp.route("/bulk", methods=["GET", "POST"])
+@require_role(Role.UPLOADER)
+def bulk():
+    """Each file comes with its own name and email, in the same order. Files are handled one at a time,
+    exactly like a single upload, and one that fails doesn't affect the others."""
+    limits = {"max_files": MAX_BATCH_FILES, "max_file_mb": current_app.config["MAX_CONTENT_LENGTH"] // 1024 ** 2,
+              "max_batch_mb": current_app.config["BATCH_MAX_BYTES"] // 1024 ** 2}
+    if request.method == "GET":
+        return render_template("uploader/bulk.html", title="Upload several resumes", **limits)
+
+    uploads = request.files.getlist("resumes")
+    names, emails = request.form.getlist("name"), request.form.getlist("email")
+    problem = ""
+    if not any(f.filename for f in uploads):
+        problem = "Please choose at least one PDF or Word (.docx) file."
+    elif len(uploads) > MAX_BATCH_FILES:
+        problem = (f"You chose {len(uploads)} files; one batch can have at most {MAX_BATCH_FILES}. "
+                   "Nothing was stored. Please upload them in smaller batches.")
+    elif not len(uploads) == len(names) == len(emails):
+        # Never guess which name belongs to which file.
+        problem = "Every file needs its own name and email. Nothing was stored. Please choose the files again."
+    if problem:
+        flash(problem, "error")
+        return render_template("uploader/bulk.html", title="Upload several resumes", **limits), 400
+
+    store = get_store()
+    stop_at = time.monotonic() + current_app.config["BATCH_MAX_SECONDS"]
+    results, stored = [], []
+    for upload, name, email in zip(uploads, names, emails):
+        form = {"name": name.strip(), "email": email.strip(), "headline": ""}
+        if time.monotonic() > stop_at:
+            status, message, resume = "error", "Not processed: this batch took too long. Please upload this file again.", None
+        else:
+            status, message, resume = _process_file(store, form, upload, stored)
+        results.append({"filename": upload.filename, "name": form["name"], "status": status, "message": message,
+                        "resume": resume, "duplicates": []})
+        if resume is not None:
+            stored.append(resume)
+
+    is_admin = current_role() == Role.ADMIN
+    check_failed = False
+    if stored:
+        try:
+            # Uploaders are only warned about records within their own batch. A warning about the library would
+            # tell anyone who types an email or phone number whether that person is in it.
+            pool = store.list_resumes() if is_admin else stored
+            for row in results:
+                if row["resume"] is not None:
+                    row["duplicates"] = possible_duplicates(row["resume"], pool)
+                    row["newer_version"] = any(is_version_of(row["resume"], r) and r.uploaded_at < row["resume"].uploaded_at
+                                               for r in pool)
+        except Exception as exc:                 # the files are stored: say so rather than fail the page
+            safelog.event("duplicate_check_failed", error=type(exc).__name__, at=safelog.error_at(exc))
+            check_failed = True
+    # Shown directly, not after a redirect: the results hold names that don't belong in the session cookie,
+    # and sending the same batch again stores nothing new.
+    counts = Counter(row["status"] for row in results)
+    return render_template("uploader/bulk_done.html", title="Upload results", results=results, counts=counts,
+                           is_admin=is_admin, check_failed=check_failed)
+
+
+def _process_file(store, form, upload, stored):
+    """(status, message, resume or None) for one file of a batch. Never raises."""
+    try:
+        errors = [e for e in (
+            name_error(form["name"], required_message="Please enter this candidate's full name."),
+            email_error(form["email"], required_message="Please enter this candidate's email address."),
+            filename_error(upload.filename) if upload.filename else "No file was chosen.",
+        ) if e]
+        limit = current_app.config["MAX_CONTENT_LENGTH"]
+        data = upload.read(limit + 1)
+        if len(data) > limit:
+            errors.append(f"This file is too large (max {limit // 1024 ** 2} MB).")
+        if errors:
+            return "rejected", " ".join(errors), None
+        sha256 = hashlib.sha256(data).hexdigest()
+        copies = {r.id for r in store.resumes_with_file(sha256)}
+        if copies:                               # before parsing, which is the slow part
+            twin = next((r for r in stored if r.id in copies), None)
+            if twin is not None:
+                return "duplicate", f"Same file as “{twin.filename}” in this batch, so it was stored only once.", None
+            return "duplicate", _ALREADY_STORED, None
+        resume = _read_resume(form, upload.filename, data)
+        _store_resume(store, resume, data, unique_file=True)
+        return "stored", "", resume
+    except parsing.UnsupportedFile as exc:
+        return "rejected", str(exc), None
+    except DuplicateFile:                        # stored by someone else since the check above
+        return "duplicate", _ALREADY_STORED, None
+    except Exception as exc:
+        safelog.event("batch_file_failed", error=type(exc).__name__, at=safelog.error_at(exc))
+        return "error", "This file couldn't be saved because of a problem on our side. Please try it again.", None
 
 
 @bp.route("/done", methods=["GET"])

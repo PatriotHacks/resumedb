@@ -46,9 +46,22 @@ corner to preview each role:
 
 | Role | Lands on | Can do |
 |---|---|---|
-| **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it |
+| **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Several resumes** can be uploaded at once at `/upload/bulk` |
 | **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description and get the top 5 |
 | **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+
+### Several resumes at once, and duplicates
+
+- `/upload/bulk` (uploaders and admins) takes up to 20 files. Each file needs the name and email of its candidate; they are never
+  guessed. Files are checked and stored one at a time like single uploads, and the page reports **stored**, **duplicate**, **rejected**
+  or **error** for each. One bad file doesn't stop the others. The page needs JavaScript; the single upload doesn't.
+- **Identical files** are found by SHA-256. A batch stores a file only once, and not at all if it is already in the library. A single
+  upload is refused only if the file, name, email and headline are all unchanged, so a mistyped name or email can be corrected; both records stay.
+- **A changed file with the same name and email** is a newer version, as before.
+- **Possible duplicates** are flagged when two records share an email but not a name, or a phone number but not an email. The same name
+  alone is never a reason. Recruiters and admins see the warning on the profile. Uploaders are only warned about files in their own
+  batch, so the form can't be used to find out who is in the library.
+- Nothing is ever merged, overwritten or deleted automatically.
 
 ### Filters, tags and notes
 
@@ -484,7 +497,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 
 | Input | Limit |
 |---|---|
-| Any request body (uploads) | 10 MB (413 page) |
+| Any request body (uploads) | 10 MB (413 page), except a bulk upload |
+| Bulk upload | 20 files, 10 MB each, 50 MB together; no new file is started after 60 seconds (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
 | Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
 | Uploaded files | type, pages, text and unpacked-size limits above; file name 255 characters |
 | Names / emails / headline | 120 / 254 / 120 characters |

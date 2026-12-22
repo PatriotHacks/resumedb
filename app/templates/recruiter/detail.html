@@ -5,6 +5,18 @@
 <p class="rec-back">{% if origin %}<a href="{{ url_for('recruiter.shortlist', shortlist_id=origin.id, **dict(args, shortlist=None)) }}">&larr; Back to shortlist “{{ origin.name }}”</a> · {% endif %}<a href="{{ url_for('recruiter.library', **dict(args, shortlist=None)) }}">&larr; Back to library</a>
   {%- if args.compare %} · <a href="{{ url_for('recruiter.compare', **args) }}">View comparison</a>{% endif %}</p>
 
+  {% if duplicates %}
+  <div class="flash flash-info rec-dupes">
+    <strong>Possible duplicate.</strong> Please check; nothing was merged or changed.
+    <ul>
+      {% for other, reason in duplicates[:10] %}
+      <li><a href="{{ url_for('recruiter.resume_detail', resume_id=other.id, **args) }}">{{ other.candidate_name }}</a>
+        ({{ other.email or "no email" }}), uploaded {{ other.uploaded_at[:10] }}: {{ reason }}</li>
+      {% endfor %}
+    </ul>
+    {% if duplicates|length > 10 %}<p>And {{ duplicates|length - 10 }} more.</p>{% endif %}
+  </div>
+  {% endif %}
 <div class="card rec-profile rise-in">
   <div class="rec-profile-head">
     <div class="rec-avatar" aria-hidden="true">{{ icon("file", 26) }}</div>

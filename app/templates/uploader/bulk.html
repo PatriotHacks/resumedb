@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Upload several resumes{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
+{% block content %}
+<div class="center-page">
+  <div class="center-col">
+  <p class="welcome-back"><a href="{{ url_for('uploader.index') }}">&larr; Upload a single resume</a></p>
+  <div class="card center-card uploader">
+    <div class="up-head">
+      <span class="up-badge" aria-hidden="true">{{ icon("upload", 26) }}</span>
+      <h1>Upload several resumes</h1>
+      <p class="muted">Choose the files, then enter the name and email of the person each resume belongs to.
+        A file that can't be read doesn't stop the others.</p>
+    </div>
+    <noscript><p class="flash flash-info">This page needs JavaScript to ask for a name and email per file.
+      Without it, please <a href="{{ url_for('uploader.index') }}">upload one resume at a time</a>.</p></noscript>
+    <form class="stack" method="post" enctype="multipart/form-data" data-busy-submit
+          action="{{ url_for('uploader.bulk') }}">{{ csrf_field() }}
+      <div class="field">
+        <label for="resumes">Resume files</label>
+        <div class="dropzone" data-dropzone>
+          <input type="file" id="resumes" name="resumes" required multiple
+                 data-max-files="{{ max_files }}" data-max-file-mb="{{ max_file_mb }}" data-max-batch-mb="{{ max_batch_mb }}"
+                 aria-describedby="resumes-hint resumes-chosen"
+                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          <div class="dropzone-body" aria-hidden="true">
+            <span class="dropzone-icon">{{ icon("file", 30) }}</span>
+            <p class="dropzone-title">Drag and drop the resumes here</p>
+            <p class="dropzone-sub">or <span class="dropzone-browse">browse your files</span></p>
+          </div>
+          <p class="dropzone-file" id="resumes-chosen" data-dropzone-file aria-live="polite"></p>
+        </div>
+        <span class="muted hint" id="resumes-hint">PDF or .docx. Up to {{ max_files }} files, {{ max_file_mb }} MB each,
+          {{ max_batch_mb }} MB together. Choosing again replaces the list.</span>
+      </div>
+      <div class="stack" data-file-rows></div>
+      <template data-file-row>
+        <fieldset class="up-file">
+          <legend></legend>
+          <div class="up-grid">
+            <div class="field"><label>Full name</label>
+              <input type="text" name="name" required maxlength="120" autocomplete="off"></div>
+            <div class="field"><label>Email</label>
+              <input type="email" name="email" required maxlength="254" autocomplete="off"></div>
+          </div>
+        </fieldset>
+      </template>
+      <div class="up-submit"><button class="btn" type="submit">{{ icon("upload", 18) }}Upload resumes</button></div>
+      <p class="muted up-more" data-busy-status role="status" hidden>Uploading and reading the files. Please keep this page open.</p>
+    </form>
+  </div>
+  </div>
+</div>
+{% endblock %}

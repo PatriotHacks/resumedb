@@ -17,6 +17,7 @@ from markupsafe import Markup, escape
 from app.auth import current_identity, require_role
 from app.data import NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
+from app.services.duplicates import possible_duplicates
 from app.services.matching.text import skill_aliases
 from app.services.resume_fields import find_education
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
@@ -186,13 +187,13 @@ FILE_CSP = "default-src 'none'; sandbox"
 VIEWABLE = {"pdf": "pdf", "docx": "docx"}
 
 
-def _newer_version(resume: Resume):
+def _newer_version(resume: Resume, everyone):
     """The newest *other* record from the same person that was uploaded after this
     one, or None. Used only to offer a clearly labelled link: a record's text,
     preview and download always belong to that record's own submission."""
     if not resume.person_id:
         return None
-    newer = [r for r in get_store().list_resumes()
+    newer = [r for r in everyone
              if r.person_id == resume.person_id and r.id != resume.id and r.uploaded_at > resume.uploaded_at]
     return max(newer, key=lambda r: r.uploaded_at) if newer else None
 
@@ -223,6 +224,11 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
     # fetches the bytes on demand from the file route.
     info = store.get_resume_file_info(resume.id)
     lists = store.list_shortlists()
+    everyone = store.list_resumes()
+    duplicates = possible_duplicates(resume, everyone)
+    listed = {resume.id} | {other.id for other, _ in duplicates}
+    duplicates += [(r, "identical file") for r in store.resumes_with_file(store.file_hash(resume.id))
+                   if r.id not in listed]
     doc_kind, doc_reason = "", ""
     if info is None:
         doc_reason = "No original file was stored for this resume, so its text is shown instead."
@@ -235,7 +241,7 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
         "recruiter/detail.html", title=resume.candidate_name,
         resume=resume, q=q, has_file=info is not None,
         doc_file={"filename": info[0]} if info else None, doc_kind=doc_kind, doc_reason=doc_reason,
-        newer_version=_newer_version(resume),
+        newer_version=_newer_version(resume, everyone), duplicates=duplicates,
         highlighted_text=highlight(resume.text, q), args=args, origin=_origin(args),
         tags=store.get_tags([resume.id])[resume.id], all_tags=store.list_tags(), notes=store.list_notes(resume.id),
         shortlists=lists, member_of=[s.id for s in lists if resume.id in s.resume_ids], max_tag=MAX_TAG, max_note=MAX_NOTE, **form_state), status)

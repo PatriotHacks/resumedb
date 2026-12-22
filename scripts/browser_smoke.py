@@ -69,6 +69,31 @@ def main():
             page.wait_for_url("**/upload/done")
             check(True, f"uploaded {name} through the uploader page")
 
+        # Several files at once: one name and email each, limits checked before sending, a result per file.
+        bulk_errors = []
+        page.on("pageerror", lambda e: bulk_errors.append(str(e)))
+        page.set_viewport_size({"width": 320, "height": 700})
+        page.goto(base + "/upload/")
+        page.click("text=Upload up to 20 at once")
+        octet = "application/octet-stream"
+        page.set_input_files("#resumes", files=[{"name": f"many-{i}.pdf", "mimeType": octet, "buffer": b"x"} for i in range(21)])
+        check("at most 20 files" in page.inner_text("#resumes-chosen") and page.locator(".up-file").count() == 0
+              and not page.evaluate("document.getElementById('resumes').checkValidity()"), "21 files are stopped before sending")
+        page.set_input_files("#resumes", files=[
+            {"name": "bea.pdf", "mimeType": octet, "buffer": make_pdf(TEXT.replace("Vera", "Bea").replace("9999", "7777"))},
+            {"name": "broken-" + "w" * 60 + ".pdf", "mimeType": octet, "buffer": b"not a pdf"},
+            {"name": "vera-again.pdf", "mimeType": octet, "buffer": files["vera.pdf"]}])
+        for i, who in enumerate(("Bea", "Broken", "Vera")):
+            page.locator(".up-file").nth(i).get_by_label("Full name").fill(who + " Viewer")
+            page.locator(".up-file").nth(i).get_by_label("Email").fill(who.lower() + "@example.com")
+        form_fits = page.evaluate("document.documentElement.scrollWidth <= 320")
+        page.click("button[type=submit]")
+        page.wait_for_selector(".up-results")
+        statuses = page.locator(".up-status").all_inner_texts()
+        check(statuses == ["Stored", "Rejected", "Duplicate"], f"a mixed batch reports each file {statuses}")
+        check(form_fits and page.evaluate("document.documentElement.scrollWidth <= 320") and not bulk_errors,
+              f"bulk form and results fit a 320 px screen, no page errors {bulk_errors[:2]}")
+
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         switch_role(ctx, base, "recruiter")
         pg = ctx.new_page()

@@ -14,6 +14,7 @@ MAX_EMAIL = 254
 MAX_HEADLINE = 120
 MAX_QUERY = 200            # search boxes (library, resume highlight, admin filter): longer input is cut
 MAX_FILENAME = 255         # uploaded file names
+MAX_BATCH_FILES = 20       # resumes in one bulk upload
 MAX_TAG = 40               # one candidate tag
 MAX_TAGS = 20              # tags on one candidate, and tags in one library filter
 MAX_NOTE = 4000            # one recruiter note

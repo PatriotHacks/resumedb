@@ -42,6 +42,11 @@ create table if not exists resumes (
 
 create index if not exists resumes_search_idx on resumes using gin (search);
 
+-- SHA-256 of the original file, to find byte-identical uploads. Null when there is no file or it has not been
+-- hashed yet. Not unique: the same file may be stored again on purpose with corrected details.
+alter table resumes add column if not exists file_sha256 text check (file_sha256 ~ '^[0-9a-f]{64}$');
+create index if not exists resumes_file_sha256_idx on resumes (file_sha256);
+
 -- Recruiter tags and notes. They are kept out of `resumes` on purpose: matching engines are given
 -- data built from that table only. Both go when the resume is deleted.
 create table if not exists resume_tags (

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Upload results{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}">{% endblock %}
+{% set labels = {"stored": "Stored", "duplicate": "Duplicate", "rejected": "Rejected", "error": "Error"} %}
+{% block content %}
+<div class="center-page">
+  <div class="card center-card uploader">
+    <div class="up-head">
+      <h1>Upload results</h1>
+      <p role="status">{% for key, label in labels.items() if counts[key] %}{{ counts[key] }} {{ label|lower }}{{ "" if loop.last else ", " }}{% endfor %}.</p>
+    </div>
+    {% if check_failed %}
+    <p class="flash flash-info">The files marked as stored are saved, but we couldn't check them for possible duplicates.</p>
+    {% endif %}
+    <ol class="up-results">
+      {% for row in results %}
+      <li class="up-result up-{{ row.status }}">
+        <p><strong class="up-status">{{ labels[row.status] }}</strong> <span class="up-filename">{{ row.filename or "No file" }}</span></p>
+        {% if row.resume %}
+        <p>For {% if is_admin %}<a href="{{ url_for('recruiter.resume_detail', resume_id=row.resume.id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}
+          ({{ row.resume.email }}){{ ", as a newer version of their resume" if row.newer_version }}.</p>
+        {% else %}
+        <p>{{ row.message }}</p>
+        {% endif %}
+        {% if row.duplicates %}
+        <div class="up-warning"><strong>Possible duplicate.</strong> Both records are kept; please check:
+          <ul>
+          {% for other, reason in row.duplicates[:5] %}
+            <li>{% if is_admin %}<a href="{{ url_for('recruiter.resume_detail', resume_id=other.id) }}">{{ other.candidate_name }}</a> ({{ other.email or "no email" }}){% else %}{{ other.candidate_name }}, “{{ other.filename }}”{% endif %}: {{ reason }}</li>
+          {% endfor %}
+          </ul>
+          {% if row.duplicates|length > 5 %}<p>And {{ row.duplicates|length - 5 }} more, listed on the profile.</p>{% endif %}
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="up-submit"><a class="btn btn-secondary" href="{{ url_for('uploader.bulk') }}">Upload more resumes</a></p>
+  </div>
+</div>
+{% endblock %}

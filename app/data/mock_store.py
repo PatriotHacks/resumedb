@@ -5,6 +5,7 @@ process-local lock, no encryption, no access control.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -14,7 +15,7 @@ from typing import Dict, List, Optional, Tuple
 
 from app.validation import MAX_SHORTLIST, MAX_TAGS
 
-from .interface import DataStore, LastAdminError, NotFound
+from .interface import DataStore, DuplicateFile, LastAdminError, NotFound
 from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile, utc_now
 
 
@@ -31,6 +32,7 @@ class MockStore(DataStore):
                 from app.seed import seed_store
                 seed_store(self)
         self.purge_orphans()
+        self._hash_older_files()
 
     # ---- storage helpers ------------------------------------------------
     def _read(self) -> dict:
@@ -39,6 +41,7 @@ class MockStore(DataStore):
         db.setdefault("resume_tags", [])                 # files written before these existed
         db.setdefault("resume_notes", [])
         db.setdefault("shortlists", [])
+        db.setdefault("file_hashes", {})                 # resume id -> SHA-256; apart from the resume, like tags
         return db
 
     def _write(self, db: dict) -> None:
@@ -203,21 +206,52 @@ class MockStore(DataStore):
             json.dump({"filename": safe, "content_type": file.content_type}, f)
         return safe
 
-    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
+    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None, unique_file: bool = False) -> Resume:
         """All or nothing: if the record can't be written, the file written for it
         is removed too, so a failed submission leaves nothing visible or downloadable."""
         with self._lock:
+            sha256 = hashlib.sha256(file.data).hexdigest() if file is not None else ""
+            if unique_file and self.resumes_with_file(sha256):
+                raise DuplicateFile("this file is already stored")
             try:
                 if file is not None:
                     safe = self._write_file(resume.id, file)
                     resume.filename = resume.filename or safe
                 db = self._read()
+                if sha256:
+                    db["file_hashes"][resume.id] = sha256
                 db["resumes"].append(resume.to_dict())
                 self._write(db)
             except BaseException:
                 shutil.rmtree(os.path.join(self.files_dir, resume.id), ignore_errors=True)
                 raise
             return resume
+
+    def file_hash(self, resume_id: str) -> str:
+        return self._read()["file_hashes"].get(resume_id, "")
+
+    def resumes_with_file(self, sha256: str) -> List[Resume]:
+        hashes = self._read()["file_hashes"]
+        ids = [i for i, h in hashes.items() if h == sha256]
+        return sorted(self.get_resumes(ids), key=lambda r: (r.uploaded_at, r.id), reverse=True)
+
+    def _hash_older_files(self) -> None:
+        """Hash files stored before hashes were kept. Runs at startup; does nothing once all are done."""
+        with self._lock:
+            db = self._read()
+            found = {}
+            for r in db["resumes"]:
+                if r["id"] in db["file_hashes"]:
+                    continue
+                try:
+                    file = self.get_resume_file(r["id"])
+                except (OSError, ValueError, KeyError):    # an unreadable file must not stop the app
+                    continue
+                if file is not None:
+                    found[r["id"]] = hashlib.sha256(file.data).hexdigest()
+            if found:
+                db["file_hashes"].update(found)
+                self._write(db)
 
     def delete_resume(self, resume_id: str) -> None:
         with self._lock:
@@ -230,6 +264,7 @@ class MockStore(DataStore):
                 db[key] = [x for x in db[key] if x["resume_id"] != resume_id]
             for s in db["shortlists"]:
                 s["resume_ids"] = [i for i in s["resume_ids"] if i != resume_id]
+            db["file_hashes"].pop(resume_id, None)
             self._write(db)                       # the record goes first: nothing can reach the file now
             self._remove_files(resume_id)
 
@@ -296,6 +331,7 @@ class MockStore(DataStore):
                 except OSError:
                     pass
             r["filename"] = safe
+            db["file_hashes"][resume_id] = hashlib.sha256(file.data).hexdigest()
             self._write(db)
 
     # ---- tags -------------------------------------------------------------

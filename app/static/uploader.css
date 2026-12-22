@@ -69,3 +69,17 @@
   .summary dd { margin-bottom: .5rem; }
 }
 .center-col { width: 100%; max-width: 620px; }
+
+/* ---- Several resumes at once --------------------------------------------- */
+.dropzone:not(.has-file) .dropzone-file { color: var(--danger); }
+.up-more { text-align: center; margin: 1rem 0 0; }
+.up-file { border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem 1rem; margin: 0; min-width: 0; }
+.up-file legend { font-weight: 700; color: var(--navy); padding: 0 .35rem; overflow-wrap: anywhere; }
+.up-results { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .75rem; }
+.up-result { border: 1px solid var(--border); border-left: 4px solid var(--teal); border-radius: var(--radius); padding: .75rem 1rem; min-width: 0; overflow-wrap: anywhere; }
+.up-result p { margin: 0 0 .25rem; }
+.up-stored { border-left-color: var(--ok); }
+.up-rejected, .up-error { border-left-color: var(--danger); }
+.up-status { margin-right: .4rem; }
+.up-warning { margin-top: .5rem; padding: .5rem .75rem; background: var(--tint); border-radius: var(--radius); }
+.up-warning ul { margin: .25rem 0 0; padding-left: 1.1rem; }

@@ -76,7 +76,8 @@ class Resume:
     file_type: str = ""                    # "pdf" | "docx" | "text"
     source: str = "upload"                 # "upload" | "sample"
     id: str = field(default_factory=new_id)
-    uploaded_at: str = field(default_factory=utc_now)
+    # Microseconds: one batch can store two versions within a second, and the later one must sort as newer.
+    uploaded_at: str = field(default_factory=lambda: utc_now("microseconds"))
 
     def to_dict(self) -> dict:
         return asdict(self)

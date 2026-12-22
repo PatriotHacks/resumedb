@@ -15,6 +15,9 @@ Suggested mapping:
   people            -> table `people`
   resumes           -> table `resumes`
   original files    -> storage bucket `resumes`, path `<resume_id>/<filename>`
+  file hashes       -> column `resumes.file_sha256`, set with the file (drop it and `search` from a row before
+                       `Resume.from_dict`). For `unique_file`, take pg_advisory_xact_lock on the hash, then
+                       check and insert in that transaction; the column is not unique on purpose
   search_resumes    -> Postgres full-text search on a generated tsvector column; the filters are ordinary
                        WHERE conditions, shared with count_resumes so pages and totals agree
   search_page       -> rows and total from one statement or one repeatable-read transaction
@@ -78,7 +81,13 @@ class SupabaseStore(DataStore):
                     sort: str = "") -> Tuple[List[Resume], int, int]:
         raise NotImplementedError(_MSG)
 
-    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
+    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None, unique_file: bool = False) -> Resume:
+        raise NotImplementedError(_MSG)
+
+    def file_hash(self, resume_id: str) -> str:
+        raise NotImplementedError(_MSG)
+
+    def resumes_with_file(self, sha256: str) -> List[Resume]:
         raise NotImplementedError(_MSG)
 
     def delete_resume(self, resume_id: str) -> None:

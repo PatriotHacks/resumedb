@@ -198,3 +198,5 @@ a.rec-tag-x { display: inline-grid; place-items: center; text-decoration: none; 
   .cmp td { padding-block: .55rem; }
   .cmp-who { display: block; font-size: .8rem; font-weight: 700; color: var(--navy); }
 }
+
+.rec-dupes ul { margin: .35rem 0 0; padding-left: 1.2rem; overflow-wrap: anywhere; }

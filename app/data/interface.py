@@ -16,6 +16,10 @@ class LastAdminError(ValueError):
     """The change would leave the system without an admin."""
 
 
+class DuplicateFile(ValueError):
+    """The same file, byte for byte, is already stored."""
+
+
 class NotFound(LookupError):
     """Raised when a requested record does not exist."""
 
@@ -83,8 +87,17 @@ class DataStore(ABC):
         agree while others change the data. A page out of range becomes the nearest one that exists."""
 
     @abstractmethod
-    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
-        """Store a resume and, optionally, its original file."""
+    def add_resume(self, resume: Resume, file: Optional[StoredFile] = None, unique_file: bool = False) -> Resume:
+        """Store a resume and, optionally, its original file. With `unique_file`, raises DuplicateFile and
+        stores nothing if any record already has the same bytes; the check and the write are one step."""
+
+    @abstractmethod
+    def file_hash(self, resume_id: str) -> str:
+        """SHA-256 (hex) of the stored file, or "" if there is none."""
+
+    @abstractmethod
+    def resumes_with_file(self, sha256: str) -> List[Resume]:
+        """Resumes whose stored file has this SHA-256, newest first. None for ""."""
 
     @abstractmethod
     def delete_resume(self, resume_id: str) -> None:

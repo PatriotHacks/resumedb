@@ -9,6 +9,7 @@ from flask import Flask, abort, redirect, render_template, request, send_from_di
 from . import auth
 from . import csrf
 from .data import build_store
+from .data.models import Role
 
 
 def _load_dotenv(path: str) -> None:
@@ -102,6 +103,8 @@ def create_app(test_config: dict = None) -> Flask:
         RESUMEDB_DATA_DIR=os.environ.get("RESUMEDB_DATA_DIR", os.path.join(root, "instance")),
         RESUMEDB_SEED=os.environ.get("RESUMEDB_SEED", "true").strip().lower() not in ("0", "false", "no", "off"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,  # 10 MB upload limit
+        BATCH_MAX_BYTES=50 * 1024 * 1024,     # one bulk upload; each file in it is still held to the limit above
+        BATCH_MAX_SECONDS=60,                 # no further file of a batch is started after this
         **_cookie_settings(),
     )
     if test_config:
@@ -113,6 +116,12 @@ def create_app(test_config: dict = None) -> Flask:
         # Older local data: give the built-in FAKE sample candidates a PDF.
         from .seed import backfill_sample_files
         backfill_sample_files(app.extensions["resumedb_store"])
+
+    @app.before_request
+    def allow_batch_size():
+        # Before the CSRF check, which reads the body. Only for roles that may use the page.
+        if request.endpoint == "uploader.bulk" and auth.current_role() in (Role.UPLOADER, Role.ADMIN):
+            request.max_content_length = app.config["BATCH_MAX_BYTES"]
 
     csrf.init_app(app)
     auth.init_app(app)
@@ -151,7 +160,11 @@ def create_app(test_config: dict = None) -> Flask:
 
     @app.errorhandler(413)
     def too_large(_e):
-        limit = app.config["MAX_CONTENT_LENGTH"] // (1024 * 1024)
+        limit = request.max_content_length // (1024 * 1024)
+        if request.endpoint == "uploader.bulk":
+            return _error_page(413, "That batch is too large",
+                               f"The files in one batch can be at most {limit} MB together. Nothing was stored. "
+                               "Please upload them in smaller batches.")
         return _error_page(413, "That file is too large",
                            f"Files can be at most {limit} MB. Please choose a smaller file, or save it as a "
                            "smaller PDF, and try again.")
