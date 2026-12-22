@@ -91,6 +91,22 @@ def main():
             npg.wait_for_timeout(400)
             width = npg.evaluate("document.documentElement.scrollWidth")
             check(width <= 320, f"{path} fits a 320 px screen (page width {width})")
+        # Filters open, then a resume with a long tag and note.
+        npg.goto(base + "/recruiter/?min_years=1&sort=name")
+        width = npg.evaluate("document.documentElement.scrollWidth")
+        check(npg.locator("#skills").is_visible() and width <= 320, f"library filters fit a 320 px screen (page width {width})")
+        npg.locator(".rec-name").first.click()
+        npg.fill("#tag", "W" * 40)
+        npg.click("text=Add tag")
+        npg.fill("#note-new", "Call back " + "n" * 200)
+        npg.click("text=Save note")
+        npg.locator(".rec-note-actions summary").first.click()
+        npg.wait_for_timeout(400)
+        width = npg.evaluate("document.documentElement.scrollWidth")
+        check(npg.locator(".rec-tag-list li").count() == 1 and npg.locator(".rec-note-list > li").count() == 1 and width <= 320,
+              f"a tag and a note are saved and fit a 320 px screen (page width {width})")
+        npg.click("text=Back to library")
+        check("min_years=1" in npg.url and "sort=name" in npg.url, "back to library keeps the filters")
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")
         npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")

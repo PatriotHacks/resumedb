@@ -2,8 +2,8 @@
 
 ## Status
 
-A working prototype on mock data. Phase 5B, privacy and security hardening, is complete. Phase 6A has not started. The app is not ready
-for real candidate data; see "Before real resumes are used" in the [README](README.md).
+A working prototype on mock data. Phase 5B, privacy and security hardening, is complete. Phase 6A is implemented and
+awaits independent verification. The app is not ready for real candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
 
@@ -21,7 +21,17 @@ for real candidate data; see "Before real resumes are used" in the [README](READ
 
 ## Upcoming
 
-**Phase 6A:** scope to be defined before work starts.
+**Phase 6A, advanced candidate management** (implemented on the mock store, awaiting independent verification)
+
+- Library filters on job title, location, skills, years of experience and tags, combined with the keyword search; six sort orders;
+  counts, paging and links keep the filters.
+- Tags: recruiters and admins add and remove them; no duplicates in any letter case.
+- Notes: recruiters and admins create, edit and delete them, with creation and edit times.
+- Tags and notes are never given to a matching engine.
+
+Not part of 6A: the live Supabase backend, per-author permissions on notes, note history, tag renaming, bulk actions.
+
+**Phase 6B:** not defined. It starts only after 6A has been verified.
 
 ### Maintenance
 
@@ -39,7 +49,7 @@ for real candidate data; see "Before real resumes are used" in the [README](READ
 - Supabase backend with row-level security, and private file storage
 - File scanning / quarantine of uploads
 - Production infrastructure: hosting, HTTPS, secrets, backups, access audit log
-- Candidate consent, retention and deletion policy; privacy review before external AI is enabled
+- Candidate consent, retention and deletion policy, including recruiter notes; privacy review before external AI is enabled
 - Background matching, and process isolation for replacement engines
 - Recruiter-reviewed evaluation set; screen-reader check
 

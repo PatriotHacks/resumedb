@@ -15,14 +15,17 @@ Suggested mapping:
   people            -> table `people`
   resumes           -> table `resumes`
   original files    -> storage bucket `resumes`, path `<resume_id>/<filename>`
-  search_resumes    -> Postgres full-text search on a generated tsvector column
+  search_resumes    -> Postgres full-text search on a generated tsvector column; the filters are ordinary
+                       WHERE conditions, shared with count_resumes so pages and totals agree
+  tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
+  notes             -> table `resume_notes`
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from .interface import DataStore
-from .models import Person, Resume, Role, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile
 
 _MSG = "Supabase backend is not implemented yet. See app/data/supabase_store.py."
 
@@ -59,10 +62,11 @@ class SupabaseStore(DataStore):
     def get_resume(self, resume_id: str) -> Resume:
         raise NotImplementedError(_MSG)
 
-    def count_resumes(self, query: str = "") -> int:
+    def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         raise NotImplementedError(_MSG)
 
-    def search_resumes(self, query: str, limit: int = 50, offset: int = 0) -> List[Resume]:
+    def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
+                       filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
         raise NotImplementedError(_MSG)
 
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
@@ -78,4 +82,28 @@ class SupabaseStore(DataStore):
         raise NotImplementedError(_MSG)
 
     def get_resume_file_info(self, resume_id: str):
+        raise NotImplementedError(_MSG)
+
+    def list_tags(self) -> List[str]:
+        raise NotImplementedError(_MSG)
+
+    def get_tags(self, resume_ids: List[str]) -> Dict[str, List[str]]:
+        raise NotImplementedError(_MSG)
+
+    def add_tag(self, resume_id: str, tag: str) -> str:
+        raise NotImplementedError(_MSG)
+
+    def remove_tag(self, resume_id: str, tag: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def list_notes(self, resume_id: str) -> List[Note]:
+        raise NotImplementedError(_MSG)
+
+    def add_note(self, resume_id: str, body: str, author: str = "") -> Note:
+        raise NotImplementedError(_MSG)
+
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
+        raise NotImplementedError(_MSG)
+
+    def delete_note(self, resume_id: str, note_id: str) -> None:
         raise NotImplementedError(_MSG)

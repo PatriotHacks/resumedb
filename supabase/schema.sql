@@ -42,12 +42,38 @@ create table if not exists resumes (
 
 create index if not exists resumes_search_idx on resumes using gin (search);
 
+-- Recruiter tags and notes. They are kept out of `resumes` on purpose: matching engines are given
+-- data built from that table only. Both go when the resume is deleted.
+create table if not exists resume_tags (
+  resume_id   text not null references resumes(id) on delete cascade,
+  tag         text not null check (char_length(tag) between 1 and 40),
+  tag_key     text not null,             -- the tag in case-folded form, set by the app
+  created_at  timestamptz not null default now(),
+  primary key (resume_id, tag_key)       -- no duplicate tags on a resume, whatever the letter case
+);
+
+create index if not exists resume_tags_key_idx on resume_tags (tag_key);
+
+create table if not exists resume_notes (
+  id          text primary key,
+  resume_id   text not null references resumes(id) on delete cascade,
+  body        text not null check (char_length(body) between 1 and 4000),
+  author      text not null default '',  -- verified user id; '' = written in preview mode
+  updated_by  text not null default '',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz                -- null until the note is edited
+);
+
+create index if not exists resume_notes_resume_idx on resume_notes (resume_id, created_at desc);
+
 -- Original files: create a PRIVATE storage bucket named "resumes".
 -- Path convention: <resume_id>/<filename>
 --
--- Row Level Security: enable RLS on both tables and add policies once real
+-- Row Level Security: enable RLS on every table and add policies once real
 -- Supabase Auth is wired up (uploaders: insert/select own rows; recruiters:
--- select all; admins: all). Until then, only the server (service role key)
+-- select all; admins: all; tags and notes: recruiters and admins only). Until then, only the server (service role key)
 -- should talk to the database.
 alter table people  enable row level security;
 alter table resumes enable row level security;
+alter table resume_tags  enable row level security;
+alter table resume_notes enable row level security;

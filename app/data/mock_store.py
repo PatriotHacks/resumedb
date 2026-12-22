@@ -10,10 +10,12 @@ import os
 import re
 import shutil
 import threading
-from typing import List, Optional
+from typing import Dict, List, Optional
+
+from app.validation import MAX_TAGS
 
 from .interface import DataStore, LastAdminError, NotFound
-from .models import Person, Resume, Role, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile, utc_now
 
 
 class MockStore(DataStore):
@@ -33,7 +35,10 @@ class MockStore(DataStore):
     # ---- storage helpers ------------------------------------------------
     def _read(self) -> dict:
         with self._lock, open(self.db_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            db = json.load(f)
+        db.setdefault("resume_tags", [])                 # files written before these existed
+        db.setdefault("resume_notes", [])
+        return db
 
     def _write(self, db: dict) -> None:
         with self._lock:
@@ -115,9 +120,37 @@ class MockStore(DataStore):
                 return Resume.from_dict(r)
         raise NotFound(f"resume {resume_id}")
 
-    def _matching(self, query: str) -> List[Resume]:
-        """Every resume matching the query, in one total, stable order."""
+    def _filtered(self, resumes: List[Resume], f: ResumeFilters) -> List[Resume]:
+        title, location = f.title.casefold(), f.location.casefold()
+        skills = [{s.casefold() for s in spellings} for spellings in f.skills]
+        tags = {t.casefold() for t in f.tags}
+        tagged: Dict[str, set] = {}
+        for t in self._read()["resume_tags"] if tags else ():
+            tagged.setdefault(t["resume_id"], set()).add(t["tag"].casefold())
+
+        def keep(r: Resume) -> bool:
+            if f.min_years is not None or f.max_years is not None:
+                if r.years_experience is None or not (
+                        (f.min_years or 0) <= r.years_experience <= (float("inf") if f.max_years is None else f.max_years)):
+                    return False
+            has = {s.casefold() for s in r.skills}
+            return (title in r.headline.casefold() and location in r.location.casefold()
+                    and all(has & spellings for spellings in skills) and tags <= tagged.get(r.id, set()))
+        return [r for r in resumes if keep(r)]
+
+    def _matching(self, query: str, filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
+        """Every resume matching the query and filters, in one total, stable order."""
         resumes = self.list_resumes()                    # newest first, ties broken by id
+        if filters is not None:
+            resumes = self._filtered(resumes, filters)
+        # Python's sort is stable, so equal names or years stay newest first.
+        if sort == "oldest":
+            resumes.reverse()
+        elif sort == "name":
+            resumes.sort(key=lambda r: r.candidate_name.casefold())
+        elif sort in ("most_experience", "least_experience"):
+            sign = -1 if sort == "most_experience" else 1
+            resumes.sort(key=lambda r: (r.years_experience is None, sign * (r.years_experience or 0)))
         words = [w for w in re.split(r"\s+", query.lower().strip()) if w]
         if not words:
             return resumes
@@ -131,14 +164,16 @@ class MockStore(DataStore):
             if all(hits):
                 scored.append((sum(hits), r))
         # stable sort keeps newest-first (then id) among equal scores
-        scored.sort(key=lambda t: t[0], reverse=True)
+        if not sort:
+            scored.sort(key=lambda t: t[0], reverse=True)
         return [r for _, r in scored]
 
-    def count_resumes(self, query: str = "") -> int:
-        return len(self._matching(query))
+    def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
+        return len(self._matching(query, filters))
 
-    def search_resumes(self, query: str, limit: int = 50, offset: int = 0) -> List[Resume]:
-        return self._matching(query)[max(0, offset):max(0, offset) + limit]
+    def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
+                       filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
+        return self._matching(query, filters, sort)[max(0, offset):max(0, offset) + limit]
 
     def _write_file(self, resume_id: str, file: StoredFile) -> str:
         """Save the bytes exactly as given; returns the stored filename."""
@@ -176,6 +211,8 @@ class MockStore(DataStore):
             db["resumes"] = [r for r in db["resumes"] if r["id"] != resume_id]
             if len(db["resumes"]) == before:
                 raise NotFound(f"resume {resume_id}")
+            for key in ("resume_tags", "resume_notes"):
+                db[key] = [x for x in db[key] if x["resume_id"] != resume_id]
             self._write(db)                       # the record goes first: nothing can reach the file now
             self._remove_files(resume_id)
 
@@ -242,4 +279,77 @@ class MockStore(DataStore):
                 except OSError:
                     pass
             r["filename"] = safe
+            self._write(db)
+
+    # ---- tags -------------------------------------------------------------
+    @staticmethod
+    def _require_resume(db: dict, resume_id: str) -> None:
+        if not any(r["id"] == resume_id for r in db["resumes"]):
+            raise NotFound(f"resume {resume_id}")
+
+    def list_tags(self) -> List[str]:
+        return sorted({t["tag"] for t in self._read()["resume_tags"]}, key=str.casefold)
+
+    def get_tags(self, resume_ids: List[str]) -> Dict[str, List[str]]:
+        found: Dict[str, List[str]] = {i: [] for i in resume_ids}
+        for t in sorted(self._read()["resume_tags"], key=lambda t: t["tag"].casefold()):
+            if t["resume_id"] in found:
+                found[t["resume_id"]].append(t["tag"])
+        return found
+
+    def add_tag(self, resume_id: str, tag: str) -> str:
+        with self._lock:
+            db = self._read()
+            self._require_resume(db, resume_id)
+            same = [t for t in db["resume_tags"] if t["tag"].casefold() == tag.casefold()]
+            if any(t["resume_id"] == resume_id for t in same):
+                raise ValueError("This candidate already has that tag.")
+            if sum(t["resume_id"] == resume_id for t in db["resume_tags"]) >= MAX_TAGS:
+                raise ValueError(f"A candidate can have at most {MAX_TAGS} tags.")
+            tag = same[0]["tag"] if same else tag
+            db["resume_tags"].append({"resume_id": resume_id, "tag": tag, "created_at": utc_now()})
+            self._write(db)
+            return tag
+
+    def remove_tag(self, resume_id: str, tag: str) -> None:
+        with self._lock:
+            db = self._read()
+            kept = [t for t in db["resume_tags"]
+                    if t["resume_id"] != resume_id or t["tag"].casefold() != tag.casefold()]
+            if len(kept) == len(db["resume_tags"]):
+                raise NotFound(f"tag on resume {resume_id}")
+            db["resume_tags"] = kept
+            self._write(db)
+
+    # ---- notes ------------------------------------------------------------
+    def list_notes(self, resume_id: str) -> List[Note]:
+        notes = [Note.from_dict(n) for n in self._read()["resume_notes"] if n["resume_id"] == resume_id]
+        return sorted(notes, key=lambda n: (n.created_at, n.id), reverse=True)
+
+    def add_note(self, resume_id: str, body: str, author: str = "") -> Note:
+        with self._lock:
+            db = self._read()
+            self._require_resume(db, resume_id)
+            note = Note(resume_id=resume_id, body=body, author=author)
+            db["resume_notes"].append(note.to_dict())
+            self._write(db)
+            return note
+
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
+        with self._lock:
+            db = self._read()
+            for n in db["resume_notes"]:
+                if n["id"] == note_id and n["resume_id"] == resume_id:
+                    n.update(body=body, updated_by=updated_by, updated_at=utc_now("microseconds"))
+                    self._write(db)
+                    return Note.from_dict(n)
+        raise NotFound(f"note {note_id}")
+
+    def delete_note(self, resume_id: str, note_id: str) -> None:
+        with self._lock:
+            db = self._read()
+            kept = [n for n in db["resume_notes"] if n["id"] != note_id or n["resume_id"] != resume_id]
+            if len(kept) == len(db["resume_notes"]):
+                raise NotFound(f"note {note_id}")
+            db["resume_notes"] = kept
             self._write(db)

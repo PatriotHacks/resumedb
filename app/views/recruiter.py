@@ -1,4 +1,4 @@
-"""Recruiter view: search the resume library, open, download and delete resumes.
+"""Recruiter view: search and filter the resume library; open, tag, annotate, download and delete resumes.
 
 All routes require the recruiter role (admins are always allowed, see
 `app.auth.require_role`). Data access goes through `get_store()` only.
@@ -7,16 +7,18 @@ from __future__ import annotations
 
 import io
 import re
-from typing import List
+from typing import List, Optional, Tuple
 
 from flask import (Blueprint, abort, flash, make_response, redirect, render_template,
                    request, send_file, url_for)
 from markupsafe import Markup, escape
 
-from app.auth import require_role
+from app.auth import current_identity, require_role
 from app.data import NotFound, get_store
-from app.data.models import Resume, Role
-from app.validation import clamp_query
+from app.data.models import SORTS, Resume, ResumeFilters, Role
+from app.services.matching.text import skill_aliases
+from app.validation import (MAX_NOTE, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query, clean_note, clean_tag, note_error,
+                            tag_error)
 
 bp = Blueprint("recruiter", __name__, url_prefix="/recruiter")
 
@@ -71,23 +73,71 @@ def _get_resume_or_404(resume_id: str) -> Resume:
         abort(404)
 
 
+# Filter fields of the library form, besides the search box, tags and sort order.
+FILTER_FIELDS = ("title", "location", "skills", "min_years", "max_years")
+SORT_LABELS = dict(zip(SORTS, ("Best match", "Newest first", "Oldest first", "Name (A to Z)", "Most experience",
+                               "Least experience")))
+
+
+def _library_args() -> dict:
+    """The library's search, filters, order and page from the URL, cleaned and without empty ones. Detail
+    pages carry them along so "Back to library" returns to the same list."""
+    args = {k: clamp_query(request.args.get(k, "")) for k in ("q", *FILTER_FIELDS, "sort", "page")}
+    if args["sort"] not in SORTS:
+        args["sort"] = ""
+    tags = [clean_tag(clamp_query(t)) for t in request.args.getlist("tag")[:MAX_TAGS]]
+    args["tag"] = list({t.casefold(): t for t in tags if t}.values())
+    return {k: v for k, v in args.items() if v}
+
+
+def _filters(args: dict) -> Tuple[ResumeFilters, str]:
+    """(the filters in `args`, "" or what is wrong with them)."""
+    years = {}
+    for key, label in (("min_years", "Minimum"), ("max_years", "Maximum")):
+        if key in args:
+            try:
+                years[key] = float(args[key])
+            except ValueError:
+                years[key] = -1.0
+            if not 0 <= years[key] <= MAX_YEARS:                 # also refuses "nan"
+                return ResumeFilters(), f"{label} years must be a number from 0 to {MAX_YEARS}."
+    if len(years) == 2 and years["min_years"] > years["max_years"]:
+        return ResumeFilters(), "Minimum years can't be more than maximum years."
+    skills = [s.strip() for s in args.get("skills", "").split(",") if s.strip()]
+    return ResumeFilters(title=args.get("title", ""), location=args.get("location", ""),
+                         skills=tuple((s, *skill_aliases(s)) for s in skills), tags=tuple(args.get("tag", ())),
+                         **years), ""
+
+
 @bp.route("/", methods=["GET"])
 @require_role(Role.RECRUITER)
 def library():
-    q = clamp_query(request.args.get("q", ""))
+    args = _library_args()
+    args.pop("page", None)
+    q = args.get("q", "")
+    filters, error = _filters(args)
     store = get_store()
-    total = store.count_resumes(q)
+    total = 0 if error else store.count_resumes(q, filters)
     pages = max(1, -(-total // PAGE_SIZE))
     try:
         page = int(request.args.get("page", "1"))
     except ValueError:
         page = 1
     page = min(max(1, page), pages)
-    resumes = store.search_resumes(q, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+    resumes = [] if error else store.search_resumes(q, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
+                                                    filters=filters, sort=args.get("sort", ""))
+    selected = args.get("tag", [])
+    known = store.list_tags()
+    # A selected tag nobody has any more stays listed, so it can be seen and unticked.
+    all_tags = known + [t for t in selected if t.casefold() not in {k.casefold() for k in known}]
     first = (page - 1) * PAGE_SIZE + 1 if resumes else 0
     return render_template("recruiter/library.html", title="Resume library", q=q, resumes=resumes,
+                           args=args, error=error, filtered=bool(args.keys() & {*FILTER_FIELDS, "tag"}),
+                           sort_labels=SORT_LABELS, all_tags=all_tags,
+                           selected_tags={t.casefold() for t in selected},
+                           resume_tags=store.get_tags([r.id for r in resumes]), max_years=MAX_YEARS,
                            top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
-                           first=first, last=first + len(resumes) - 1 if resumes else 0)
+                           first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
 
 
 # Content-Security-Policy for the resume detail page. Scripts only from our
@@ -137,12 +187,18 @@ def _viewer_kind(filename: str, content_type: str) -> str:
 @bp.route("/resumes/<resume_id>", methods=["GET"])
 @require_role(Role.RECRUITER)
 def resume_detail(resume_id):
-    resume = _get_resume_or_404(resume_id)
-    # `q` is carried over from the library link so matches can be highlighted.
-    q = clamp_query(request.args.get("q", ""))
+    return _detail_page(_get_resume_or_404(resume_id))
+
+
+def _detail_page(resume: Resume, status: int = 200, **form_state):
+    """The detail page. `form_state` shows a refused tag or note again, with the reason."""
+    # The library's arguments are carried over: `q` for highlighting, all of them for the way back.
+    args = _library_args()
+    q = args.get("q", "")
+    store = get_store()
     # Only the file's name and type are needed to render this page; the viewer
     # fetches the bytes on demand from the file route.
-    info = get_store().get_resume_file_info(resume.id)
+    info = store.get_resume_file_info(resume.id)
     doc_kind, doc_reason = "", ""
     if info is None:
         doc_reason = "No original file was stored for this resume, so its text is shown instead."
@@ -156,7 +212,9 @@ def resume_detail(resume_id):
         resume=resume, q=q, has_file=info is not None,
         doc_file={"filename": info[0]} if info else None, doc_kind=doc_kind, doc_reason=doc_reason,
         newer_version=_newer_version(resume),
-        highlighted_text=highlight(resume.text, q)))
+        highlighted_text=highlight(resume.text, q), args=args,
+        tags=store.get_tags([resume.id])[resume.id], all_tags=store.list_tags(), notes=store.list_notes(resume.id),
+        max_tag=MAX_TAG, max_note=MAX_NOTE, **form_state), status)
     resp.headers["Content-Security-Policy"] = DETAIL_CSP
     return resp
 
@@ -189,3 +247,75 @@ def resume_delete(resume_id):
         abort(404)
     flash(f"Deleted the resume for {resume.candidate_name}.", "success")
     return redirect(url_for("recruiter.library"))
+
+
+# ---- Tags and notes: shared by everyone with the recruiter role, never given to a matching engine ----------
+
+def _author() -> str:
+    """The verified user id, or "" in preview mode: nobody is signed in there, so no author is recorded."""
+    return (current_identity() or {}).get("subject", "")
+
+
+def _back_to_detail(resume_id: str, anchor: str):
+    return redirect(url_for("recruiter.resume_detail", resume_id=resume_id, _anchor=anchor, **_library_args()))
+
+
+@bp.route("/resumes/<resume_id>/tags", methods=["POST"])
+@require_role(Role.RECRUITER)
+def tag_add(resume_id):
+    resume = _get_resume_or_404(resume_id)
+    tag = clean_tag(request.form.get("tag", ""))
+    error = tag_error(tag)
+    if not error:
+        try:
+            get_store().add_tag(resume_id, tag)
+        except ValueError as exc:
+            error = str(exc)
+        except NotFound:                        # deleted by someone else a moment ago
+            abort(404)
+    if error:
+        return _detail_page(resume, 400, tag_error=error, tag_draft=tag[:MAX_TAG])
+    return _back_to_detail(resume_id, "tags")
+
+
+@bp.route("/resumes/<resume_id>/tags/remove", methods=["POST"])
+@require_role(Role.RECRUITER)
+def tag_remove(resume_id):
+    try:
+        get_store().remove_tag(resume_id, clean_tag(request.form.get("tag", "")))
+    except NotFound:
+        abort(404)
+    return _back_to_detail(resume_id, "tags")
+
+
+@bp.route("/resumes/<resume_id>/notes", methods=["POST"])
+@bp.route("/resumes/<resume_id>/notes/<note_id>", methods=["POST"])
+@require_role(Role.RECRUITER)
+def note_save(resume_id, note_id: Optional[str] = None):
+    """Add a note, or replace the text of an existing one."""
+    resume = _get_resume_or_404(resume_id)
+    store = get_store()
+    if note_id and not any(n.id == note_id for n in store.list_notes(resume_id)):
+        abort(404)
+    body = clean_note(request.form.get("body", ""))
+    error = note_error(body)
+    if error:
+        return _detail_page(resume, 400, note_error=error, note_draft=body, note_id=note_id)
+    try:
+        if note_id:
+            store.update_note(resume_id, note_id, body, _author())
+        else:
+            store.add_note(resume_id, body, _author())
+    except NotFound:
+        abort(404)
+    return _back_to_detail(resume_id, "notes")
+
+
+@bp.route("/resumes/<resume_id>/notes/<note_id>/delete", methods=["POST"])
+@require_role(Role.RECRUITER)
+def note_delete(resume_id, note_id):
+    try:
+        get_store().delete_note(resume_id, note_id)
+    except NotFound:
+        abort(404)
+    return _back_to_detail(resume_id, "notes")

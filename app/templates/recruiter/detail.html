@@ -2,7 +2,7 @@
 {% from "_icons.html" import icon %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
-<p class="rec-back"><a href="{{ url_for('recruiter.library', q=q or None) }}">&larr; Back to library</a></p>
+<p class="rec-back"><a href="{{ url_for('recruiter.library', **args) }}">&larr; Back to library</a></p>
 
 <div class="card rec-profile rise-in">
   <div class="rec-profile-head">
@@ -34,6 +34,30 @@
   </div>
   {% endif %}
 
+  <div id="tags">
+    <h2>Tags</h2>
+    {% if tags %}
+    <ul class="rec-badges rec-tag-list">
+      {% for t in tags %}
+      <li class="badge rec-tag">{{ t }}
+        <form method="post" action="{{ url_for('recruiter.tag_remove', resume_id=resume.id, **args) }}">{{ csrf_field() }}
+          <input type="hidden" name="tag" value="{{ t }}">
+          <button class="rec-tag-x" type="submit" aria-label="Remove tag {{ t }}">&times;</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if tag_error %}<p class="flash flash-error" role="alert" id="tag-error">{{ tag_error }}</p>{% endif %}
+    <form class="rec-tag-add" method="post" action="{{ url_for('recruiter.tag_add', resume_id=resume.id, **args) }}">{{ csrf_field() }}
+      <div class="field"><label for="tag">Add a tag</label>
+        <input type="text" id="tag" name="tag" list="known-tags" maxlength="{{ max_tag }}" required autocomplete="off"
+               value="{{ tag_draft }}" {% if tag_error %}aria-invalid="true" aria-describedby="tag-error"{% endif %}></div>
+      <datalist id="known-tags">{% for t in all_tags if t not in tags %}<option value="{{ t }}"></option>{% endfor %}</datalist>
+      <button class="btn btn-secondary" type="submit">Add tag</button>
+    </form>
+  </div>
+
   <div class="rec-actions">
     {% if has_file %}
     <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>
@@ -43,7 +67,7 @@
     <details class="confirm rec-delete">
       <summary class="btn btn-danger">Delete</summary>
       <div class="confirm-body">
-        <p>Permanently delete this resume{% if has_file %} and its original file{% endif %}? This cannot be undone.</p>
+        <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes? This cannot be undone.</p>
         <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id) }}">{{ csrf_field() }}
           <button class="btn btn-danger" type="submit">Yes, delete</button>
         </form>
@@ -51,6 +75,49 @@
     </details>
   </div>
 </div>
+
+<section class="card rec-notes" id="notes" aria-labelledby="notes-heading">
+  <h2 id="notes-heading">Notes</h2>
+  <p class="muted hint">Every recruiter and admin can see, edit and delete these notes. They belong to this resume, and are never used for matching.
+    {% if preview_mode %}Preview mode has no sign-in, so notes don't record who wrote them.{% endif %}</p>
+  {% if note_error and not note_id %}<p class="flash flash-error" role="alert">{{ note_error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('recruiter.note_save', resume_id=resume.id, **args) }}">{{ csrf_field() }}
+    <div class="field"><label for="note-new">Add a note</label>
+      <textarea class="rec-note-input" id="note-new" name="body" maxlength="{{ max_note }}" required>{% if not note_id %}{{ note_draft }}{% endif %}</textarea></div>
+    <button class="btn btn-small" type="submit">Save note</button>
+  </form>
+  {% if notes %}
+  <ul class="rec-note-list">
+    {% for n in notes %}
+    {% set failed = note_error and note_id == n.id %}
+    <li>
+      <p class="rec-note-body">{{ n.body }}</p>
+      <p class="muted hint">{{ n.author or "Author not recorded" }} · <time datetime="{{ n.created_at }}">{{ n.created_at[:16]|replace("T", " ") }} UTC</time>
+        {%- if n.updated_at %} · edited <time datetime="{{ n.updated_at }}">{{ n.updated_at[:16]|replace("T", " ") }} UTC</time>{% if n.updated_by %} by {{ n.updated_by }}{% endif %}{% endif %}</p>
+      <div class="rec-note-actions">
+        <details class="confirm" {% if failed %}open{% endif %}>
+          <summary class="btn btn-secondary btn-small">Edit</summary>
+          <form class="confirm-body" method="post" action="{{ url_for('recruiter.note_save', resume_id=resume.id, note_id=n.id, **args) }}">{{ csrf_field() }}
+            {% if failed %}<p class="flash flash-error" role="alert">{{ note_error }}</p>{% endif %}
+            <textarea class="rec-note-input" name="body" maxlength="{{ max_note }}" required aria-label="Edit note">{{ note_draft if failed else n.body }}</textarea>
+            <button class="btn btn-small" type="submit">Save changes</button>
+          </form>
+        </details>
+        <details class="confirm">
+          <summary class="btn btn-danger btn-small">Delete</summary>
+          <div class="confirm-body">
+            <p>Delete this note? This cannot be undone.</p>
+            <form method="post" action="{{ url_for('recruiter.note_delete', resume_id=resume.id, note_id=n.id, **args) }}">{{ csrf_field() }}
+              <button class="btn btn-danger btn-small" type="submit">Yes, delete note</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
 
 {# Resume: "Document" (the exact stored file, drawn in the browser) and "Text"
    (extracted text with search highlighting). Without JavaScript both panels

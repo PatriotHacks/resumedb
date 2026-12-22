@@ -7,9 +7,9 @@ RESUMEDB_BACKEND=supabase. Nothing else in the app should need to change.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
-from .models import Person, Resume, Role, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile
 
 
 class LastAdminError(ValueError):
@@ -58,16 +58,19 @@ class DataStore(ABC):
         """Raises NotFound."""
 
     @abstractmethod
-    def count_resumes(self, query: str = "") -> int:
-        """How many resumes match `query` (all of them for an empty query). Same
+    def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
+        """How many resumes match `query` and `filters` (all of them if both are empty). Same
         matching as search_resumes, so counts and pages always agree."""
 
     @abstractmethod
-    def search_resumes(self, query: str, limit: int = 50, offset: int = 0) -> List[Resume]:
+    def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
+                       filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
         """Keyword search over name, headline, skills and text.
         All query words must appear as whole words (case-insensitive). Empty query returns
-        everything. Results are ordered by number of hits, then newest first, then id, so the order
-        is total and stable: paging with limit/offset reaches every match exactly once."""
+        everything. `filters` narrow the result further (see ResumeFilters).
+        Results are ordered by number of hits, or by `sort` (one of models.SORTS; unknown experience
+        always comes last), then newest first, then id, so the order is total and stable: paging with
+        limit/offset reaches every match exactly once."""
 
     @abstractmethod
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
@@ -75,7 +78,7 @@ class DataStore(ABC):
 
     @abstractmethod
     def delete_resume(self, resume_id: str) -> None:
-        """Delete a resume and its file. Raises NotFound."""
+        """Delete a resume with its file, tags and notes. Raises NotFound."""
 
     @abstractmethod
     def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
@@ -90,3 +93,41 @@ class DataStore(ABC):
     def set_resume_file(self, resume_id: str, file: StoredFile) -> None:
         """Attach (or replace) the stored file for an existing resume. Raises NotFound.
         Used to give built-in sample resumes a generated PDF."""
+
+    # ---- Tags -----------------------------------------------------------
+    # A tag exists while at least one resume has it. Names are compared ignoring letter case; callers
+    # clean them first (validation.clean_tag).
+    @abstractmethod
+    def list_tags(self) -> List[str]:
+        """Every tag in use, once each, in alphabetical order."""
+
+    @abstractmethod
+    def get_tags(self, resume_ids: List[str]) -> Dict[str, List[str]]:
+        """resume id -> its tags in alphabetical order, for each id given."""
+
+    @abstractmethod
+    def add_tag(self, resume_id: str, tag: str) -> str:
+        """Tag a resume. A tag already used elsewhere keeps its existing spelling, which is returned.
+        Raises NotFound, or ValueError if the resume has this tag already or has MAX_TAGS tags."""
+
+    @abstractmethod
+    def remove_tag(self, resume_id: str, tag: str) -> None:
+        """Take a tag off a resume. Raises NotFound if it doesn't have it."""
+
+    # ---- Notes ----------------------------------------------------------
+    @abstractmethod
+    def list_notes(self, resume_id: str) -> List[Note]:
+        """A resume's notes, newest first."""
+
+    @abstractmethod
+    def add_note(self, resume_id: str, body: str, author: str = "") -> Note:
+        """Raises NotFound if the resume doesn't exist."""
+
+    @abstractmethod
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
+        """Replace a note's text and set updated_at. The author and created_at never change.
+        Raises NotFound, also when the note belongs to another resume."""
+
+    @abstractmethod
+    def delete_note(self, resume_id: str, note_id: str) -> None:
+        """Raises NotFound, also when the note belongs to another resume."""

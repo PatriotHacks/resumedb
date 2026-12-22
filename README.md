@@ -47,8 +47,21 @@ corner to preview each role:
 | Role | Lands on | Can do |
 |---|---|---|
 | **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it |
-| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, open, download and delete resumes. **Job match**: paste/upload a job description and get the top 5 |
+| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, open, download and delete resumes. **Job match**: paste/upload a job description and get the top 5 |
 | **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+
+### Filters, tags and notes
+
+- **Filters and sorting** (under the library search box): job title, location, skills, minimum / maximum years and tags. Everything
+  filled in must match. Skills match whole names or common spellings ("postgres" finds PostgreSQL). A year limit leaves out
+  resumes whose experience is unknown.
+- **Tags** are short labels shared by all recruiters and admins. Letter case is ignored, so "Remote" and "remote" are one tag. A tag
+  disappears when the last resume loses it.
+- **Notes** are visible to, and can be edited and deleted by, every recruiter and admin. They show when they were written and last
+  edited, in UTC. **In preview mode nobody is signed in, so no author is recorded.** With an integrated identity the verified
+  `subject` of the author and of the last editor is stored and shown; earlier versions of a note are not kept.
+- Both belong to one resume record: they are not copied when the same person uploads again, and are deleted with the resume.
+  They are never used for matching or sent to an engine or AI.
 
 ### Viewing a resume
 
@@ -299,7 +312,7 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 ```
 app/
   data/                 ← ALL data access goes through here
-    models.py             Person, Resume, Role, StoredFile dataclasses
+    models.py             Person, Resume, Note, ResumeFilters, Role, StoredFile dataclasses
     interface.py          DataStore — the one interface every backend implements
     mock_store.py         local JSON + files backend (what runs today)
     supabase_store.py     Supabase backend — stub with step-by-step TODOs
@@ -374,7 +387,7 @@ Resumes are personal data. **Do not load real resumes until these are done:**
 - [ ] Candidates are told how their data is used and **give consent** on the
       upload page, with a privacy notice link.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
-      (deleting a resume removes its file; removing a person keeps their
+      (deleting a resume removes its file, tags and notes; removing a person keeps their
       resumes, so decide if that's right for erasure requests).
 - [ ] If AI matching is enabled: the AI provider's **data processing terms** are
       reviewed and accepted. Note that redacted resume text is sent to
@@ -402,7 +415,7 @@ take its answer:
   function that raises all fail closed (**401**), whatever role they claim.
   Still to agree with Salam: a stable user id on `Person` so uploads are owned by the verified
   user and not by a typed email, and the exact permission matrix (today: uploaders upload,
-  recruiters read, match and delete resumes, admins also manage people).
+  recruiters read, tag, annotate, match and delete resumes, admins also manage people).
 - **Versions.** A resume record's text, preview and download always come from the same submission.
   If the same person uploaded again, an older record shows a "view the latest version" link.
 - **Caching.** Every page and file with candidate data is `private, no-store`. Static
@@ -456,7 +469,9 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
 | Uploaded files | type, pages, text and unpacked-size limits above; file name 255 characters |
 | Names / emails / headline | 120 / 254 / 120 characters |
-| Search boxes (library, highlight, admin filter) | 200 characters (longer input is cut) |
+| Search boxes and library filters | 200 characters each (longer input is cut); years 0 to 80 |
+| Tags | 40 characters, 20 per resume, 20 per filter |
+| Notes | 4,000 characters (400, text kept) |
 
 ## Known limitations
 

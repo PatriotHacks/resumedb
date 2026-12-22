@@ -97,12 +97,16 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 
 ## Storage and scale
 
-- Deleting a resume removes its record first, and repeated deletes are safe. The store itself enforces the last-admin rule.
-- The library is paged (50 per page) with exact totals and a stable order. Matching runs inside the request.
+- **Tags and notes** are stored apart from the resume record, which is all that engine input is built from, so they can't reach an
+  engine or AI. They are not logged. Only recruiters and admins can see or change them, and any of them can change any note.
+- **Limit.** Notes are free text about a person, with no retention period, edit history or, in preview mode, author. Agree on a policy
+  before real use. Search words, filters and tags are part of the library's address, so a web server's access log would hold them.
+- Deleting a resume removes its record, tags and notes first, then its files, and repeated deletes are safe. The store itself enforces the last-admin rule.
+- The library is paged (50 per page) with exact totals and a stable order; filters and counts share one matching function. Matching runs inside the request.
 - The Supabase adapter is a stub, and `supabase/schema.sql` has not been run against PostgreSQL. Contract tests cover the mock store only.
 - Uploads are linked to a person by the typed email, not by a verified user id.
 
-Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`.
+Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_candidate_management.py`.
 
 ## Verification
 

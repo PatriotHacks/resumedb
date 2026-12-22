@@ -10,15 +10,15 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 
 def new_id() -> str:
     return uuid.uuid4().hex
 
 
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def utc_now(timespec: str = "seconds") -> str:
+    return datetime.now(timezone.utc).isoformat(timespec=timespec)
 
 
 class Role(str, Enum):
@@ -83,6 +83,43 @@ class Resume:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Resume":
+        return cls(**d)
+
+
+# Library sort orders. "" is the default: most keyword hits first, then newest.
+SORTS = ("", "newest", "oldest", "name", "most_experience", "least_experience")
+
+
+@dataclass(frozen=True)
+class ResumeFilters:
+    """Library filters. All of them must hold; an empty one is not applied."""
+    title: str = ""                              # part of the headline, any letter case
+    location: str = ""                           # part of the location, any letter case
+    skills: Tuple[Tuple[str, ...], ...] = ()     # each entry: accepted spellings of one required skill
+    min_years: Optional[float] = None            # a resume with unknown experience fails either limit
+    max_years: Optional[float] = None
+    tags: Tuple[str, ...] = ()                   # every one of these, any letter case
+
+
+@dataclass
+class Note:
+    """A recruiter's note on one resume. Like tags, notes are deliberately not part of `Resume`: matching
+    engines are given data built from `Resume`, so notes and tags can't reach them.
+
+    `author` and `updated_by` are verified user ids, or "" in preview mode, where nobody is signed in."""
+    resume_id: str
+    body: str
+    author: str = ""
+    updated_by: str = ""
+    id: str = field(default_factory=new_id)
+    created_at: str = field(default_factory=lambda: utc_now("microseconds"))
+    updated_at: str = ""                         # "" until the note is edited
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Note":
         return cls(**d)
 
 

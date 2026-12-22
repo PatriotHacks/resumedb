@@ -20,20 +20,54 @@
                placeholder="e.g. kubernetes terraform, or a name">
       </div>
       <button class="btn" type="submit">Search</button>
-      {% if q %}<a class="btn btn-secondary" href="{{ url_for('recruiter.library') }}">Clear</a>{% endif %}
+      {% if args %}<a class="btn btn-secondary" href="{{ url_for('recruiter.library') }}">Clear{% if filtered %} all{% endif %}</a>{% endif %}
     </div>
     <span class="muted hint">All words must appear. Searches name, headline, skills and resume text.</span>
   </div>
+  <details class="rec-filters" {% if filtered or args.sort %}open{% endif %}>
+    <summary>Filters and sorting</summary>
+    <div class="rec-filter-grid">
+      <div class="field"><label for="title">Job title</label>
+        <input type="text" id="title" name="title" value="{{ args.title }}" placeholder="e.g. engineer"></div>
+      <div class="field"><label for="location">Location</label>
+        <input type="text" id="location" name="location" value="{{ args.location }}"></div>
+      <div class="field"><label for="skills">Skills</label>
+        <input type="text" id="skills" name="skills" value="{{ args.skills }}" placeholder="e.g. Python, AWS" aria-describedby="skills-hint">
+        <span class="muted hint" id="skills-hint">Separate with commas. All are required.</span></div>
+      <div class="field"><label for="min_years">Minimum years</label>
+        <input type="text" inputmode="decimal" id="min_years" name="min_years" value="{{ args.min_years }}" aria-describedby="years-hint"></div>
+      <div class="field"><label for="max_years">Maximum years</label>
+        <input type="text" inputmode="decimal" id="max_years" name="max_years" value="{{ args.max_years }}" aria-describedby="years-hint">
+        <span class="muted hint" id="years-hint">0 to {{ max_years }}. Leaves out resumes with unknown experience.</span></div>
+      <div class="field"><label for="sort">Sort by</label>
+        <select id="sort" name="sort">
+          {% for value, label in sort_labels.items() %}<option value="{{ value }}" {% if value == args.get("sort", "") %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></div>
+    </div>
+    {% if all_tags %}
+    <fieldset class="rec-tag-filter">
+      <legend>Tags (all ticked are required)</legend>
+      <div class="rec-tag-options">
+        {% for t in all_tags %}<label class="rec-tag-option"><input type="checkbox" name="tag" value="{{ t }}" {% if t.casefold() in selected_tags %}checked{% endif %}> {{ t }}</label>{% endfor %}
+      </div>
+    </fieldset>
+    {% endif %}
+    <button class="btn btn-small" type="submit">Apply</button>
+  </details>
 </form>
 
+{% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>{% else %}
 <p class="muted rec-count" aria-live="polite">
   {% if q %}
-    {{ total }} {{ "resume" if total == 1 else "resumes" }} matching “{{ q }}”
+    {{ total }} {{ "resume" if total == 1 else "resumes" }} matching “{{ q }}”{% if filtered %} and your filters{% endif %}
+  {% elif filtered %}
+    {{ total }} {{ "resume" if total == 1 else "resumes" }} matching your filters
   {% else %}
     {{ total }} {{ "resume" if total == 1 else "resumes" }} in the library
   {% endif %}
   {% if pages > 1 %}· showing {{ first }}–{{ last }}{% endif %}
 </p>
+{% endif %}
 
 {% if resumes %}
 <div class="rec-cols" aria-hidden="true">
@@ -44,8 +78,9 @@
   <li class="card resume-row lift rise-in" style="--i: {{ [loop.index0, 8]|min }}">
     <div class="rr-who">
       {# The name link stretches over the whole card, so anywhere on it opens the resume. #}
-      <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, q=q or None) }}">{{ r.candidate_name }}</a>
+      <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **dict(args, page=page if page > 1 else None)) }}">{{ r.candidate_name }}</a>
       {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
+      {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags">{% for t in resume_tags[r.id] %}<span class="badge rec-tag">{{ t }}</span>{% endfor %}</div>{% endif %}
     </div>
     <div class="rr-skills">
       <span class="cell-label">Top skills</span>
@@ -70,16 +105,19 @@
 </ul>
 {% if pages > 1 %}
 <nav class="rec-pager" aria-label="Library pages">
-  {% if page > 1 %}<a class="btn btn-secondary btn-small" rel="prev" href="{{ url_for('recruiter.library', q=q or None, page=page - 1) }}">&larr; Previous</a>
+  {% if page > 1 %}<a class="btn btn-secondary btn-small" rel="prev" href="{{ url_for('recruiter.library', **dict(args, page=page - 1)) }}">&larr; Previous</a>
   {% else %}<span class="btn btn-secondary btn-small is-disabled" aria-disabled="true">&larr; Previous</span>{% endif %}
   <span class="muted" aria-current="page">Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a class="btn btn-secondary btn-small" rel="next" href="{{ url_for('recruiter.library', q=q or None, page=page + 1) }}">Next &rarr;</a>
+  {% if page < pages %}<a class="btn btn-secondary btn-small" rel="next" href="{{ url_for('recruiter.library', **dict(args, page=page + 1)) }}">Next &rarr;</a>
   {% else %}<span class="btn btn-secondary btn-small is-disabled" aria-disabled="true">Next &rarr;</span>{% endif %}
 </nav>
 {% endif %}
-{% else %}
+{% elif not error %}
 <div class="card rec-empty">
-  {% if q %}
+  {% if filtered %}
+    <p><strong>No resumes match{% if q %} “{{ q }}” and{% endif %} your filters.</strong></p>
+    <p class="muted">Try fewer filters. <a href="{{ url_for('recruiter.library') }}">Show all resumes</a></p>
+  {% elif q %}
     <p><strong>No resumes match “{{ q }}”.</strong></p>
     <p class="muted">Try fewer or different words. <a href="{{ url_for('recruiter.library') }}">Show all resumes</a></p>
   {% else %}
