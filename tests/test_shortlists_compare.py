@@ -82,7 +82,7 @@ def test_a_candidate_can_be_in_several_lists_but_only_once_in_each(c, store):
     assert r.status_code == 400 and "already in that shortlist" in text(r)
     assert store.get_shortlist(a.id).resume_ids == ["r0", "r1"] and store.get_shortlist(b.id).resume_ids == ["r0"]
     page = text(c.get(f"{LISTS}/{a.id}"))
-    assert "2 candidates" in page and 'href="/recruiter/resumes/r0"' in page and 'href="/recruiter/resumes/r1"' in page
+    assert "2 candidates" in page and all(f'href="/recruiter/resumes/{r}?shortlist={a.id}"' in page for r in ("r0", "r1"))
     r = c.post("/recruiter/resumes/r0/shortlists/remove", data={"shortlist": a.id, "stay": "1"})
     assert r.headers["Location"].endswith(f"{LISTS}/{a.id}")
     r = c.post("/recruiter/resumes/r0/shortlists/remove?q=x", data={"shortlist": b.id})
@@ -246,7 +246,82 @@ def test_picks_survive_searching_and_paging_in_the_library(c):
     ("EDUCATION\nB.S. X, Y College\n\nMinor in Z\nSKILLS\nPython", ["B.S. X, Y College", "Minor in Z"]),
     ("Education & Training:\nDiploma\nKEY ACHIEVEMENTS\nWon a prize", ["Diploma"]),
     ("Education: BSc Maths, 2010\nExperience\nWork", ["BSc Maths, 2010"]),
+    ("Education: BSc Example College\nSkills: Python, Docker\nExperience\nEngineer", ["BSc Example College"]),       # 6B-3
+    ("Education\nExample College\nCOMPUTER SCIENCE\nBSc, 2024\nExperience\nEngineer", ["Example College", "COMPUTER SCIENCE", "BSc, 2024"]),
+    ("Education\nBSc\nCore Competencies\nIncident triage", ["BSc"]), ("Education\nBSc\nTechnical Skills - Python\nx", ["BSc"]),
+    ("Education\nBSc\nHonors: Dean's List\nCoursework: Algorithms\nWork Experience: Acme", ["BSc", "Honors: Dean's List", "Coursework: Algorithms"]),
     ("Summary\nBachelor of Science holder", []), ("Education\nSkills\nPython", []), ("", []),
     ("Education\n" + "Module\n" * 20, ["Module"] * 8 + ["…"]), ("Education\n" + "x" * 500, ["x" * 200 + "…"])])
 def test_education_is_copied_from_its_own_section_only(resume, expected):
     assert find_education(resume) == expected
+
+
+def test_education_is_shown_as_an_approximate_excerpt_with_a_way_to_check(c, store):
+    store.add_resume(Resume(candidate_name="Inline Synth", id="e1", skills=[],
+                            text="Education: BSc Example College\nSkills: Python, Docker\nExperience\nEngineer"))
+    store.add_resume(Resume(candidate_name="Caps Synth", id="e2",
+                            text="Education\nExample College\nCOMPUTER SCIENCE\nBSc, 2024\nExperience\nEngineer"))
+    page = text(pick(c, "e1", "e2"))
+    assert "BSc Example College" in page and "Skills: Python" not in page
+    assert "COMPUTER SCIENCE" in page and "BSc, 2024" in page and "Approximate excerpt" in page
+    for rid in ("e1", "e2"):
+        assert re.search(rf'href="/recruiter/resumes/{rid}\?[^"]*#resume-heading" aria-label="Check education', page)
+
+
+STATE = "q=Python&sort=name&page=2&location=Port&tag=T&compare=r3&compare=r1"
+
+
+def links(page, path):
+    """The query strings of every link and form on the page that goes to `path`."""
+    return [m.replace("&amp;", "&") for m in re.findall(rf'(?:href|action)="{re.escape(path)}(?:\?([^"#]*))?(?:#[^"]*)?"', page)]
+
+
+def carries_state(query):
+    return all(part in query for part in STATE.split("&")) and query.index("compare=r3") < query.index("compare=r1")
+
+
+def test_every_recruiter_page_passes_the_picks_and_filters_on(c, store):
+    """6B-2: library, shortlist, comparison and profile links, including the navigation bar."""
+    s = store.add_shortlist("Origin")
+    add(c, s.id, "r3")
+    here, origin = f"{LISTS}/{s.id}", f"shortlist={s.id}"
+    for path in (here, LISTS, "/recruiter/resumes/r3", COMPARE):
+        page = text(c.get(f"{path}?{STATE}"))
+        for target in ("/recruiter/", LISTS):
+            assert links(page, target) and all(carries_state(q) and origin not in q for q in links(page, target)), (path, target)
+    page = text(c.get(f"{here}?{STATE}"))
+    assert all(carries_state(q) and origin in q for q in links(page, "/recruiter/resumes/r3"))
+    assert f'name="shortlist" value="{s.id}"' in page and 'name="location" value="Port"' in page       # the compare form
+    assert 'data-picked="r3 r1"' in page and re.search(r'value="r3" checked', page) and "Cand1 Synth" in page
+    for path in ("/recruiter/resumes/r3", COMPARE):                                                    # and back again
+        page = text(c.get(f"{path}?{STATE}&{origin}"))
+        assert "Back to shortlist “Origin”" in page and all(carries_state(q) for q in links(page, here))
+        assert all(carries_state(q) and origin not in q for q in links(page, "/recruiter/"))
+    assert "Back to shortlist" not in text(c.get(f"{COMPARE}?{STATE}&shortlist=gone"))
+
+
+def test_changes_on_the_shortlist_pages_keep_the_state(c, store):
+    s = store.add_shortlist("A")
+    add(c, s.id, "r3")
+    for url, data in ((f"{LISTS}/{s.id}/rename", {"name": "B"}), (LISTS, {"name": "C"}),
+                      ("/recruiter/resumes/r3/shortlists/remove", {"shortlist": s.id, "stay": "1"}), (f"{LISTS}/{s.id}/delete", {})):
+        r = c.post(f"{url}?{STATE}", data=data)
+        assert r.status_code == 302 and carries_state(r.headers["Location"].split("?", 1)[1]), url
+    r = c.post(f"/recruiter/resumes/r3/delete?{STATE}")
+    assert "compare=r1" in r.headers["Location"] and "compare=r3" not in r.headers["Location"] and "location=Port" in r.headers["Location"]
+
+
+def test_empty_picks_do_not_read_the_whole_library(c, store, monkeypatch):
+    """6B-4"""
+    scans, original = [], store.list_resumes
+    monkeypatch.setattr(store, "list_resumes", lambda: scans.append(1) or original())
+    c.get(COMPARE)
+    assert scans == []
+    c.get("/recruiter/")
+    assert len(scans) == 1                                                       # its own search only
+    monkeypatch.setattr(store, "_read", lambda: pytest.fail("read the store"))
+    assert store.get_resumes([]) == []
+
+
+def test_requested_order_is_kept_and_missing_ids_are_left_out(store):
+    assert [r.id for r in store.get_resumes(["r3", "nope", "r0", "r2"])] == ["r3", "r0", "r2"]

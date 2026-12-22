@@ -14,6 +14,7 @@ import re
 import sys
 import tempfile
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -21,6 +22,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
+from app.data.models import Resume  # noqa: E402
 from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
@@ -159,6 +161,61 @@ def main():
         pg.locator(".cmp-links a", has_text="View resume").first.click()
         pg.wait_for_selector("#resume-heading")
         check("/recruiter/resumes/" in pg.url and not errors, f"the comparison opens the resume viewer {errors[:2]}")
+        # Picks keep the order they were ticked in, across pages, shortlists, profiles and back; filters stay too.
+        for i in range(60):
+            store.add_resume(Resume(candidate_name=f"Fixture {i:03}", headline="Engineer", location="Port", id=f"fx{i:03}",
+                                    text="Engineer\nEducation: BSc Example College\nSkills: Python, Docker"))
+        origin = store.add_shortlist("Order check")
+        store.add_to_shortlist(origin.id, "fx020")
+        filters = "q=Engineer&location=Port&sort=name"
+
+        def picks(p):
+            return parse_qs(urlsplit(p.url).query).get("compare")
+
+        def compare_ticked(p):
+            with p.expect_navigation():
+                p.click("text=Compare ticked")
+
+        def follow(p, selector):
+            with p.expect_navigation():
+                p.locator(selector).first.click()
+
+        for p, label in ((pg, "1280 px"), (npg, "320 px")):
+            p.goto(f"{base}/recruiter/?{filters}")
+            for name in ("Fixture 001", "Fixture 004", "Fixture 002"):
+                p.get_by_label(f"Compare {name}", exact=True).press("Space")
+            p.get_by_label("Compare Fixture 001", exact=True).uncheck()
+            p.get_by_label("Compare Fixture 001", exact=True).check()
+            p.get_by_label("Compare Fixture 002", exact=True).uncheck()
+            compare_ticked(p)
+            shown = p.locator(".cmp thead .rec-name").all_inner_texts()
+            check(picks(p) == ["fx004", "fx001"] and shown == ["Fixture 004", "Fixture 001"], f"{label}: picks follow the ticking order {shown}")
+            follow(p, "text=Back to library")
+            follow(p, "a[rel=next]")
+            p.get_by_label("Compare Fixture 055", exact=True).check()
+            compare_ticked(p)
+            follow(p, "text=Back to library")
+            page2 = "Page 2" in p.inner_text(".rec-pager")
+            check(picks(p) == ["fx004", "fx001", "fx055"] and page2, f"{label}: picks from two pages, back on filtered page 2")
+            follow(p, ".sidebar a[title=Shortlists]")
+            follow(p, ".rec-shortlists a:has-text('Order check')")
+            p.get_by_label("Compare Fixture 020", exact=True).check()
+            compare_ticked(p)
+            follow(p, ".cmp thead .rec-name")
+            follow(p, "text=View comparison")
+            order = picks(p)
+            follow(p, "text=Back to shortlist")
+            kept = p.locator("input[name=compare]:checked").count() == 4 and urlsplit(p.url).path.endswith(origin.id)
+            follow(p, ".sidebar a[title=Library]")
+            check(order == picks(p) == ["fx004", "fx001", "fx055", "fx020"] and kept and "Page 2" in p.inner_text(".rec-pager")
+                  and all(part in p.url for part in filters.split("&")),
+                  f"{label}: shortlist, profile and comparison keep picks, order, filters and page")
+            follow(p, "text=Compare ticked")
+            cell = p.locator(".cmp tr", has_text="Approximate excerpt").inner_text()
+            fits_now = p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            check("BSc Example College" in cell and "Skills:" not in cell and "Check resume" in cell and fits_now,
+                  f"{label}: education excerpt is labelled, ends at the next section and fits")
+        check(not errors, f"no console errors in the comparison workflow {errors[:2]}")
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")
         npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")

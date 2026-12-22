@@ -101,7 +101,8 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   engine or AI. They are not logged. Only recruiters and admins can see or change them, and any of them can change any note.
 - **Shortlists** have no owner: any recruiter or admin can change or delete any list, and no creator or change history is kept. Decide on
   ownership, visibility and logging before real use. A shortlist's name can itself say something about its candidates.
-- **Comparison** is read-only and stores nothing. Its address holds random record ids and the library's current search and filters.
+- **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the
+  library's current search and filters.
 - **Limit.** Notes are free text about a person, with no retention period, edit history or, in preview mode, author. Agree on a policy
   before real use. Search words, filters and tags are part of the library's address, so a web server's access log would hold them.
 - Deleting a resume removes its record, tags, notes and shortlist memberships first, then its files, and repeated deletes are safe. The store itself enforces the last-admin rule.

@@ -193,6 +193,26 @@
     sel.addEventListener("change", function () { sel.form.submit(); });
   });
 
+  /* ---- Compare form: send the picks in the order they were ticked ----
+     A form sends checkboxes in page order. Earlier picks come first, in the order the server knows. */
+  var compareForm = document.getElementById("compare-form");
+  if (compareForm) {
+    var order = compareForm.getAttribute("data-picked").split(" ");
+    document.addEventListener("change", function (e) {
+      if (e.target.name !== "compare") return;
+      order = order.filter(function (id) { return id !== e.target.value; });
+      if (e.target.checked) order.push(e.target.value);
+    });
+    compareForm.addEventListener("formdata", function (e) {
+      var ticked = e.formData.getAll("compare");
+      e.formData.delete("compare");
+      // Boxes the browser restored without a change event are not in `order`; they go last.
+      order.filter(function (id) { return ticked.indexOf(id) >= 0; })
+        .concat(ticked.filter(function (id) { return order.indexOf(id) < 0; }))
+        .forEach(function (id) { e.formData.append("compare", id); });
+    });
+  }
+
   /* ---- Slow forms (job match): show progress and ignore a second submit ---- */
   Array.prototype.forEach.call(document.querySelectorAll("form[data-busy-submit]"), function (form) {
     var status = form.querySelector("[data-busy-status]");

@@ -1,6 +1,8 @@
 {% from "_icons.html" import icon %}
 {% set staff = preview_role in ("recruiter", "admin") %}
 {% set ep = request.endpoint or "" %}
+{# Library and Shortlists keep the current search and picks while moving between recruiter pages. #}
+{% set nav_args = dict(args, shortlist=None) if ep.startswith("recruiter.") and args else {} %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -47,10 +49,10 @@
       <li><a class="nav-item" href="{{ url_for('welcome.index') }}" title="Home"
              {% if ep == 'welcome.index' %}aria-current="page"{% endif %}>
         {{ icon("home") }}<span class="nav-label">Home</span></a></li>
-      <li><a class="nav-item" href="{{ url_for('recruiter.library') }}" title="Library"
+      <li><a class="nav-item" href="{{ url_for('recruiter.library', **nav_args) }}" title="Library"
              {% if ep.startswith('recruiter.') and 'shortlist' not in ep %}aria-current="page"{% endif %}>
         {{ icon("library") }}<span class="nav-label">Library</span></a></li>
-      <li><a class="nav-item" href="{{ url_for('recruiter.shortlists') }}" title="Shortlists"
+      <li><a class="nav-item" href="{{ url_for('recruiter.shortlists', **nav_args) }}" title="Shortlists"
              {% if 'shortlist' in ep %}aria-current="page"{% endif %}>
         {{ icon("list") }}<span class="nav-label">Shortlists</span></a></li>
       <li><a class="nav-item" href="{{ url_for('matching.index') }}" title="Job match"

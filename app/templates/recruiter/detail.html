@@ -2,7 +2,7 @@
 {% from "_icons.html" import icon %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
-<p class="rec-back"><a href="{{ url_for('recruiter.library', **args) }}">&larr; Back to library</a>
+<p class="rec-back">{% if origin %}<a href="{{ url_for('recruiter.shortlist', shortlist_id=origin.id, **dict(args, shortlist=None)) }}">&larr; Back to shortlist “{{ origin.name }}”</a> · {% endif %}<a href="{{ url_for('recruiter.library', **dict(args, shortlist=None)) }}">&larr; Back to library</a>
   {%- if args.compare %} · <a href="{{ url_for('recruiter.compare', **args) }}">View comparison</a>{% endif %}</p>
 
 <div class="card rec-profile rise-in">
@@ -65,7 +65,7 @@
     {% if member_of %}
     <ul class="rec-badges rec-tag-list">
       {% for s in shortlists if s.id in member_of %}
-      <li class="badge rec-tag"><a href="{{ url_for('recruiter.shortlist', shortlist_id=s.id) }}">{{ s.name }}</a>
+      <li class="badge rec-tag"><a href="{{ url_for('recruiter.shortlist', shortlist_id=s.id, **dict(args, shortlist=None)) }}">{{ s.name }}</a>
         <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=resume.id, **args) }}">{{ csrf_field() }}
           <input type="hidden" name="shortlist" value="{{ s.id }}">
           <button class="rec-tag-x" type="submit" aria-label="Remove from shortlist {{ s.name }}">&times;</button>
@@ -84,7 +84,7 @@
       <button class="btn btn-secondary" type="submit">Add</button>
     </form>
     {% elif not shortlists %}
-    <p class="muted">No shortlists yet. <a href="{{ url_for('recruiter.shortlists') }}">Create one</a></p>
+    <p class="muted">No shortlists yet. <a href="{{ url_for('recruiter.shortlists', **dict(args, shortlist=None)) }}">Create one</a></p>
     {% endif %}
   </div>
 
@@ -98,7 +98,7 @@
       <summary class="btn btn-danger">Delete</summary>
       <div class="confirm-body">
         <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes, and take it off every shortlist? This cannot be undone.</p>
-        <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id) }}">{{ csrf_field() }}
+        <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id, **dict(args, shortlist=None)) }}">{{ csrf_field() }}
           <button class="btn btn-danger" type="submit">Yes, delete</button>
         </form>
       </div>
@@ -167,7 +167,7 @@
   {% if newer_version %}
   <p class="muted rec-doc-note">
     This is the version uploaded {{ resume.uploaded_at[:10] }}. A newer version from the same person was uploaded
-    {{ newer_version.uploaded_at[:10] }}: <a href="{{ url_for('recruiter.resume_detail', resume_id=newer_version.id) }}">view the latest version</a>.
+    {{ newer_version.uploaded_at[:10] }}: <a href="{{ url_for('recruiter.resume_detail', resume_id=newer_version.id, **args) }}">view the latest version</a>.
   </p>
   {% endif %}
 

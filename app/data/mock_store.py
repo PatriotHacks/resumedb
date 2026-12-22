@@ -170,7 +170,10 @@ class MockStore(DataStore):
         return [r for _, r in scored]
 
     def get_resumes(self, resume_ids: List[str]) -> List[Resume]:
-        found = {r.id: r for r in self.list_resumes()}
+        if not resume_ids:
+            return []
+        wanted = set(resume_ids)
+        found = {r["id"]: Resume.from_dict(r) for r in self._read()["resumes"] if r["id"] in wanted}
         return [found[i] for i in resume_ids if i in found]
 
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:

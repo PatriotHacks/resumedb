@@ -2,12 +2,12 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {# One row of the comparison: a heading cell, then one cell per candidate. The roles keep it a table for screen
    readers when narrow screens stack the cells; .cmp-who names the candidate there. #}
-{% macro row(label) %}
-<tr role="row"><th scope="row" role="rowheader">{{ label }}</th>
+{% macro row(label, note="") %}
+<tr role="row"><th scope="row" role="rowheader">{{ label }}{% if note %}<span class="cmp-note">{{ note }}</span>{% endif %}</th>
   {% for r in resumes %}<td role="cell"><span class="cmp-who" aria-hidden="true">{{ r.candidate_name }}</span>{{ caller(r) }}</td>{% endfor %}</tr>
 {% endmacro %}
 {% block content %}
-<p class="rec-back"><a href="{{ url_for('recruiter.library', **args) }}">&larr; Back to library{% if resumes and resumes|length < max_compare %} to add candidates{% endif %}</a></p>
+<p class="rec-back">{% if origin %}<a href="{{ url_for('recruiter.shortlist', shortlist_id=origin.id, **dict(args, shortlist=None)) }}">&larr; Back to shortlist “{{ origin.name }}”</a> · {% endif %}<a href="{{ url_for('recruiter.library', **dict(args, shortlist=None)) }}">&larr; Back to library{% if resumes and resumes|length < max_compare %} to add candidates{% endif %}</a></p>
 <div class="page-head">
   <div>
     <span class="eyebrow">Recruiter</span>
@@ -46,12 +46,13 @@
     {% call(r) row("Job title") %}{% if r.headline %}{{ r.headline }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {% call(r) row("Experience") %}{% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} {{ "year" if r.years_experience == 1 else "years" }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {% call(r) row("Skills") %}{% if r.skills %}<span class="rec-badges">{% for s in r.skills %}<span class="badge">{{ s }}</span>{% endfor %}</span>{% else %}<span class="muted">None recognised</span>{% endif %}{% endcall %}
-    {% call(r) row("Education") %}{% if education[r.id] %}{% for line in education[r.id] %}<span class="cmp-line">{{ line }}</span>{% endfor %}{% else %}<span class="muted">No education section found</span>{% endif %}{% endcall %}
+    {% call(r) row("Education", "Approximate excerpt") %}{% if education[r.id] %}{% for line in education[r.id] %}<span class="cmp-line">{{ line }}</span>{% endfor %}{% else %}<span class="muted">No education section found</span>{% endif %}
+      <a class="cmp-check" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, _anchor='resume-heading', **args) }}" aria-label="Check education in the resume of {{ r.candidate_name }}">Check resume</a>{% endcall %}
     {% call(r) row("Location") %}{% if r.location %}{{ r.location }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {% call(r) row("Uploaded") %}{{ r.uploaded_at[:10] }}{% endcall %}
   </tbody>
 </table>
-<p class="muted hint">Education is copied from the resume's own education section. “Not found” means the resume didn't state it in a form the app can read, not that the candidate lacks it.</p>
+<p class="muted hint">Education is an approximate excerpt, found by section headings. It can miss lines or include some from the next section, so check the resume. “Not found” means the resume didn't state it in a form the app can read, not that the candidate lacks it.</p>
 {% else %}
 <div class="card rec-empty">
   <p><strong>No candidates picked.</strong></p>

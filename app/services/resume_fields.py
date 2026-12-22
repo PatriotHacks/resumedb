@@ -275,11 +275,28 @@ _EDUCATION_HEADING = re.compile(
     r"(?:\s+(?:background|history|qualifications?|and\s+\w+|\w*training|certifications?))?$", re.I)
 _EDUCATION_INLINE = re.compile(r"^\s*education\s*[:\-–]\s*(\S.*)$", re.I)
 _EDUCATION_LINES, _EDUCATION_LINE_CHARS = 8, 200
+# "Skills: Python" starts another section, but these labels are normal inside an education section.
+_ACADEMIC_LABEL = re.compile(r"^(?:academic\w*|qualifications?|degrees?|courses?|coursework|awards?|honou?rs)$", re.I)
+# Section names _heading_kind doesn't know, by their last word: "Key Achievements", "Core Competencies".
+_NEXT_SECTION = re.compile(
+    r"^(?:[a-z]+\s+){0,3}(?:skills|experience|expertise|achievements|accomplishments|competenc(?:y|ies)|"
+    r"strengths|highlights|projects)$", re.I)
+
+
+def _ends_education(line: str) -> bool:
+    """True if the line is, or starts with, the heading of another section."""
+    head, *rest = re.split(r"\s*:\s*|\s+[-–—]\s+", line, maxsplit=1)
+    if rest and rest[0] and _ACADEMIC_LABEL.match(head):
+        return False
+    return bool(_heading_kind(head) or _NEXT_SECTION.match(head))
 
 
 def find_education(text: str) -> List[str]:
     """The lines of the resume's education section, as written; [] if it has no such section. Nothing is
-    interpreted or guessed: a degree mentioned elsewhere is not picked up. Long sections end with "…"."""
+    interpreted or guessed: a degree mentioned elsewhere is not picked up. Long sections end with "…".
+
+    shortcut: sections are told apart by known heading names, so an unusual heading lets the lines after it
+    through. Callers must present this as an approximate excerpt; a stored education field would replace it."""
     found, inside = [], False
     for raw in text.splitlines():
         line = raw.strip()
@@ -290,8 +307,8 @@ def find_education(text: str) -> List[str]:
         elif _EDUCATION_HEADING.match(letters):
             inside = True
             continue
-        elif _heading_kind(line) or (found and letters.isupper() and " " in letters and not _SCHOOL_WORDS.search(line)):
-            inside = False                               # the next section, also one we have no name for
+        elif _ends_education(line):
+            inside = False
         if inside and line:
             if len(found) == _EDUCATION_LINES:
                 return found + ["…"]

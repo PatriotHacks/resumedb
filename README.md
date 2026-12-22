@@ -67,11 +67,15 @@ corner to preview each role:
 
 - **Shortlists** are shared: every recruiter and admin can create, rename, change and delete any list. Add a candidate from their
   profile; a candidate can be in several lists. Deleting a list keeps its resumes, and deleting a resume takes it off every list.
-- **Compare** up to four candidates by ticking them in the library or a shortlist. The page shows stored facts in the order picked. It
-  has no score and is not a ranking. Education is copied from the resume's own education section (up to 8 lines); a degree
-  mentioned elsewhere is not picked up. "Not found" means the app couldn't read it, not that the candidate lacks it.
-- A comparison is not saved. The picked record ids are in the page address, together with the library filters, so going back to the
-  library keeps both.
+- **Compare** up to four candidates by ticking them in the library or a shortlist. The page shows stored facts in the order
+  ticked (without JavaScript, in page order). It has no score and is not a ranking. "Not found" means the app couldn't read it, not
+  that the candidate lacks it.
+- **Education is an approximate excerpt**: up to 8 lines copied from the resume's own education section, which is recognised by common
+  heading names. An unusual heading can let lines of the next section through, and a degree mentioned elsewhere is not picked up.
+  Each excerpt links to the resume.
+- A comparison is not saved. The picked record ids, the library filters and the shortlist you came from are in the page address, so
+  moving between the library, shortlists, profiles and the comparison keeps them. Ticks count once "Compare ticked" is pressed;
+  ticks not yet submitted are lost when you leave the page.
 - Like tags and notes, shortlists belong to resume records and are never used for matching or sent to an engine or AI.
 
 ### Viewing a resume

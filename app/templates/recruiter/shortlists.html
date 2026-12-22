@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<form class="card card-tint" method="post" action="{{ url_for('recruiter.shortlist_add') }}">{{ csrf_field() }}
+<form class="card card-tint" method="post" action="{{ url_for('recruiter.shortlist_add', **args) }}">{{ csrf_field() }}
   {% if error %}<p class="flash flash-error" role="alert" id="name-error">{{ error }}</p>{% endif %}
   <div class="rec-tag-add">
     <div class="field"><label for="name">New shortlist</label>
@@ -23,7 +23,7 @@
 <ul class="resume-list rec-shortlists">
   {% for s in shortlists %}
   <li class="card resume-row lift">
-    <a class="rec-name stretched" href="{{ url_for('recruiter.shortlist', shortlist_id=s.id) }}">{{ s.name }}</a>
+    <a class="rec-name stretched" href="{{ url_for('recruiter.shortlist', shortlist_id=s.id, **args) }}">{{ s.name }}</a>
     <span class="muted">{{ s.resume_ids|length }} {{ "candidate" if s.resume_ids|length == 1 else "candidates" }}</span>
   </li>
   {% endfor %}

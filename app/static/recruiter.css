@@ -47,7 +47,7 @@
 }
 
 /* ---- Detail -------------------------------------------------------------- */
-.rec-back { margin: 0 0 .9rem; text-align: center; }
+.rec-back { margin: 0 0 .9rem; text-align: center; overflow-wrap: anywhere; }
 .rec-back a { font-weight: 600; text-decoration: none; }
 .rec-profile { display: grid; gap: 1.25rem; }
 .rec-profile-head {
@@ -187,6 +187,8 @@ a.rec-tag-x { display: inline-grid; place-items: center; text-decoration: none; 
 .cmp-corner { font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; }
 .cmp-line { display: block; }
 .cmp-line + .cmp-line { margin-top: .25rem; }
+.cmp-note { display: block; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.cmp-check { display: inline-flex; align-items: center; min-height: 32px; font-size: .85rem; }
 .cmp-who { display: none; }
 @media (max-width: 860px) {
   /* Each fact becomes a block that lists the candidates one under another. */

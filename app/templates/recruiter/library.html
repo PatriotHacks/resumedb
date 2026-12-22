@@ -73,8 +73,8 @@
 {% endif %}
 
 {% if resumes %}
-{{ compare_bar(max_compare, dict(args, page=page) if page > 1 else args, picked_elsewhere) }}
-{{ resume_rows(resumes, resume_tags, top_skills, dict(args, page=page if page > 1 else None), args.get("compare", [])) }}
+{{ compare_bar(max_compare, args, picked_elsewhere) }}
+{{ resume_rows(resumes, resume_tags, top_skills, args, args.get("compare", [])) }}
 {% if pages > 1 %}
 <nav class="rec-pager" aria-label="Library pages">
   {% if page > 1 %}<a class="btn btn-secondary btn-small" rel="prev" href="{{ url_for('recruiter.library', **dict(args, page=page - 1)) }}">&larr; Previous</a>

@@ -82,10 +82,10 @@ SORT_LABELS = dict(zip(SORTS, ("Best match", "Newest first", "Oldest first", "Na
 
 
 def _library_args() -> dict:
-    """The library's search, filters, order and page from the URL, and the resumes picked for comparison,
-    cleaned and without empty ones. Detail and comparison pages carry them along so "Back to library" returns
-    to the same list."""
-    args = {k: clamp_query(request.args.get(k, "")) for k in ("q", "sort", "page")}
+    """The library's search, filters, order and page from the URL, the resumes picked for comparison, and the
+    shortlist the user came from; cleaned and without empty ones. Every recruiter page passes them on in its
+    links, so going back returns to the same list with the same picks."""
+    args = {k: clamp_query(request.args.get(k, "")) for k in ("q", "sort", "page", "shortlist")}
     # Filters are never cut: a shortened one would match more people than asked for. _filters() refuses them.
     args.update((k, request.args.get(k, "").strip()) for k in FILTER_FIELDS)
     if args["sort"] not in SORTS:
@@ -94,6 +94,15 @@ def _library_args() -> dict:
     args["tag"] = list({t.casefold(): t for t in tags if t}.values())
     args["compare"] = list(dict.fromkeys(i for i in request.args.getlist("compare") if i))
     return {k: v for k, v in args.items() if v}
+
+
+def _origin(args: dict):
+    """The shortlist named in `args`, or None. One that no longer exists is dropped from `args`."""
+    try:
+        return get_store().get_shortlist(args["shortlist"]) if "shortlist" in args else None
+    except NotFound:
+        del args["shortlist"]
+        return None
 
 
 def _filters(args: dict) -> Tuple[ResumeFilters, str]:
@@ -123,7 +132,7 @@ def _filters(args: dict) -> Tuple[ResumeFilters, str]:
 @require_role(Role.RECRUITER)
 def library():
     args = _library_args()
-    args.pop("page", None)
+    args.pop("shortlist", None)
     q = args.get("q", "")
     filters, error = _filters(args)
     store = get_store()
@@ -133,6 +142,9 @@ def library():
         page = 1
     resumes, total, page = ([], 0, 1) if error else store.search_page(q, page, PAGE_SIZE, filters, args.get("sort", ""))
     pages = max(1, -(-total // PAGE_SIZE))
+    args["page"] = page
+    if page == 1:
+        del args["page"]
     selected = args.get("tag", [])
     on_page = {r.id for r in resumes}
     known = store.list_tags()
@@ -224,7 +236,7 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
         resume=resume, q=q, has_file=info is not None,
         doc_file={"filename": info[0]} if info else None, doc_kind=doc_kind, doc_reason=doc_reason,
         newer_version=_newer_version(resume),
-        highlighted_text=highlight(resume.text, q), args=args,
+        highlighted_text=highlight(resume.text, q), args=args, origin=_origin(args),
         tags=store.get_tags([resume.id])[resume.id], all_tags=store.list_tags(), notes=store.list_notes(resume.id),
         shortlists=lists, member_of=[s.id for s in lists if resume.id in s.resume_ids], max_tag=MAX_TAG, max_note=MAX_NOTE, **form_state), status)
     resp.headers["Content-Security-Policy"] = DETAIL_CSP
@@ -258,7 +270,9 @@ def resume_delete(resume_id):
     except NotFound:
         abort(404)
     flash(f"Deleted the resume for {resume.candidate_name}.", "success")
-    return redirect(url_for("recruiter.library"))
+    args = _library_args()
+    args["compare"] = [i for i in args.get("compare", []) if i != resume_id]
+    return redirect(url_for("recruiter.library", **args))
 
 
 # ---- Tags and notes: shared by everyone with the recruiter role, never given to a matching engine ----------
@@ -342,17 +356,25 @@ def _get_shortlist_or_404(shortlist_id: str):
         abort(404)
 
 
+def _list_args() -> dict:
+    """The URL state without the originating shortlist: the shortlist pages set that themselves."""
+    return {k: v for k, v in _library_args().items() if k != "shortlist"}
+
+
 def _shortlists_page(status: int = 200, **form_state):
-    return render_template("recruiter/shortlists.html", title="Shortlists", shortlists=get_store().list_shortlists(),
+    return render_template("recruiter/shortlists.html", title="Shortlists", shortlists=get_store().list_shortlists(), args=_list_args(),
                            max_name=MAX_SHORTLIST_NAME, **form_state), status
 
 
 def _shortlist_page(shortlist, status: int = 200, **form_state):
     store = get_store()
     resumes = store.get_resumes(shortlist.resume_ids)
+    args, members = _list_args(), {r.id for r in resumes}
     return render_template("recruiter/shortlist.html", title=shortlist.name, shortlist=shortlist, resumes=resumes,
                            resume_tags=store.get_tags([r.id for r in resumes]), top_skills=TOP_SKILLS,
-                           max_compare=MAX_COMPARE, max_name=MAX_SHORTLIST_NAME, **form_state), status
+                           args=args, max_compare=MAX_COMPARE, max_name=MAX_SHORTLIST_NAME,
+                           picked_elsewhere=[r for r in store.get_resumes(args.get("compare", [])) if r.id not in members],
+                           **form_state), status
 
 
 @bp.route("/shortlists", methods=["GET"])
@@ -368,7 +390,7 @@ def shortlist_add():
     error = shortlist_error(name)
     if not error:
         try:
-            return redirect(url_for("recruiter.shortlist", shortlist_id=get_store().add_shortlist(name).id))
+            return redirect(url_for("recruiter.shortlist", shortlist_id=get_store().add_shortlist(name).id, **_list_args()))
         except ValueError as exc:
             error = str(exc)
     return _shortlists_page(400, error=error, draft=name[:MAX_SHORTLIST_NAME])
@@ -395,7 +417,7 @@ def shortlist_rename(shortlist_id):
             abort(404)
     if error:
         return _shortlist_page(current, 400, error=error, draft=name[:MAX_SHORTLIST_NAME])
-    return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id))
+    return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id, **_list_args()))
 
 
 @bp.route("/shortlists/<shortlist_id>/delete", methods=["POST"])
@@ -407,7 +429,7 @@ def shortlist_delete(shortlist_id):
     except NotFound:
         abort(404)
     flash(f"Deleted the shortlist “{current.name}”. Its resumes are still in the library.", "success")
-    return redirect(url_for("recruiter.shortlists"))
+    return redirect(url_for("recruiter.shortlists", **_list_args()))
 
 
 @bp.route("/resumes/<resume_id>/shortlists", methods=["POST"])
@@ -432,7 +454,7 @@ def shortlist_member_remove(resume_id):
     except NotFound:
         abort(404)
     if "stay" in request.form:                  # removed on the shortlist page
-        return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id))
+        return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id, **_list_args()))
     return _back_to_detail(resume_id, "shortlists")
 
 
@@ -446,7 +468,7 @@ def compare():
     ids = args.get("compare", [])
     resumes = get_store().get_resumes(ids)
     too_many = len(resumes) > MAX_COMPARE
-    return render_template("recruiter/compare.html", title="Compare candidates", args=args, resumes=resumes,
+    return render_template("recruiter/compare.html", title="Compare candidates", args=args, origin=_origin(args), resumes=resumes,
                            education={} if too_many else {r.id: find_education(r.text) for r in resumes},
                            missing=len(ids) - len(resumes), too_many=too_many, max_compare=MAX_COMPARE,
                            without=lambda r: dict(args, compare=[i for i in args["compare"] if i != r.id])

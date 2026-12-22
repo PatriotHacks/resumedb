@@ -1,8 +1,9 @@
 {# Resume cards and the "Compare" bar, shared by the library and shortlist pages. The checkboxes in the cards
    belong to the bar's form. Import "with context" (the forms need the CSRF token). #}
 {% macro compare_bar(max_compare, args={}, elsewhere=[]) %}
-<p class="muted hint rec-compare-hint" id="compare-hint">Tick up to {{ max_compare }} candidates. To pick from several pages, compare the first ones, then go back to the library.</p>
-<form class="rec-compare-bar" id="compare-form" method="get" action="{{ url_for('recruiter.compare') }}">
+<p class="muted hint rec-compare-hint" id="compare-hint">Tick up to {{ max_compare }} candidates. To pick from several pages, compare the first ones, then go back and add more.
+  <noscript>Without JavaScript they are compared in page order, not in the order ticked.</noscript></p>
+<form class="rec-compare-bar" id="compare-form" data-picked="{{ args.get("compare", [])|join(" ") }}" method="get" action="{{ url_for('recruiter.compare') }}">
   {% for key, value in args.items() if key not in ("compare", "tag") %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
   {% for t in args.get("tag", []) %}<input type="hidden" name="tag" value="{{ t }}">{% endfor %}
   <button class="btn btn-secondary btn-small" type="submit" aria-describedby="compare-hint">Compare ticked</button>
@@ -46,7 +47,7 @@
       <label class="rec-pick"><input type="checkbox" form="compare-form" name="compare" value="{{ r.id }}" {% if r.id in picked %}checked{% endif %}
         aria-label="Compare {{ r.candidate_name }}"> Compare</label>
       {% if shortlist %}
-      <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=r.id) }}">{{ csrf_field() }}
+      <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=r.id, **link_args) }}">{{ csrf_field() }}
         <input type="hidden" name="shortlist" value="{{ shortlist.id }}"><input type="hidden" name="stay" value="1">
         <button class="rec-row-remove" type="submit" aria-label="Remove {{ r.candidate_name }} from this shortlist">Remove</button>
       </form>
