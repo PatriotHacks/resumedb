@@ -17,9 +17,9 @@ ERROR_TEXT = {
 class MatchEngineError(Exception):
     """Raise this from `MatchEngine.match()` when you cannot produce results.
 
-    `code` should be one of the keys of ERROR_TEXT. `message` is shown to the
-    recruiter, so keep it short, plain and free of candidate data, secrets and stack traces.
-    Any OTHER exception type is treated as "engine_failed" and its text is never shown.
+    `code` should be one of the keys of ERROR_TEXT: it decides what the recruiter reads. `message` is
+    only for you (the contract checker prints it); the website never shows or logs it.
+    Any OTHER exception type is treated as "engine_failed".
     """
 
     def __init__(self, message: str = "", code: str = "engine_failed"):
@@ -33,3 +33,11 @@ class EngineOutputError(MatchEngineError):
 
     def __init__(self, message: str):
         super().__init__(message, "invalid_output")
+
+
+def without_engine_text(exc: BaseException) -> MatchEngineError:
+    """The failure to report for an exception ENGINE code raised: its code if that is a known one, never its
+    text. No pattern check can tell that a message like "failed on <name>" is free of candidate data."""
+    code = vars(exc).get("code") if isinstance(exc, MatchEngineError) else None     # vars(): runs no engine property
+    code = code if type(code) is str and code in ERROR_TEXT else "engine_failed"
+    return MatchEngineError(ERROR_TEXT[code], code)

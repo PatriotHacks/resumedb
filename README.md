@@ -389,7 +389,9 @@ take its answer:
   that reads the identity Salam's gateway verified. Then the role comes only from
   that function: no identity gets **401**, an unknown role **403**, the preview
   switcher and `/preview-role` are gone, and form fields or headers the client sends can't
-  change the role. A function that raises fails closed (401).
+  change the role. `subject` must be a non-empty string that never changes for that user (convert
+  numeric ids to text). A missing, empty or non-string subject, any answer that is not a dict, and a
+  function that raises all fail closed (**401**), whatever role they claim.
   Still to agree with Salam: a stable user id on `Person` so uploads are owned by the verified
   user and not by a typed email, and the exact permission matrix (today: uploaders upload,
   recruiters read, match and delete resumes, admins also manage people).

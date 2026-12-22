@@ -9,7 +9,8 @@ that reads the identity Salam's gateway has already verified (a signed header or
 session). Then:
   - the role comes ONLY from that function; the preview switcher and the
     /preview-role route are gone (404);
-  - a request with no identity gets 401, an unknown role gets 403, and
+  - `subject` must be a non-empty string that stays the same for that user;
+  - a request with no identity, or one without such a subject, gets 401, an unknown role gets 403, and
     `require_role` works exactly as before;
   - client-supplied form fields never influence the role.
 The app does not log anyone in; Salam's infrastructure does. `require_role` and every
@@ -43,9 +44,11 @@ def current_identity():
         except Exception as exc:               # a broken identity function must fail closed
             safelog.event("identity_lookup_failed", error=type(exc).__name__, at=safelog.error_at(exc))
             g._identity = None
-        if g._identity is not None and not isinstance(g._identity, dict):      # not what the contract promises
-            safelog.event("identity_malformed", error=type(g._identity).__name__)
-            g._identity = None
+        if g._identity is not None:                # accept nothing from it unless it names a user
+            subject = g._identity.get("subject") if isinstance(g._identity, dict) else None
+            if not isinstance(subject, str) or not subject.strip():
+                safelog.event("identity_malformed", error=type(g._identity).__name__, subject_type=type(subject).__name__)
+                g._identity = None
     return g._identity
 
 

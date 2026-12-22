@@ -39,15 +39,17 @@ import math
 import os
 import threading
 import time
+import traceback
 from typing import Dict, List, Optional
 
 from flask import current_app, has_app_context
 
 from app import safelog
 from app.data.models import Resume
+from app.matching_engine import validation
 from app.matching_engine import (CandidateInput, EngineResponse, JobInput, MatchEngine,
                                  MatchEngineError, MatchRequest, load_engine, validate_response)
-from app.matching_engine.errors import ERROR_TEXT, EngineOutputError
+from app.matching_engine.errors import ERROR_TEXT, EngineOutputError, without_engine_text
 from app.matching_engine.registry import EngineInfo, engine_info, is_reserved_label
 from app.matching_engine.validation import MAX_JOB_CHARS, validate_request
 
@@ -199,15 +201,6 @@ def _call(engine: MatchEngine, request: MatchRequest, seconds: float, engine_id:
     return box["value"]
 
 
-def _safe_message(exc: MatchEngineError) -> str:
-    """An engine's own error message is shown only if it is short plain text with nothing personal in it."""
-    text = exc.message if isinstance(exc.message, str) else ""
-    text = " ".join(text.split())[:200]
-    if not text or privacy_findings(text) or looks_like_instructions(text):
-        return ERROR_TEXT.get(exc.code, ERROR_TEXT["engine_failed"])
-    return text
-
-
 def _run_engine(engine: MatchEngine, info: EngineInfo, request: MatchRequest, deadline: float) -> EngineResponse:
     """Call and validate a REPLACEMENT engine. Any failure becomes a MatchEngineError with a safe message."""
     if info.external is not False and not ai.switch_on():  # fail-closed: anything but a plain False counts
@@ -220,15 +213,14 @@ def _run_engine(engine: MatchEngine, info: EngineInfo, request: MatchRequest, de
         # The engine works on its own copy. Frozen dataclasses can still be changed on purpose
         # (object.__setattr__), and the original is needed intact for validation and the fallback.
         response = _call(engine, copy.deepcopy(request), deadline - time.monotonic(), info.engine_id)
-    except MatchEngineError as exc:
-        if isinstance(exc, EngineOutputError):
-            raise
-        raise MatchEngineError(_safe_message(exc), exc.code) from None
-    except BaseException:                                  # a crash: never show its text (may hold candidate data)
-        raise MatchEngineError(ERROR_TEXT["engine_failed"], "engine_failed") from None
+    except BaseException as exc:                           # never show its text (may hold candidate data)
+        raise without_engine_text(exc) from None
     try:
         return validate_response(request, response)
-    except EngineOutputError:
+    except EngineOutputError as exc:
+        *_, (frame, _line) = traceback.walk_tb(exc.__traceback__)
+        if frame.f_globals is not vars(validation):        # raised by the engine's own object while it was read
+            raise without_engine_text(exc) from None
         raise
     except Exception:                                      # a malformed object validation couldn't even read
         raise EngineOutputError("the engine returned an object the website could not read") from None

@@ -98,8 +98,8 @@ def test_a_malformed_identity_is_treated_as_not_signed_in(tmp_path, answer):
     assert c.post("/recruiter/match/", data={"job_text": JD}).status_code == 400      # no session: refused by CSRF
 
 
-@pytest.mark.parametrize("answer", [{}, {"role": None}, {"role": "root", "subject": "u"}, {"role": ["admin"]}])
+@pytest.mark.parametrize("answer", [{}, {"role": None}, {"role": "root"}, {"role": ["admin"]}])
 def test_an_identity_without_a_known_role_is_forbidden(tmp_path, answer):
     app = create_app({"SECRET_KEY": "t", "RESUMEDB_DATA_DIR": str(tmp_path), "RESUMEDB_SEED": False,
-                      "RESUMEDB_IDENTITY": lambda request: answer})
+                      "RESUMEDB_IDENTITY": lambda request: {"subject": "u", **answer}})
     assert app.test_client().get("/recruiter/").status_code == 403

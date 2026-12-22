@@ -283,10 +283,11 @@ Raise `MatchEngineError(message, code)` when you cannot produce results:
 | `busy` | (framework only) Every engine slot is taken, see section 6.1. |
 | `engine_failed` | Anything else you know went wrong (the default code). |
 
-`message` is shown to the recruiter: keep it short and plain, with no candidate text, secrets or stack traces. The framework
-shows at most 200 characters of it, and replaces it with the generic text for its code if it contains anything that looks
-personal (an email, phone, address...) or like instructions.
-**Any other exception** (a bug, `KeyError`, ...) becomes `engine_failed` with a generic message; its text is never
+The `code` decides what the recruiter reads: a standard sentence for that code. `message` is for you only: the contract checker
+prints it, the website never shows or logs it, because no check can prove that such text holds no candidate data. That
+includes `EngineOutputError`, your own subclasses, and errors raised by your constructor, factory or result objects. An
+unknown code becomes `engine_failed`. Still keep candidate text and secrets out of messages.
+**Any other exception** (a bug, `KeyError`, ...) becomes `engine_failed`; its text is never
 displayed or logged (only its class name is, see section 6.3). The framework itself may also report `invalid_output` (your answer failed validation), `ai_disabled`,
 `not_configured`, `timeout` and `busy`. **Nothing an engine does produces an HTTP 500**: a class or factory that raises,
 a property that raises when read, an unreadable or wrongly typed response, `SystemExit` inside `match()`, an out-of-range

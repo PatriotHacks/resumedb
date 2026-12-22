@@ -223,7 +223,7 @@ def test_a_misbehaving_engine_falls_back_to_the_builtin_matcher_and_says_so(tmp_
     assert "Rule-based matching" in page and "Scored by rules" in page and page.count('class="card match-card"') == 5
     assert "PRIVATE-SENTINEL" not in page and "RuntimeError" not in page      # a crash never leaks its message
     if kind == "engine_error":
-        assert "the scoring service is down" in page and "Reason code: unavailable" in page
+        assert "the scoring service is down" not in page and "not available right now" in page and "Reason code: unavailable" in page
     elif kind == "raises":
         assert "Reason code: engine_failed" in page
     else:

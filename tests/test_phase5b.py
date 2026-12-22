@@ -173,7 +173,7 @@ def test_every_post_form_carries_the_token_and_works(tmp_path):
 
 
 def test_csrf_works_with_an_integrated_identity(tmp_path):
-    app = csrf_app(tmp_path, RESUMEDB_IDENTITY=lambda request: {"role": "recruiter"})
+    app = csrf_app(tmp_path, RESUMEDB_IDENTITY=lambda request: {"subject": "user-1", "role": "recruiter"})
     c = app.test_client()
     token = token_of(c, URL)                     # no role switcher form in integrated mode
     assert c.post(URL, data={"job_text": JD}).status_code == 400

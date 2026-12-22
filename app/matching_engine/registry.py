@@ -15,7 +15,7 @@ import re
 from typing import Callable, Dict, NamedTuple, Union
 
 from .base import MatchEngine
-from .errors import MatchEngineError
+from .errors import MatchEngineError, without_engine_text
 
 _REGISTRY: Dict[str, Callable[[], MatchEngine]] = {}
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
@@ -87,14 +87,15 @@ def check_engine(engine) -> MatchEngine:
 
 
 def _build(obj, check: bool = True) -> MatchEngine:
-    """Instantiate a class or call a factory; any exception it raises becomes 'not_configured'."""
+    """Instantiate a class or call a factory; a MatchEngineError it raises keeps its code, anything else becomes
+    'not_configured'. The exception's own text is dropped."""
     try:
         if isinstance(obj, type):
             obj = obj()
         elif not hasattr(obj, "match") and callable(obj):
             obj = obj()
-    except MatchEngineError:
-        raise
+    except MatchEngineError as exc:
+        raise without_engine_text(exc) from None
     except Exception as exc:       # constructor or factory failed
         raise MatchEngineError(f"the matching engine could not be started ({type(exc).__name__})",
                                "not_configured") from None
@@ -102,7 +103,7 @@ def _build(obj, check: bool = True) -> MatchEngine:
 
 
 def load_engine(spec: Union[str, MatchEngine, None], check: bool = True) -> MatchEngine:
-    """Resolve a setting value to an engine instance. Raises MatchEngineError('not_configured') and nothing else.
+    """Resolve a setting value to an engine instance. Raises MatchEngineError and nothing else.
     check=False leaves validation to the caller (pipeline.py, which reads the attributes exactly once)."""
     if spec is None or spec == "" or spec == "builtin":
         from app.services.matching.builtin_engine import BuiltinEngine

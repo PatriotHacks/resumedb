@@ -10,13 +10,23 @@ Everything else says exactly what is still open. Nothing here has been pushed or
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q tests` | **1044 passed** on Python 3.9 and 3.12 (performance hotfix: 949 → 1044; targeted Phase 5B remediation: 779 → 949; Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
+| `python -m pytest -q tests` | **1127 passed** on Python 3.9 and 3.12 (boundary fixes: 1044 → 1127; performance hotfix: 949 → 1044; targeted Phase 5B remediation: 779 → 949; Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
 | `pip-audit -r requirements.txt` | No known vulnerabilities (was 8 advisories on pypdf 5.9.0) |
 | `python scripts/check_vendor_advisories.py` | PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1: no advisories (GitHub advisory database) |
 | `python scripts/browser_smoke.py` (Chrome, `PW_CHANNEL=chrome`) | PDF.js draws a PDF, a Word file renders, no console errors, `/welcome/`, library, job match, admin **and the job-match results page** fit 320 px |
 | `python -m app.matching_engine.check builtin` / `template` | PASS |
 | `python -m compileall app run.py scripts` | Clean |
 | `.github/workflows/ci.yml` | Written but **not run on GitHub**; its steps were run locally as above |
+
+## Phase 5B boundary fixes (F1 and F2 of the independent audit of 4cb7cdd)
+
+Regression tests: `tests/test_phase5b_boundary.py`. Developer testing only, **not** an independent verification.
+
+- **F1, text of engine exceptions.** Pages show a standard sentence for the engine's code and never the engine's own text. This
+  covers `EngineOutputError` and subclasses, which skipped the old check, and also errors from an engine's constructor,
+  factory or result objects. It replaces the pattern check on `MatchEngineError` messages, which could not
+  recognise an unlabelled name. The framework's own validation messages are still shown.
+- **F2, identity.** `subject` must be a non-empty string, otherwise the answer counts as not signed in (401) whatever its role.
 
 ## Phase 5B performance hotfix (after the self-audit of 06b654a)
 
