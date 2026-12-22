@@ -24,5 +24,8 @@ instance/
 .idea/
 .vscode/
 
+# Graphify output (generated, holds extracted content)
+graphify-out/
+
 # Claude Code local worktrees and settings
 .claude/

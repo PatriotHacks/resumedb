@@ -18,7 +18,9 @@ from typing import List, Optional
 
 from app.data.models import Resume
 
-from .sensitive import (EXTRA_DETECTORS, has_named_person, phone_exempt, redact_named_people)
+from .contacts import contact_values, header_names, phone_pattern
+from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_named_person, phone_exempt, postal_exempt,
+                        redact_named_people, shadow)
 
 REDACTED = "[redacted]"
 
@@ -57,11 +59,13 @@ POSTAL_RE = re.compile(
     r"\b[A-Z]{2}\.?,?\s+\d{5}(?:-\d{4})?\b|\b(?:zip|postal\s*code|post\s*code|postcode)\s*[:#]?\s*[\w -]{3,8}\b"
     r"|\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b"
     r"|\b(?:NSW|VIC|QLD|SA|WA|TAS|ACT|NT)\s+\d{4}\b", re.I)
+# After a line label: ":" or a spaced dash. "Contact-lens", "Home-based" and "Mobile-first" are ordinary words.
+_LABEL_END = r"(?:[^\S\n]*:|[^\S\n]+[-–—]|[-–—][^\S\n])"
 # Lines like "Address: ..." or "Location: ..." are dropped entirely.
-LOCATION_LINE_RE = re.compile(r"^[^\S\n]*(?:address|location|home|residence|mailing\s+address|city|based\s+in)[^\S\n]*[:\-–].*$",
+LOCATION_LINE_RE = re.compile(r"^[^\S\n]*(?:address|location|home|residence|mailing\s+address|city|based\s+in)" + _LABEL_END + r".*$",
                               re.I | re.M)
 # In a JOB description "Location:", "City:" and "Based in:" describe the job, so only these are dropped.
-HOME_LINE_RE = re.compile(r"^[^\S\n]*(?:address|home|residence|mailing\s+address)[^\S\n]*[:\-–].*$", re.I | re.M)
+HOME_LINE_RE = re.compile(r"^[^\S\n]*(?:address|home|residence|mailing\s+address)" + _LABEL_END + r".*$", re.I | re.M)
 # Personal characteristics that must never reach scoring (and are irrelevant to it):
 # date of birth, age, gender, marital status, nationality, religion, photo, ID numbers...
 PROTECTED_LINE_RE = re.compile(
@@ -72,7 +76,10 @@ PROTECTED_LINE_RE = re.compile(
     r"|^[^\S\n]*(?:born|d\.?o\.?b\.?|birth\s*date)\b[ \t]*(?:on|in)?[ \t]*\d[\d/.\- ]*.*$"
     r"|^[^\S\n]*born[ \t]+(?:on[ \t]+)?\d{1,2}[ \t]+\w+[ \t]+\d{4}.*$", re.I | re.M)
 # Header bullets such as "Phone: ...", "Email: ..." that survived as labels only.
-CONTACT_LABEL_RE = re.compile(r"^[^\S\n]*(?:phone|tel|telephone|mobile|cell|email|e-mail|contact)[^\S\n]*[:\-–].*$", re.I | re.M)
+# "Mobile: Swift, Kotlin" is a skills line, so "mobile" and "cell" lines go only if they hold a digit or an "@".
+CONTACT_LABEL_RE = re.compile(
+    r"^[^\S\n]*(?:(?:phone|tel|telephone|email|e-mail|contact)" + _LABEL_END + r"|(?:mobile|cell)" + _LABEL_END
+    + r"(?=[^\n]*[\d@])).*$", re.I | re.M)
 
 
 def _redact_literal(text: str, value: str) -> str:
@@ -85,26 +92,35 @@ def _redact_literal(text: str, value: str) -> str:
 
 
 def _replace(rx, exempt, text: str) -> str:
-    return rx.sub(lambda m: m.group() if exempt and exempt(m) else REDACTED, text)
+    """Redact what `rx` finds in the plain-character shadow of `text`, keeping everything else as it was."""
+    out, last = [], 0
+    for m in rx.finditer(shadow(text)):
+        if not (exempt and exempt(m)):
+            out += [text[last:m.start()], REDACTED]
+            last = m.end()
+    return "".join(out) + text[last:]
 
 
 def redact_text(text: str, names: Optional[List[str]] = None,
                 literals: Optional[List[str]] = None, job: bool = False) -> str:
     """Generic redaction: emails, URLs, phones, street addresses and postal codes,
     lines about personal characteristics (birth date, age, gender, nationality...),
-    identification numbers, labelled names of other people, plus the given names (each part removed
+    identification and bank numbers, usernames, labelled names of other people, plus the given names (each part removed
     as a whole word) and literal values. Pattern-based: it reduces what identifies a person but
     does not guarantee anonymity. `job=True` for job descriptions."""
-    text = text or ""
-    text = EMAIL_RE.sub(REDACTED, text)
-    text = URL_RE.sub(REDACTED, text)
+    text = drop_invisible(text or "")
+    text = _replace(EMAIL_RE, None, text)
+    text = _replace(URL_RE, None, text)
+    for _label, rx, exempt in FIRST_DETECTORS:
+        text = _replace(rx, exempt, text)
     text = (HOME_LINE_RE if job else LOCATION_LINE_RE).sub(REDACTED, text)
     text = PROTECTED_LINE_RE.sub(REDACTED, text)
     text = CONTACT_LABEL_RE.sub(REDACTED, text)
     for value in literals or []:
         text = _redact_literal(text, value)
-    for rx in (STREET_RE, STREET_FIRST_RE, PO_BOX_RE, UNIT_RE, POSTAL_RE):
+    for rx in (STREET_RE, STREET_FIRST_RE, PO_BOX_RE, UNIT_RE):
         text = rx.sub(REDACTED, text)
+    text = _replace(POSTAL_RE, postal_exempt, text)
     for _label, rx, exempt in EXTRA_DETECTORS:
         text = _replace(rx, exempt, text)
     text = _replace(PHONE_RE, phone_exempt, text)
@@ -156,8 +172,9 @@ def strip_markers(text: str) -> str:
 
 def identity_values(resume: Resume) -> List[str]:
     """Strings that identify this candidate: full name and its parts, email,
-    phone, and the location with its parts."""
+    phone, the location with its parts, and contact values found in the resume's header."""
     values = [resume.candidate_name, resume.email, resume.phone, resume.location]
+    values += contact_values(resume) + header_names(resume)
     values += re.split(r"[\s,]+", resume.candidate_name or "")
     values += [p for p in (resume.location or "").split(",")]
     return [v.strip() for v in values if v and len(v.strip()) >= 3]
@@ -168,12 +185,13 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
     labels such as "email" or "street address", or "name/contact value" when one
     of the candidate's own identity values is still present. Empty means clean.
     Used as a gate: a candidate with findings is not sent to the AI."""
-    text = text or ""
+    text = drop_invisible(text or "")
+    plain = shadow(text)
     found = []
     checks = [(label, HOME_LINE_RE if job and rx is LOCATION_LINE_RE else rx,
-               {PHONE_RE: phone_exempt}.get(rx)) for label, rx in _DETECTORS]
-    for label, rx, exempt in checks + EXTRA_DETECTORS:
-        if label not in found and any(not (exempt and exempt(m)) for m in rx.finditer(text)):
+               {PHONE_RE: phone_exempt, POSTAL_RE: postal_exempt}.get(rx)) for label, rx in _DETECTORS]
+    for label, rx, exempt in checks + FIRST_DETECTORS + EXTRA_DETECTORS:
+        if label not in found and any(not (exempt and exempt(m)) for m in rx.finditer(plain)):
             found.append(label)
     if has_named_person(text):
         found.append("named person")
@@ -184,12 +202,23 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
     return found
 
 
-def redact_resume(resume: Resume) -> str:
-    """The resume's text with its candidate's identity removed."""
+def _redact_for(resume: Resume, text: str) -> str:
+    """`text` with this candidate's identity removed, including contact values their header gives
+    (a username, a personal site's name, a phone number) wherever else they appear."""
     location = resume.location or ""
     # The full location string plus each comma-separated part (street, city…).
     literals = [resume.email, resume.phone, location] + [p for p in location.split(",") if p.strip()]
-    return redact_text(resume.text, names=[resume.candidate_name], literals=literals)
+    text = drop_invisible(text or "")
+    phones = phone_pattern(resume)
+    if phones is not None:
+        text = _replace(phones, None, text)
+    return redact_text(text, names=[resume.candidate_name] + header_names(resume),
+                       literals=literals + contact_values(resume))
+
+
+def redact_resume(resume: Resume) -> str:
+    """The resume's text with its candidate's identity removed."""
+    return _redact_for(resume, resume.text)
 
 
 @dataclass
@@ -203,12 +232,10 @@ class CandidateProfile:
 
 
 def build_profile(resume: Resume) -> CandidateProfile:
-    names = [resume.candidate_name]
-    literals = [resume.email, resume.phone, resume.location]
     return CandidateProfile(
         resume_id=resume.id,
         text=redact_resume(resume),
-        headline=redact_text(resume.headline, names=names, literals=literals),
+        headline=_redact_for(resume, resume.headline),
         skills=list(resume.skills or []),
         years_experience=resume.years_experience,
     )

@@ -33,6 +33,7 @@ separate process or service if hard cancellation is needed (docs/matcher-integra
 """
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import os
@@ -216,7 +217,9 @@ def _run_engine(engine: MatchEngine, info: EngineInfo, request: MatchRequest, de
     except MatchEngineError:
         raise MatchEngineError(ERROR_TEXT["invalid_input"], "invalid_input") from None
     try:
-        response = _call(engine, request, deadline - time.monotonic(), info.engine_id)
+        # The engine works on its own copy. Frozen dataclasses can still be changed on purpose
+        # (object.__setattr__), and the original is needed intact for validation and the fallback.
+        response = _call(engine, copy.deepcopy(request), deadline - time.monotonic(), info.engine_id)
     except MatchEngineError as exc:
         if isinstance(exc, EngineOutputError):
             raise

@@ -4,11 +4,36 @@
 These are PATTERNS. They catch common written forms; they do not guarantee anonymity. Known gaps
 include unlabelled personal names, employer or school names, unusual spellings of contact
 details, other alphabets and anything split across lines. See docs/matcher-integration.md.
+
+Detectors run on `shadow(text)`: the same text, character for character, with typographic dashes,
+spaces and full-width characters replaced by their plain forms. Offsets are unchanged, so what is
+kept is always the original text.
 """
 from __future__ import annotations
 
 import re
-from typing import Callable, List, Tuple
+from typing import Callable, List, Optional, Tuple
+
+from app.services.resume_fields import SKILLS as RESUME_SKILLS
+
+from .skills import CERTIFICATIONS, SKILLS
+
+# ---- look-alike characters ---------------------------------------------------------------------------
+_INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+_PLAIN = {c: "-" for c in (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2043, 0x2212, 0xFE58, 0xFE63, 0xFF0D)}
+_PLAIN.update({c: " " for c in (0x00A0, 0x1680, *range(0x2000, 0x200B), 0x202F, 0x205F, 0x3000)})
+_PLAIN.update({c: chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F) if c != 0xFF0D})      # full-width ASCII
+
+
+def drop_invisible(text: str) -> str:
+    """Remove zero-width and text-direction characters, which can split a number or an address."""
+    return _INVISIBLE.sub("", text)
+
+
+def shadow(text: str) -> str:
+    """`text` with look-alike characters made plain. Always the same length as `text`."""
+    return text.translate(_PLAIN)
+
 
 # ---- email written to dodge scrapers -----------------------------------------------------------------
 _AT = r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|<\s*at\s*>)\s*"
@@ -21,43 +46,146 @@ OBFUSCATED_EMAIL_RE = re.compile(
     re.I)
 
 # ---- bare domains and personal sites (no http://, no www.) -------------------------------------------
-_TLDS = (r"(?:com|org|net|io|dev|me|app|co|ai|info|biz|xyz|tech|site|online|page|example|test|edu|gov|uk|"
-         r"de|fr|ca|au|nl|se|ch|es|it|jp|br)")
+_TLDS = (r"com|org|net|io|dev|me|app|co|ai|info|biz|xyz|tech|site|online|page|example|test|edu|gov|uk|"
+         r"de|fr|ca|au|nl|se|ch|es|it|jp|br|nz|za|ie|pl|pt|ro|dk|fi|cz|gr|hu|tr|ua|cn|hk|tw|sg|ph|kr|ae|"
+         r"ng|ke|gh|mx|ar|cl|pk|lk|eu|tv|gg|ly")
+# Endings that are also English words. "teams.In addition" is a missing space, so these count only in lower case.
+_WORD_TLDS = ("in|no|be|at|is|us|cloud|blog|studio|design|digital|agency|codes|software|engineer|work|world|link|"
+              "live|pro|space|website")
+_SECOND_LEVEL = r"(?:co|com|org|net|ac|edu|gov|gen|ltd|plc|web|nom|or|ne|go|me|firm|ind|info|biz)\.[a-z]{2}"   # .co.nz
 BARE_DOMAIN_RE = re.compile(
-    rf"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+{_TLDS}(?![\w-]|\.\w)(?:/[^\s,;)\]]*)?", re.I)
-# Product and library names that look like domains and are real job requirements.
-TECH_DOTTED = {"asp.net", "ado.net", "vb.net", "ml.net", "entity.net", "java.net", "java.io", "system.io",
-               "system.net", "socket.io", "draw.io", "fly.io"}
-# "GitHub: jsmith", "Telegram - @jsmith"
+    rf"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:{_SECOND_LEVEL}|{_TLDS}|(?P<word>{_WORD_TLDS}))"
+    r"(?![\w-]|\.\w)(?:/[^\s,;)\]]*)?", re.I)
+# Products, employers and public reference sites that are real job requirements. Matched as the EXACT host only:
+# a path or a subdomain ("salesforce.com/jo", "jo.web.dev") is still removed.
+PUBLIC_DOTTED = {"asp.net", "ado.net", "vb.net", "ml.net", "entity.net", "java.net", "java.io", "system.io",
+                 "system.net", "socket.io", "draw.io", "fly.io",
+                 "salesforce.com", "force.com", "booking.com", "web.dev", "react.dev", "angular.dev", "go.dev",
+                 "monday.com", "amazon.com", "hotels.com", "wordpress.com", "wordpress.org", "schema.org",
+                 "kubernetes.io", "data.gov", "code.org", "h2o.ai", "c3.ai", "fast.ai"}
+
+
+def domain_exempt(match: "re.Match") -> bool:
+    word = match.group("word")
+    return match.group().lower() in PUBLIC_DOTTED or bool(word and not word.islower())
+
+
+# ---- social and messaging usernames ------------------------------------------------------------------
+_SKILL_WORDS = {w.lower() for d in (SKILLS, RESUME_SKILLS, CERTIFICATIONS) for k, v in d.items() for w in (k, *v)}
+# Words that follow a platform name when the platform is the SKILL ("GitHub: Actions"), and Java, Python,
+# TypeScript and CSS "@words". Closed lists: anything else after the label is treated as a username.
+_PLATFORM_WORDS = set("""actions copilot enterprise pages workflows administration recruiter ads advertising marketing
+campaigns analytics api apis integration integrations management experience required preferred processing integrity
+analysis conditioning optional profile account navigator learning development engagement strategy content provisioning
+and or for with of to the is""".split())
+_AT_WORDS = set("""component autowired override transactional entity service repository controller restcontroller bean
+configuration springbootapplication test mock mockbean inject injectable ngmodule input output viewchild media import
+keyframes supports include mixin extend property dataclass staticmethod classmethod value table column id query
+getmapping postmapping requestmapping requestbody pathvariable async scheduled state published mainactor objc
+deprecated nullable scale home work least""".split())
+_PLATFORM = (r"linked[ ]?in|github|gitlab|bitbucket|twitter|instagram|insta|ig|telegram|skype|discord|whats[ ]?app|"
+             r"we[ ]?chat|weixin|signal|viber|snapchat|tik[ ]?tok|facebook|mastodon|bluesky|reddit|behance|dribbble|"
+             r"kaggle|stack[ ]?overflow|leetcode|hackerrank|codepen|keybase|xing|youtube|twitch")
+_AMBIGUOUS_PLATFORM = r"medium|slack|line|threads|messenger|matrix|fb|x|zoom|teams"      # need "ID"/"handle" as well
+_QUALIFIER = r"(?:user[ ]?name|handle|user[ ]?id|user|id|nick(?:name)?|account|profile|name|contact)"
+_USERNAME = r"@?(?:live:)?(?P<user>[^\W_][\w.#-]+|_[\w.#-]+)"
 HANDLE_RE = re.compile(
-    r"\b(?:linkedin|github|gitlab|twitter|instagram|telegram|skype|discord|whatsapp|wechat|handle)"
-    r"\s*(?:[:=]|\s[-–]\s)\s*@?[\w.#-]{2,}", re.I)
+    rf"\b(?:(?:{_PLATFORM})(?:[ \t]+{_QUALIFIER})?|(?:{_AMBIGUOUS_PLATFORM})[ \t]+{_QUALIFIER}|"
+    r"user[ ]?name|screen[ ]?name|nick[ ]?name|handle(?=\s*[:=-]\s*@?[\w.#-]+[ \t]*(?:$|[|,;])))"
+    rf"(?:\s*[:=]\s*|\s+-\s+){_USERNAME}(?:/[\w.#-]+)*", re.I | re.M)                                     # Skype ID: live:jo
+HANDLE_SPACED_RE = re.compile(
+    rf"\b(?:{_PLATFORM}|{_AMBIGUOUS_PLATFORM})[ \t]+(?:handle|user[ ]?name|user[ ]?id|id|nick(?:name)?)"
+    rf"(?:[ \t]+is)?[ \t]+{_USERNAME}", re.I)                                        # Telegram handle jo
+AT_HANDLE_RE = re.compile(r"(?<![\w@./+-])@(?P<user>\w[\w.]{1,38}\w)(?![\w/@-])")      # follow me @jo
+PROFILE_PATH_RE = re.compile(r"(?<!\w)/in/[\w-]{3,}|\blinkedin[ :]{1,3}in/[\w-]{3,}", re.I)      # /in/jo-synth
+
+
+def handle_exempt(match: "re.Match") -> bool:
+    return "@" not in match.group() and match.group("user").rstrip(".").lower() in _PLATFORM_WORDS
+
+
+def at_handle_exempt(match: "re.Match") -> bool:
+    user = match.group("user").lower()
+    return user in _AT_WORDS or user in _SKILL_WORDS
+
 
 # ---- phone numbers the basic pattern misses ----------------------------------------------------------
-INTL_PHONE_RE = re.compile(r"(?<![\w+])\+\s?\d{1,3}(?:[ \t().\-]{0,2}\d){6,13}(?!\d)"    # +44 20 7946 0958
+# These shapes are recognisable phone numbers wherever they appear, so a "Job ID" label does not excuse them.
+INTL_PHONE_RE = re.compile(r"(?<![\w+])\+\s?\d{1,3}(?:[ \t().\-]{0,3}\d){6,13}(?!\d)"    # +44 20 7946 0958
                            r"|(?<![\w.,-])00[1-9]\d{0,2}(?:[ .\-]?\d{2,5}){2,4}(?!\w)")  # 0044 20 ...
 NATIONAL_PHONE_RE = re.compile(r"(?<![\w.,-])\(?0\d{2,4}\)?[ .\-]\d{3,4}[ .\-]?\d{3,4}(?![\w])"   # 020 7946 0958
                                r"|(?<![\w.,-])0\d(?:[ .\-]\d{2}){4}(?![\w])")                     # 06 12 34 56 78
+NANP_PHONE_RE = re.compile(r"(?<!\d)(?:\(\d{3}\)[ .\-]?|\d{3}[ .\-])\d{3}[ .\-]?\d{4}(?!\d)")     # 555-010-4477
+FIVE_FIVE_PHONE_RE = re.compile(r"(?<![\w.,$£€#/=-])(?:\d{1,3}[ .\-])?\d{5}[ .\-]\d{5}(?![\w%]|[.,\-]\d)")  # 98765 43210
+FOUR_FOUR_PHONE_RE = re.compile(                                                                 # 20 7946 0958
+    r"(?<![\w.,$£€#/=-])(?:\d{1,3}[ .\-])?\d{2,4}[ .\-]\d{4}[ .\-]\d{4}(?![\w%]|[.,\-]\d)")
+LABELLED_PHONE_RE = re.compile(
+    r"\b(?:telephone|tel|phone|ph|mobile|mob|cell|call|ring|fax|sms|text|whats[ ]?app)\b\.?"
+    r"(?:[ \t]+(?:me|us|on|at|no|number|or|now))*\.?[ \t]*[:#\-]?[ \t]*"
+    r"(?!(?:19|20)\d\d[ \-])[(+]{0,2}(?P<number>\d(?:[ \t().\-]{0,3}\d){6,14})(?![\w%])", re.I)      # Mobile: 7946 0958
 UNFORMATTED_PHONE_RE = re.compile(r"(?<![\w.,$£€#/=-])\d{10,13}(?![\w%]|[.,]\d)")                 # 5552014477
 
-# ---- identification numbers --------------------------------------------------------------------------
+# ---- identification and bank numbers -----------------------------------------------------------------
 SSN_RE = re.compile(r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])")
 UK_NI_RE = re.compile(r"\b[A-CEGHJ-PR-TW-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b")
 LABELLED_ID_RE = re.compile(
     r"\b(?:ssn|social\s+security|national\s+insurance|national\s+id(?:entity)?|passport|tax\s+id|"
-    r"driver'?s?\s+licen[cs]e|aadhaar|nino?)\b\s*(?:card\s*)?(?:no\.?|number|num\.?|#|id)?\s*[:#=]?\s*"
+    r"driv(?:er'?s?|ing)\s+licen[cs]e|aadhaar|nino?|nric|emirates\s+id|identity\s+card|id\s+card|"
+    r"residence\s+permit|nhs|bank\s+account|account\s+n(?:o|umber)|sort\s+code|routing\s+n(?:o|umber)|"
+    r"pan\s+(?:card|n(?:o|umber)))\b\s*(?:card\s*)?(?:no\.?|number|num\.?|#|id)?\s*[:#=]?\s*"
     r"(?=[A-Z0-9 -]{0,6}\d)[A-Z0-9](?:[A-Z0-9-]| (?=\d)){4,}", re.I)
+# Country code -> IBAN length.
+_IBAN_LENGTHS = {
+    "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BR": 29, "BY": 28,
+    "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DK": 18, "DO": 28, "EE": 20, "EG": 29, "ES": 24, "FI": 18,
+    "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22,
+    "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20,
+    "LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MR": 27, "MT": 31, "MU": 30, "NL": 18,
+    "NO": 15, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "SA": 24, "SC": 31, "SE": 24,
+    "SI": 19, "SK": 24, "SM": 27, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24,
+    "XK": 20}
+IBAN_RE = re.compile(r"\b(?:" + "|".join(
+    rf"{cc}[ -]?\d{{2}}(?:[ .-]?[A-Z0-9]){{{n - 4}}}" for cc, n in _IBAN_LENGTHS.items()) + r")(?![A-Z0-9])", re.I)
+# After the word IBAN the length isn't checked, so a mistyped or shortened one goes too.
+LABELLED_IBAN_RE = re.compile(r"\b(?i:iban)\b[ \t]*(?i:no\.?|number|code)?[ \t]*[:#=-]?[ \t]*"
+                              r"[A-Za-z]{2}[ -]?\d{2}(?:[ .-]?[A-Z0-9]{1,30}\b){1,9}")
+CARD_RE = re.compile(r"(?<![\w-])\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}(?![\w-])")
 
-# A requisition or posting number is not a phone number.
+
+def iban_exempt(match: "re.Match") -> bool:
+    return sum(c.isdigit() for c in match.group()) < 8                # prose that happens to fit the shape
+
+
+def card_exempt(match: "re.Match") -> bool:
+    digits = [int(c) for c in reversed(match.group()) if c.isdigit()]
+    return sum(d if i % 2 == 0 else sum(divmod(d * 2, 10)) for i, d in enumerate(digits)) % 10 != 0
+
+
+# ---- numbers that are not phone numbers --------------------------------------------------------------
 _REQUISITION_LABEL = re.compile(
     r"(?:\b(?:requisition|req)\b\.?\s*(?:id|no\.?|number|code|#)?|\b(?:job|posting|position|vacancy)\s*"
     r"(?:id|no\.?|number|code|#))\s*[:#=]?\s*$", re.I)
+_STANDARD_LABEL = re.compile(r"\b(?:ISO|IEC|EN|IEEE|ANSI|RFC)[\s/:,&\d-]*$")
+_YEAR = r"(?:19|20)\d\d"
+
+
+def _before(match: "re.Match") -> str:
+    return match.string[max(0, match.start() - 40):match.start()]
 
 
 def is_requisition_number(match: "re.Match") -> bool:
-    if match.group().lstrip().startswith("+"):
+    """A number right after a "Req #" or "Job ID" label, in a shape that is NOT a recognisable phone number:
+    unseparated digits, a year-prefixed id ("2024-555-1234") or a short one. Anything with a country code,
+    a leading trunk 0, brackets or phone-style grouping is treated as a phone number despite the label."""
+    value = match.group().strip()
+    if not _REQUISITION_LABEL.search(_before(match)):
         return False
-    return bool(_REQUISITION_LABEL.search(match.string[max(0, match.start() - 40):match.start()]))
+    if value.startswith("+") or "(" in value or re.match(r"0{1,2}[1-9]", value):
+        return False
+    groups = re.findall(r"\d+", value)
+    if len(groups) == 1:
+        return True
+    return len(groups) <= 3 and bool(re.fullmatch(_YEAR, groups[0]) or sum(map(len, groups)) <= 9)
 
 
 def is_big_number(match: "re.Match") -> bool:
@@ -70,53 +198,151 @@ def phone_exempt(match: "re.Match") -> bool:
     return is_requisition_number(match) or is_big_number(match)
 
 
-def domain_exempt(match: "re.Match") -> bool:
-    return match.group().lower().rstrip("/") in TECH_DOTTED
+def labelled_phone_exempt(match: "re.Match") -> bool:
+    number = match.group("number")
+    return bool(re.fullmatch(r"[1-9]\d*0{5,}|[1-9]\d{0,2}(?: 000){2,}", number))
+
+
+def grouped_phone_exempt(match: "re.Match") -> bool:
+    """Ranges ("50000-75000"), years ("06 2019-2021") and lists of standards ("ISO 13485 14971")."""
+    groups = re.findall(r"\d+", match.group())[-2:]
+    return (all(g.endswith("00") for g in groups) or all(re.fullmatch(_YEAR, g) for g in groups)
+            or (len(groups[0]) == 5 and bool(_STANDARD_LABEL.search(_before(match)))))
+
+
+def postal_exempt(match: "re.Match") -> bool:
+    """"Job ID 62704" is not Idaho, and "to 10000 users" is not a postcode."""
+    value = match.group()
+    return bool((re.match(r"id\s", value, re.I) and re.search(
+                    r"\b(?:job|requisition|req|posting|position|vacancy)\s+$", _before(match), re.I))
+                or re.fullmatch(r"(?:to|of|in|or|at|by|is|up|on|as)\s+\d{3}00", value))
 
 
 # ---- other people's names, only where the text says it is a person -----------------------------------
-_NAME_WORD = r"[A-Z][a-z]+(?:['’-][A-Z]?[a-z]+)*"
+_LETTERS = [chr(c) for c in range(0x41, 0x530) if chr(c).isalpha()]
+_UPPER = "".join(c for c in _LETTERS if c.isupper())
+_ANY = "".join(_LETTERS)
+_NAME_WORD = rf"[{_UPPER}][{_ANY}'’-]{{1,30}}"                          # Jordan, JORDAN, O'Synth, Núñez
+_PARTICLE = r"(?:(?:de|van|von|der|den|la|el|al|bin|ibn|da|di|dos|du|del|ten)[ \t]+){0,2}"
+_FULL_NAME = rf"{_NAME_WORD}(?:[ \t]+[{_UPPER}]\.)?(?:[ \t]+{_PARTICLE}{_NAME_WORD}){{1,3}}"
 _LABELLED_PERSON = re.compile(
-    r"(?i:\b(?:hiring\s+manager|recruiter|point\s+of\s+contact|contact\s+person|contact|reports?\s+to|"
-    r"reporting\s+to|posted\s+by|interviewer|supervisor|referees?|references?|attn\.?|attention|reach\s+out\s+to|"
-    r"(?:send|email)\s+(?:your\s+)?(?:cv|resume|application)\s+to))"
-    rf"[ \t]*(?:[:\-–]|is\b)?[ \t]*(?P<name>{_NAME_WORD}(?:[ \t]+[A-Z]\.)?(?:[ \t]+{_NAME_WORD}){{1,2}})")
-_TITLED_PERSON = re.compile(rf"\b(?:Mr|Mrs|Ms|Mx|Dr|Prof)\.?[ \t]+(?P<name>{_NAME_WORD}(?:[ \t]+{_NAME_WORD})?)")
+    r"(?P<label>(?i:\b(?:hiring\s+manager|recruiter|point\s+of\s+contact|contact\s+person|contact|reports?\s+to|"
+    r"reporting\s+to|posted\s+by|referred\s+by|interviewer|supervisor|referees?|references?|attn\.?|attention|"
+    r"next\s+of\s+kin|signed(?:\s+by)?|reach\s+out\s+to|"
+    r"(?:send|email)\s+(?:your\s+)?(?:cv|resume|application)\s+to)))"
+    rf"(?P<sep>[ \t]*(?:[:\-–—]|is\b)?)[ \t]*(?P<name>{_FULL_NAME})")
+_TITLED_PERSON = re.compile(
+    rf"\b(?:(?:Mr|Mrs|Ms|Mx|Dr|Prof)\.?|MRS\.?|(?:MR|DR|PROF)\.)[ \t]+(?P<name>{_NAME_WORD}(?:[ \t]+{_NAME_WORD})?)")
+# "Name: JORDAN SYNTH", in any letter case. A bare "Name" must start the line or a column ("Company name:" doesn't).
+_LABELLED_NAME = re.compile(
+    r"(?:(?:^|[|;\t•])[ \t]*(?i:name)|\b(?i:(?:full|first|last|middle|family|given|legal|preferred|candidate|applicant|"
+    r"employee|father'?s|mother'?s|spouse'?s|maiden)[ \t]+name|surname|forename))"
+    rf"[ \t]*(?:[:=]|[ \t][-–—][ \t])[ \t]*(?:\n[ \t]*)?(?P<name>[{_ANY}][{_ANY}.'’-]{{0,40}}(?:[ \t]+[{_ANY}][{_ANY}.'’-]{{0,40}}){{0,4}})",
+    re.M)
 # If a captured "name" contains one of these it is a job title, team or product, not a person.
-_NOT_A_NAME = set("""the our a an and or of for to with manager director head lead chief officer president vice senior
+_NOT_A_NAME = set("""manager director head lead chief officer president vice senior
 junior principal staff engineer engineering developer development data product platform design designer marketing
 sales finance financial operations technology technical software hardware security cloud team teams department
 division group office human resources people talent hr executive founder partner analyst analytics science
 research quality assurance support customer success services service infrastructure program project scrum master
 architect information systems network business growth legal it office excel word sql server windows azure access
-teams cto ceo coo cfo vp""".split())
+teams cto ceo coo cfo vp supervisor coordinator administrator superintendent nurse clinical regional national
+assistant associate deputy general plant committee board manufacturing experience required preferred skills training
+customers clients management materials details available request industry models specialist consultant technician
+stakeholders accountant scientist owner""".split())
+_FUNCTION_WORDS = set("the our a an and or of for to with in at on by from is are as if upon only us no via".split())
+# Noun phrases that begin with a label word. Checked only with NO ":" after the label, on the very next word.
+_PHRASES = {"contact": set("lens lenses center centers centre centres tracing us information".split()),
+            "attention": set("based mechanism mechanisms model models layer layers deficit span".split()),
+            "reference": set("data architecture architectures implementation implementations letters checks".split())}
+_PERSON_LABELS = ("hiring", "recruiter", "point", "contact", "posted", "referred", "interviewer", "next", "signed")
 
 
-def _is_name(value: str) -> bool:
-    return not any(w.strip(".").lower() in _NOT_A_NAME for w in re.split(r"[ \t-]+", value))
+def _person(match: "re.Match") -> Optional[str]:
+    """The part of a labelled match that is a person's name, or None if it is a title, team or phrase."""
+    name = match.group("name")
+    label = re.split(r"\s", (match.groupdict().get("label") or "").lower())[0].rstrip(".")
+    separated = bool((match.groupdict().get("sep") or "").strip())
+    words = list(re.finditer(r"[^ \t]+", name))
+    lower = [w.group().strip(".").lower() for w in words]
+    if label and not separated:
+        if lower[0] in _PHRASES.get(label[:-1] if label == "references" else label, ()):
+            return None
+        # "Contact SAP FICO": capitals without a ":" are often acronyms, so no known skills and no short words.
+        if any(w.group().isupper() and (len(w.group()) < 3 or l in _SKILL_WORDS - {"ruby", "jenkins"})
+               for w, l in zip(words, lower) if not w.group().endswith(".")):
+            return None
+    for i, word in enumerate(lower):
+        parts = set(word.split("-")) | {word}
+        if parts & (_NOT_A_NAME | _FUNCTION_WORDS):
+            # "Jordan Synth And ..." is a name then prose. "Jordan Synth Director" is one only after a label
+            # that always names a person; "Reports to: Clinical Lab Manager" is a title.
+            if i >= 2 and (word in _FUNCTION_WORDS or label.startswith("contact")
+                           or (separated and label.startswith(_PERSON_LABELS))):
+                return name[:words[i - 1].end()]
+            return None
+    return name
+
+
+def _labelled_name(match: "re.Match") -> Optional[str]:
+    words = set(match.group("name").lower().replace(".", "").split())
+    return None if words & (_NOT_A_NAME | _SKILL_WORDS - {"ruby", "jenkins"}) else match.group("name")
+
+
+_PEOPLE = ((_LABELLED_NAME, _labelled_name), (_LABELLED_PERSON, _person), (_TITLED_PERSON, _person))
+
+
+def named_people(text: str) -> List[str]:
+    """Names the text itself labels as a person's."""
+    return [n for rx, judge in _PEOPLE for n in map(judge, rx.finditer(text)) if n]
 
 
 def redact_named_people(text: str, replacement: str) -> str:
-    def sub(m):
-        if not _is_name(m.group("name")):
-            return m.group()
-        return m.group()[:m.start("name") - m.start()] + replacement
-    return _TITLED_PERSON.sub(sub, _LABELLED_PERSON.sub(sub, text))
+    for rx, judge in _PEOPLE:
+        def sub(m):
+            name = judge(m)
+            if not name:
+                return m.group()
+            start = m.start("name") - m.start()
+            return m.group()[:start] + replacement + m.group()[start + len(name):]
+        text = rx.sub(sub, text)
+    return text
 
 
 def has_named_person(text: str) -> bool:
-    return any(_is_name(m.group("name")) for rx in (_LABELLED_PERSON, _TITLED_PERSON) for m in rx.finditer(text))
+    return bool(named_people(text))
 
 
+def is_ordinary_word(value: str) -> bool:
+    """True for skills, job words and mailbox names: never treated as somebody's personal username."""
+    value = value.lower()
+    return value in _SKILL_WORDS or value in _NOT_A_NAME or value in _FUNCTION_WORDS or value in _PLATFORM_WORDS \
+        or value in {"hello", "info", "contact", "admin", "mail", "email", "resume", "jobs", "careers", "office", "work",
+                     "portfolio", "website"}
+
+
+# Bank and card numbers go first, before the postcode and phone patterns can take a piece out of them.
+FIRST_DETECTORS: List[Tuple[str, "re.Pattern", Callable]] = [
+    ("bank account number", LABELLED_IBAN_RE, None),
+    ("bank account number", IBAN_RE, iban_exempt),
+    ("card number", CARD_RE, card_exempt),
+]
 # (label, pattern, exempt(match) or None), applied in this order.
 EXTRA_DETECTORS: List[Tuple[str, "re.Pattern", Callable]] = [
     ("email", OBFUSCATED_EMAIL_RE, None),
-    ("social handle", HANDLE_RE, None),
+    ("social handle", HANDLE_RE, handle_exempt),
+    ("social handle", HANDLE_SPACED_RE, handle_exempt),
+    ("social handle", AT_HANDLE_RE, at_handle_exempt),
+    ("social handle", PROFILE_PATH_RE, None),
     ("web address", BARE_DOMAIN_RE, domain_exempt),
     ("identification number", LABELLED_ID_RE, None),
     ("identification number", SSN_RE, None),
     ("identification number", UK_NI_RE, None),
-    ("phone number", INTL_PHONE_RE, phone_exempt),
-    ("phone number", NATIONAL_PHONE_RE, phone_exempt),
+    ("phone number", INTL_PHONE_RE, None),
+    ("phone number", LABELLED_PHONE_RE, labelled_phone_exempt),
+    ("phone number", NATIONAL_PHONE_RE, None),
+    ("phone number", NANP_PHONE_RE, is_big_number),
+    ("phone number", FIVE_FIVE_PHONE_RE, grouped_phone_exempt),
+    ("phone number", FOUR_FOUR_PHONE_RE, grouped_phone_exempt),
     ("phone number", UNFORMATTED_PHONE_RE, phone_exempt),
 ]

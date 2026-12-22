@@ -78,14 +78,19 @@ def require_role(*roles: Role):
 
 
 def init_app(app) -> None:
+    from . import csrf                         # csrf imports this module
+
     @app.route("/preview-role", methods=["POST"])
     def set_preview_role():
         if integrated():
             abort(404)                         # no role switching once real identity is in charge
         try:
-            session[_SESSION_KEY] = Role(request.form.get("role", "")).value
+            role = Role(request.form.get("role", ""))
         except ValueError:
             abort(400)
+        if role is not current_role():
+            csrf.rotate()                      # forms opened under the old role stop working
+        session[_SESSION_KEY] = role.value
         return redirect(url_for("home"))
 
     @app.context_processor

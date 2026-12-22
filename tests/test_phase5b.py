@@ -160,6 +160,7 @@ def test_every_post_form_carries_the_token_and_works(tmp_path):
     c = app.test_client()
     token = token_of(c)
     c.post("/preview-role", data={"role": "admin", "csrf_token": token})
+    token = token_of(c)                          # changing role issues a new token
     rid = app.extensions["resumedb_store"].list_resumes()[0].id
     for path in ("/recruiter/match/", "/upload/", "/recruiter/admin/", f"/recruiter/resumes/{rid}"):
         page = c.get(path).get_data(as_text=True)

@@ -33,10 +33,25 @@ def _load_dotenv(path: str) -> None:
 mimetypes.add_type("text/javascript", ".mjs")
 
 
+_ENVIRONMENTS = {"": "development", "development": "development", "dev": "development", "local": "development",
+                 "test": "development", "testing": "development", "production": "production", "prod": "production"}
+
+
+def _environment(value=None) -> str:
+    """"development" or "production" (`prod` counts). Any other value stops the app from starting: a typo
+    must not quietly run a production server with development settings."""
+    raw = os.environ.get("RESUMEDB_ENV", "") if value is None else value
+    env = _ENVIRONMENTS.get(str(raw).strip().lower())
+    if env is None:
+        raise RuntimeError("RESUMEDB_ENV must be 'development' or 'production' (or 'prod'). "
+                           "Refusing to guess what any other value means.")
+    return env
+
+
 def _cookie_settings() -> dict:
     """Session cookie flags. HttpOnly and SameSite=Lax always by default; Secure in production.
     Local development over plain http keeps working (Secure is off unless asked for)."""
-    env = os.environ.get("RESUMEDB_ENV", "development").strip().lower()
+    env = _environment()
     secure = os.environ.get("RESUMEDB_COOKIE_SECURE", "").strip().lower()
     samesite = os.environ.get("RESUMEDB_COOKIE_SAMESITE", "Lax").strip().capitalize()
     if samesite not in ("Lax", "Strict", "None"):
@@ -52,8 +67,10 @@ def _cookie_settings() -> dict:
 
 def _check_production(app: Flask) -> None:
     """With RESUMEDB_ENV=production, refuse to start on development defaults rather than
-    run insecurely. (Anything else, including unset, is development.)"""
-    env = os.environ.get("RESUMEDB_ENV", "development").strip().lower()
+    run insecurely. Unset is development. If the environment variable and the app config disagree,
+    production wins."""
+    envs = {_environment(), _environment(app.config.get("RESUMEDB_ENV") or "")}
+    env = "production" if "production" in envs else "development"
     app.config["RESUMEDB_ENV"] = env
     if env != "production":
         return

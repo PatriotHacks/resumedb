@@ -10,13 +10,38 @@ Everything else says exactly what is still open. Nothing here has been pushed or
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q tests` | **779 passed** (Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
+| `python -m pytest -q tests` | **949 passed** on Python 3.9 and 3.12 (targeted Phase 5B remediation: 779 → 949; Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
 | `pip-audit -r requirements.txt` | No known vulnerabilities (was 8 advisories on pypdf 5.9.0) |
 | `python scripts/check_vendor_advisories.py` | PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1: no advisories (GitHub advisory database) |
 | `python scripts/browser_smoke.py` (Chrome, `PW_CHANNEL=chrome`) | PDF.js draws a PDF, a Word file renders, no console errors, `/welcome/`, library, job match, admin **and the job-match results page** fit 320 px |
 | `python -m app.matching_engine.check builtin` / `template` | PASS |
 | `python -m compileall app run.py scripts` | Clean |
 | `.github/workflows/ci.yml` | Written but **not run on GitHub**; its steps were run locally as above |
+
+## Fourth round (targeted Phase 5B remediation of 7f04b6c)
+
+Regression tests: `tests/test_phase5b_remediation.py`. This is the author's own testing, **not** an independent verification.
+
+| Finding | Status | What changed |
+|---|---|---|
+| P1 contact details passed redaction | Addressed for the listed formats | `sensitive.py`: 5+5 and other phone groupings, look-alike dashes and digits, second-level country domains, usernames, labelled names in any case, IBANs, cards, more ID labels. `contacts.py` (new): usernames, site names, phones and a matching name in the resume header are removed from the whole document. Same detectors for resumes, job text and the gate. |
+| P2 "Job ID" label protected phone numbers | Addressed | Recognisable phone shapes are removed whatever the label. Kept: unseparated digits, year-prefixed and short ids. |
+| P3 requirements removed by mistake | Addressed | Exact-name list for products and employers; noun phrases such as "Contact Lens"; hyphenated words ("Mobile-first") no longer read as labels; "Job ID 62704" and "to 10000 users" no longer read as postcodes. |
+| P4 overstated documentation | Addressed | README and docs/matcher-integration.md 6.0 say what is covered and what is not. |
+| P4 `RESUMEDB_ENV=prod` ran as development | Addressed | `prod` means production; unknown values stop the app; production set in app config is honoured. |
+| P4 engine could change the fallback's input | Addressed | A replacement engine gets a deep copy; validation and the fallback use the original. |
+| P4 CSRF token survived a role change | Addressed | The token is tied to the role and verified subject, and replaced when they change. |
+
+One earlier test changed: `test_every_post_form_carries_the_token_and_works` now fetches a new token after switching role,
+because reusing the old one is what must be refused. Its assertions are the same.
+
+Built-in results were compared with 7f04b6c on the 10 sample resumes and 60 job descriptions: order, scores and reasons are
+identical. Results can differ for text the old patterns wrongly removed ("Salesforce.com" now counts as Salesforce) or missed.
+
+**Remaining limits:** patterns do not make text anonymous. Still missed: unlabelled names of other people, usernames with no
+label or "@", unlabelled 7 to 8 digit local numbers, unlisted web endings, other alphabets, details split across lines, and a
+phone number typed as plain digits straight after a "Job ID" label. Some harmless text can still be removed (an "@word" that
+is not a known annotation, or three groups of digits shaped like a phone number). The word lists need upkeep.
 
 ## Third round (Phase 5B): the 84/100 self-audit
 
@@ -41,8 +66,7 @@ personal-characteristic line rules) took minutes on large hostile input, such as
 and covered by a timing test.
 
 **Remaining limits of this round:** redaction misses unlabelled names and formats not listed; bare 10 to 13 digit
-quantities that are not round may be removed; the CSRF token is not bound to a verified user id (bind it when Salam's
-identity is integrated); no login rate limiting or security headers beyond those already present.
+quantities that are not round may be removed; the CSRF token was not bound to a user id (since fixed, see the fourth round); no login rate limiting or security headers beyond those already present.
 
 ## Second round: the 75/100 audit (seven findings)
 

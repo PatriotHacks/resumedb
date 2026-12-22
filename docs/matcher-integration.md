@@ -313,7 +313,7 @@ Set `RESUMEDB_MATCH_ENGINE_FALLBACK=none` to show an error page instead (HTTP 50
   engine's `external` is true only when it may really call Anthropic. When the built-in engine runs as the **fallback** for a
   failed engine it uses **no external AI** unless `RESUMEDB_MATCH_FALLBACK_AI=true` as well, so a broken engine never
   causes an unplanned call to an outside service.
-- **Output validation** (section 4), a **time limit** and **concurrency limit** (section 6.1), and **fallback** (section 5).
+- **Output validation** (section 4, against the original request: your engine gets its own copy, so changing it affects nothing else), a **time limit** and **concurrency limit** (section 6.1), and **fallback** (section 5).
 - **Scores from different methods are never mixed**: when a page holds results scored in different ways (your engine and
   the built-in engine's AI and rules), each group gets its own heading, an explanation that the scales differ, and a
   score label on each card. Withheld resumes are in their own section (above).
@@ -331,20 +331,23 @@ What `request.job.text` and each candidate's `headline` / `text` have been throu
 | Removed (pattern based) | Examples |
 |---|---|
 | Email addresses, including written-out forms | `a@b.org`, `a [at] b [dot] org`, `a at b dot org`, `a @ b . com` |
-| Phone numbers | national, international (`+44 20 ...`, `0044 ...`), and unseparated 10 to 13 digits |
-| Web addresses and handles | `http://`, `www.`, bare domains (`name.dev/work`), `GitHub: name` |
+| Phone numbers | national, international (`+44 20 ...`, `0044 ...`), 5+5 digits (`98765 43210`), unseparated 10 to 13 digits, shorter numbers after a label (`Tel: ...`); typographic dashes, spaces and full-width digits count as plain ones |
+| Web addresses and usernames | `http://`, `www.`, bare domains with common endings (`name.dev/work`, `name.co.nz`), `GitHub: name`, `Skype ID: name`, `@name` |
 | Street addresses, PO boxes, postal codes | (resumes also: `Location:` / `City:` lines) |
-| Identification numbers | US SSN format, UK National Insurance, labelled passport / licence / national ID |
+| Identification and bank numbers | US SSN format, UK National Insurance, labelled passport / licence / national ID, IBANs, payment card numbers |
 | Lines about birth date, age, gender, nationality and similar | |
-| The candidate's own name and contact values | |
-| Other people's names **only where labelled** | `Hiring manager: ...`, `Reports to ...`, `References: ...`, `Dr. ...` |
+| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again |
+| Other people's names **only where labelled**, in capitals too | `Name: ...`, `Hiring manager: ...`, `Reports to ...`, `References: ...`, `Dr. ...` |
 
 - **Job text contains no placeholders**: `[redacted]` markers are removed, so you can treat every word as written.
   **Resume text still contains `[redacted]`** where something was taken out. Ignore it; it is not a skill or requirement.
 - Kept on purpose: requisition and posting numbers ("Req #...", "Job ID ..."), large round quantities, salaries, version
-  numbers, and product names such as `ASP.NET` or `Socket.IO`.
+  numbers, and a short fixed list of products and employers such as `ASP.NET`, `Salesforce.com` or `web.dev` (exact name
+  only: `salesforce.com/someone` is removed). A job ID written like a phone number (`Job ID 555-010-4477`) is **removed**;
+  ten plain digits right after the label are kept, so a phone number typed that way would be too.
 - **This is not anonymisation.** Patterns miss things: unlabelled personal names, employer, school or project names that
-  identify someone, unusual spellings ("five five five..."), other alphabets, details split across lines, and ID formats
+  identify someone, unusual spellings ("five five five..."), a username with no label or "@", web
+  endings not listed, unlabelled local phone numbers of 7 or 8 digits, other alphabets, details split across lines, and ID formats
   not listed. Treat everything you receive as personal data: don't store it, don't log it, and get approval before any
   of it leaves your process.
 
