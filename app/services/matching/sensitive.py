@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Optional, Tuple
 
-from app.services.resume_fields import SKILLS as RESUME_SKILLS
+from app.services.resume_fields import SKILLS as RESUME_SKILLS, shorten_blanks
 
 from .skills import CERTIFICATIONS, SKILLS
 
@@ -26,8 +26,9 @@ _PLAIN.update({c: chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F) if c != 0xFF0D}
 
 
 def drop_invisible(text: str) -> str:
-    """Remove zero-width and text-direction characters, which can split a number or an address."""
-    return _INVISIBLE.sub("", text)
+    """Remove zero-width and text-direction characters, which can split a number or an address, and shorten
+    very long blank runs."""
+    return shorten_blanks(_INVISIBLE.sub("", text))
 
 
 def shadow(text: str) -> str:
@@ -77,12 +78,13 @@ _SKILL_WORDS = {w.lower() for d in (SKILLS, RESUME_SKILLS, CERTIFICATIONS) for k
 _PLATFORM_WORDS = set("""actions copilot enterprise pages workflows administration recruiter ads advertising marketing
 campaigns analytics api apis integration integrations management experience required preferred processing integrity
 analysis conditioning optional profile account navigator learning development engagement strategy content provisioning
-and or for with of to the is""".split())
+pipelines pull merge ci runner repositories and or for with of to the is""".split())
 _AT_WORDS = set("""component autowired override transactional entity service repository controller restcontroller bean
 configuration springbootapplication test mock mockbean inject injectable ngmodule input output viewchild media import
 keyframes supports include mixin extend property dataclass staticmethod classmethod value table column id query
 getmapping postmapping requestmapping requestbody pathvariable async scheduled state published mainactor objc
-deprecated nullable scale home work least""".split())
+deprecated nullable scale home work least lru_cache login_required composable beforeeach aftereach data builder
+binding mentions""".split())
 _PLATFORM = (r"linked[ ]?in|github|gitlab|bitbucket|twitter|instagram|insta|ig|telegram|skype|discord|whats[ ]?app|"
              r"we[ ]?chat|weixin|signal|viber|snapchat|tik[ ]?tok|facebook|mastodon|bluesky|reddit|behance|dribbble|"
              r"kaggle|stack[ ]?overflow|leetcode|hackerrank|codepen|keybase|xing|youtube|twitch")
@@ -90,7 +92,7 @@ _AMBIGUOUS_PLATFORM = r"medium|slack|line|threads|messenger|matrix|fb|x|zoom|tea
 _QUALIFIER = r"(?:user[ ]?name|handle|user[ ]?id|user|id|nick(?:name)?|account|profile|name|contact)"
 _USERNAME = r"@?(?:live:)?(?P<user>[^\W_][\w.#-]+|_[\w.#-]+)"
 HANDLE_RE = re.compile(
-    rf"\b(?:(?:{_PLATFORM})(?:[ \t]+{_QUALIFIER})?|(?:{_AMBIGUOUS_PLATFORM})[ \t]+{_QUALIFIER}|"
+    rf"\b(?:(?:{_PLATFORM})(?:/x)?(?:[ \t]+{_QUALIFIER})?|(?:{_AMBIGUOUS_PLATFORM})[ \t]+{_QUALIFIER}|"
     r"user[ ]?name|screen[ ]?name|nick[ ]?name|handle(?=\s*[:=-]\s*@?[\w.#-]+[ \t]*(?:$|[|,;])))"
     rf"(?:\s*[:=]\s*|\s+-\s+){_USERNAME}(?:/[\w.#-]+)*", re.I | re.M)                                     # Skype ID: live:jo
 HANDLE_SPACED_RE = re.compile(
@@ -101,7 +103,8 @@ PROFILE_PATH_RE = re.compile(r"(?<!\w)/in/[\w-]{3,}|\blinkedin[ :]{1,3}in/[\w-]{
 
 
 def handle_exempt(match: "re.Match") -> bool:
-    return "@" not in match.group() and match.group("user").rstrip(".").lower() in _PLATFORM_WORDS
+    user = match.group("user").rstrip(".").lower()
+    return "@" not in match.group() and (user in _PLATFORM_WORDS or user in _SKILL_WORDS)
 
 
 def at_handle_exempt(match: "re.Match") -> bool:
@@ -228,15 +231,22 @@ _FULL_NAME = rf"{_NAME_WORD}(?:[ \t]+[{_UPPER}]\.)?(?:[ \t]+{_PARTICLE}{_NAME_WO
 _LABELLED_PERSON = re.compile(
     r"(?P<label>(?i:\b(?:hiring\s+manager|recruiter|point\s+of\s+contact|contact\s+person|contact|reports?\s+to|"
     r"reporting\s+to|posted\s+by|referred\s+by|interviewer|supervisor|referees?|references?|attn\.?|attention|"
-    r"next\s+of\s+kin|signed(?:\s+by)?|reach\s+out\s+to|"
-    r"(?:send|email)\s+(?:your\s+)?(?:cv|resume|application)\s+to)))"
+    r"next\s+of\s+kin|signed\s+by|signed(?=[ \t]*:)|reach\s+out\s+to|"
+    r"(?:send|email)\s+(?:your\s+)?(?:cv|resume|application)\s+to|"
+    # These also start ordinary sentences, so they need a ":"; "Project Manager: ..." is a job title.
+    r"(?:candidate|applicant|line\s+manager|talent\s+partner|(?<!\w[ \t])manager)(?=[ \t]*:))))"
     rf"(?P<sep>[ \t]*(?:[:\-–—]|is\b)?)[ \t]*(?P<name>{_FULL_NAME})")
+# "Hiring manager: Synth, Jordan" or "...: jordan synth": exactly two words that end the item.
+_NAMED_CONTACT = re.compile(
+    r"\b(?i:(?:hiring|line)[ \t]+manager|contact[ \t]+person|point[ \t]+of[ \t]+contact|"
+    rf"(?:recruiter|talent[ \t]+partner)(?=[ \t]*:[ \t]*(?-i:[{_UPPER}])))[ \t]*:"
+    rf"[ \t]*(?P<name>[{_ANY}][{_ANY}'’-]{{1,30}},?[ \t]+[{_ANY}][{_ANY}'’-]{{1,30}})(?=[ \t]*(?:$|[|;(]))", re.M)
 _TITLED_PERSON = re.compile(
     rf"\b(?:(?:Mr|Mrs|Ms|Mx|Dr|Prof)\.?|MRS\.?|(?:MR|DR|PROF)\.)[ \t]+(?P<name>{_NAME_WORD}(?:[ \t]+{_NAME_WORD})?)")
 # "Name: JORDAN SYNTH", in any letter case. A bare "Name" must start the line or a column ("Company name:" doesn't).
 _LABELLED_NAME = re.compile(
-    r"(?:(?:^|[|;\t•])[ \t]*(?i:name)|\b(?i:(?:full|first|last|middle|family|given|legal|preferred|candidate|applicant|"
-    r"employee|father'?s|mother'?s|spouse'?s|maiden)[ \t]+name|surname|forename))"
+    r"(?:(?:^[ \t]*|[|;•][ \t]*|\t *)(?i:name)|\b(?i:(?:full|first|last|middle|family|given|legal|preferred|candidate|applicant|"
+    r"employee|recruiter|manager|father'?s|mother'?s|spouse'?s|maiden)[ \t]+name|surname|forename))"
     rf"[ \t]*(?:[:=]|[ \t][-–—][ \t])[ \t]*(?:\n[ \t]*)?(?P<name>[{_ANY}][{_ANY}.'’-]{{0,40}}(?:[ \t]+[{_ANY}][{_ANY}.'’-]{{0,40}}){{0,4}})",
     re.M)
 # If a captured "name" contains one of these it is a job title, team or product, not a person.
@@ -255,6 +265,8 @@ _FUNCTION_WORDS = set("the our a an and or of for to with in at on by from is ar
 _PHRASES = {"contact": set("lens lenses center centers centre centres tracing us information".split()),
             "attention": set("based mechanism mechanisms model models layer layers deficit span".split()),
             "reference": set("data architecture architectures implementation implementations letters checks".split())}
+_SKILLS_NOT_NAMES = _SKILL_WORDS - {"ruby", "jenkins"}                # people have these names too
+_COLON_LABELS = ("candidate", "applicant", "line", "talent", "manager")
 _PERSON_LABELS = ("hiring", "recruiter", "point", "contact", "posted", "referred", "interviewer", "next", "signed")
 
 
@@ -269,9 +281,11 @@ def _person(match: "re.Match") -> Optional[str]:
         if lower[0] in _PHRASES.get(label[:-1] if label == "references" else label, ()):
             return None
         # "Contact SAP FICO": capitals without a ":" are often acronyms, so no known skills and no short words.
-        if any(w.group().isupper() and (len(w.group()) < 3 or l in _SKILL_WORDS - {"ruby", "jenkins"})
+        if any(w.group().isupper() and (len(w.group()) < 3 or l in _SKILLS_NOT_NAMES)
                for w, l in zip(words, lower) if not w.group().endswith(".")):
             return None
+    if label in _COLON_LABELS and set(lower) & _SKILLS_NOT_NAMES:            # "Candidate: Strong Communication"
+        return None
     for i, word in enumerate(lower):
         parts = set(word.split("-")) | {word}
         if parts & (_NOT_A_NAME | _FUNCTION_WORDS):
@@ -285,11 +299,11 @@ def _person(match: "re.Match") -> Optional[str]:
 
 
 def _labelled_name(match: "re.Match") -> Optional[str]:
-    words = set(match.group("name").lower().replace(".", "").split())
-    return None if words & (_NOT_A_NAME | _SKILL_WORDS - {"ruby", "jenkins"}) else match.group("name")
+    words = set(re.sub(r"[.,]", "", match.group("name").lower()).split())
+    return None if words & (_NOT_A_NAME | _SKILLS_NOT_NAMES) else match.group("name")
 
 
-_PEOPLE = ((_LABELLED_NAME, _labelled_name), (_LABELLED_PERSON, _person), (_TITLED_PERSON, _person))
+_PEOPLE = ((_LABELLED_NAME, _labelled_name), (_NAMED_CONTACT, _labelled_name), (_LABELLED_PERSON, _person), (_TITLED_PERSON, _person))
 
 
 def named_people(text: str) -> List[str]:

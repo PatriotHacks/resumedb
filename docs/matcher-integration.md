@@ -345,8 +345,9 @@ What `request.job.text` and each candidate's `headline` / `text` have been throu
   numbers, and a short fixed list of products and employers such as `ASP.NET`, `Salesforce.com` or `web.dev` (exact name
   only: `salesforce.com/someone` is removed). A job ID written like a phone number (`Job ID 555-010-4477`) is **removed**;
   ten plain digits right after the label are kept, so a phone number typed that way would be too.
+- Runs of 20 or more blanks are shortened, so don't rely on exact spacing.
 - **This is not anonymisation.** Patterns miss things: unlabelled personal names, employer, school or project names that
-  identify someone, unusual spellings ("five five five..."), a username with no label or "@", web
+  identify someone, unusual spellings ("five five five..."), names after labels not listed, a username with no label or "@", web
   endings not listed, unlabelled local phone numbers of 7 or 8 digits, other alphabets, details split across lines, and ID formats
   not listed. Treat everything you receive as personal data: don't store it, don't log it, and get approval before any
   of it leaves your process.

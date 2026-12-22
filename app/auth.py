@@ -43,6 +43,9 @@ def current_identity():
         except Exception as exc:               # a broken identity function must fail closed
             safelog.event("identity_lookup_failed", error=type(exc).__name__, at=safelog.error_at(exc))
             g._identity = None
+        if g._identity is not None and not isinstance(g._identity, dict):      # not what the contract promises
+            safelog.event("identity_malformed", error=type(g._identity).__name__)
+            g._identity = None
     return g._identity
 
 

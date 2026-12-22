@@ -24,7 +24,7 @@ from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_na
 
 REDACTED = "[redacted]"
 
-# Patterns here run on untrusted text of up to 200,000 characters, so each must stay linear: a match may
+# Patterns here run on untrusted text of up to 200,000 characters, so none may blow up on it: a match may
 # only START at the beginning of a word run (the lookbehinds), and line rules never skip across lines.
 EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Phone numbers: 7+ digits with common separators, optional +country code.

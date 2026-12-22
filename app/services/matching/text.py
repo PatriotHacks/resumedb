@@ -108,8 +108,8 @@ def clean_job_text(text: str) -> str:
     text = _CITATION.sub("", text)
     text = _PAREN_URL.sub("", text)
     text = _BARE_URL.sub("", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)            # first, so the next step never rescans a long run
     text = re.sub(r"[ \t]+([,.;:])", r"\1", text)      # "word ." left behind by a removed marker
-    text = re.sub(r"[ \t]{2,}", " ", text)
     return re.sub(r"[ \t]+(?=\n|$)", "", text)
 
 

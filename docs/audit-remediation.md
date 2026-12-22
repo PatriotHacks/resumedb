@@ -10,13 +10,28 @@ Everything else says exactly what is still open. Nothing here has been pushed or
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q tests` | **949 passed** on Python 3.9 and 3.12 (targeted Phase 5B remediation: 779 → 949; Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
+| `python -m pytest -q tests` | **1044 passed** on Python 3.9 and 3.12 (performance hotfix: 949 → 1044; targeted Phase 5B remediation: 779 → 949; Phase 5B: 644 → 779; 75/100 round: 576 → 644). First round: 301 → 349 → 421 → 448 → 492 |
 | `pip-audit -r requirements.txt` | No known vulnerabilities (was 8 advisories on pypdf 5.9.0) |
 | `python scripts/check_vendor_advisories.py` | PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1: no advisories (GitHub advisory database) |
 | `python scripts/browser_smoke.py` (Chrome, `PW_CHANNEL=chrome`) | PDF.js draws a PDF, a Word file renders, no console errors, `/welcome/`, library, job match, admin **and the job-match results page** fit 320 px |
 | `python -m app.matching_engine.check builtin` / `template` | PASS |
 | `python -m compileall app run.py scripts` | Clean |
 | `.github/workflows/ci.yml` | Written but **not run on GitHub**; its steps were run locally as above |
+
+## Phase 5B performance hotfix (after the self-audit of 06b654a)
+
+Regression tests: `tests/test_phase5b_hotfix.py`. Developer testing only, **not** an independent verification.
+
+- **Slow redaction on blank runs.** Several patterns took time proportional to the square or cube of a run of tabs, spaces or
+  blank lines: the "Name:" rule (added in the fourth round), the IBAN rule (same), the passport / ID rule, job-text cleanup and
+  upload field extraction (older). Blank runs of 20 or more are now shortened before any of these patterns run, the "Name:" rule
+  starts once per run, and job-text cleanup collapses blanks first. This was found by sweeping labels and separators through
+  redaction, uploads and matching. It is a tested bound for those inputs, not a proof that every pattern is linear.
+- **Labelled names:** `Candidate:`, `Applicant:`, `Manager:`, `Line manager:`, `Talent Partner:`, `Recruiter name:`,
+  `Hiring manager: Surname, First` (and in lower case), and `Twitter/X: name`.
+- **Kept requirements:** `GitHub:` / `GitLab:` / `Signal:` followed by a known skill or a common feature word, and the code
+  annotations found in the audit.
+- **Identity:** an answer from `RESUMEDB_IDENTITY` that is not a dict counts as not signed in (401) instead of a 500 page.
 
 ## Fourth round (targeted Phase 5B remediation of 7f04b6c)
 
@@ -38,8 +53,8 @@ because reusing the old one is what must be refused. Its assertions are the same
 Built-in results were compared with 7f04b6c on the 10 sample resumes and 60 job descriptions: order, scores and reasons are
 identical. Results can differ for text the old patterns wrongly removed ("Salesforce.com" now counts as Salesforce) or missed.
 
-**Remaining limits:** patterns do not make text anonymous. Still missed: unlabelled names of other people, usernames with no
-label or "@", unlabelled 7 to 8 digit local numbers, unlisted web endings, other alphabets, details split across lines, and a
+**Remaining limits:** patterns do not make text anonymous. Still missed: unlabelled names of other people, less common labels, usernames with no
+label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unlisted web endings, other alphabets, details split across lines, and a
 phone number typed as plain digits straight after a "Job ID" label. Some harmless text can still be removed (an "@word" that
 is not a known annotation, or three groups of digits shaped like a phone number). The word lists need upkeep.
 
@@ -62,8 +77,8 @@ author's own verification, **not** an independent one.
 | L6 execution limits | Documented only | Per-process caps, stuck threads, isolation: docs/matcher-integration.md 6.1. No architecture change. |
 
 Found and fixed during this round: several older redaction patterns (email, and the `Location:`, contact and
-personal-characteristic line rules) took minutes on large hostile input, such as many blank lines. All are now linear
-and covered by a timing test.
+personal-characteristic line rules) took minutes on large hostile input, such as many blank lines. Those rules were
+fixed; other patterns still slowed down on long blank runs until the hotfix below, so this round's timing test was not enough.
 
 **Remaining limits of this round:** redaction misses unlabelled names and formats not listed; bare 10 to 13 digit
 quantities that are not round may be removed; the CSRF token was not bound to a user id (since fixed, see the fourth round); no login rate limiting or security headers beyond those already present.

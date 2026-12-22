@@ -16,6 +16,18 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from .negation import first_affirmed, is_negated
 
+_LONG_BLANK = re.compile(r"\s{20,}")
+
+
+def _shorten(match: "re.Match") -> str:
+    run = match.group()
+    return "\n\n" if run.splitlines()[0] != run else run[:20]        # a line break must stay a line break
+
+
+def shorten_blanks(text: str) -> str:
+    """Cut blank runs of 20 or more. Patterns with several optional gaps get far too slow on thousands of blanks."""
+    return _LONG_BLANK.sub(_shorten, text)
+
 # ---------------------------------------------------------------------------
 # Skills dictionary
 # ---------------------------------------------------------------------------
@@ -381,6 +393,7 @@ def extract_fields(text: str, headline: str = "", name: str = "",
     anything guessed from the text. `name` is used only to avoid mistaking the
     candidate's name line for a headline.
     """
+    text = shorten_blanks(text or "")
     return ResumeFields(
         phone=find_phone(text),
         location=find_location(text),
