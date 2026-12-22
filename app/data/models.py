@@ -124,6 +124,23 @@ class Note:
 
 
 @dataclass
+class Shortlist:
+    """A named list of resumes, shared by all recruiters and admins. Kept apart from `Resume` for the same
+    reason as notes and tags: matching engines never see it."""
+    name: str
+    resume_ids: List[str] = field(default_factory=list)      # in the order they were added
+    id: str = field(default_factory=new_id)
+    created_at: str = field(default_factory=utc_now)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Shortlist":
+        return cls(**d)
+
+
+@dataclass
 class StoredFile:
     """An original uploaded file (PDF/DOCX bytes)."""
     filename: str

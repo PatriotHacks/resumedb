@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "recruiter/_rows.html" import compare_bar, resume_rows with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
+{% set all_url = url_for("recruiter.library", compare=args.get("compare")) %}
 <div class="page-head">
   <div>
     <span class="eyebrow">Recruiter</span>
@@ -11,6 +13,7 @@
 </div>
 
 <form class="rec-search card card-tint" method="get" action="{{ url_for('recruiter.library') }}" role="search">
+  {% for id in args.get("compare", []) %}<input type="hidden" name="compare" value="{{ id }}">{% endfor %}
   <div class="field">
     <label for="q">Search resumes</label>
     <div class="rec-search-row">
@@ -20,7 +23,7 @@
                placeholder="e.g. kubernetes terraform, or a name">
       </div>
       <button class="btn" type="submit">Search</button>
-      {% if args %}<a class="btn btn-secondary" href="{{ url_for('recruiter.library') }}">Clear{% if filtered %} all{% endif %}</a>{% endif %}
+      {% if q or filtered or args.sort %}<a class="btn btn-secondary" href="{{ all_url }}">Clear{% if filtered %} all{% endif %}</a>{% endif %}
     </div>
     <span class="muted hint">All words must appear. Searches name, headline, skills and resume text.</span>
   </div>
@@ -70,39 +73,8 @@
 {% endif %}
 
 {% if resumes %}
-<div class="rec-cols" aria-hidden="true">
-  <span>Candidate</span><span>Top skills</span><span>Experience</span><span>Uploaded</span><span>Source</span>
-</div>
-<ul class="resume-list">
-  {% for r in resumes %}
-  <li class="card resume-row lift rise-in" style="--i: {{ [loop.index0, 8]|min }}">
-    <div class="rr-who">
-      {# The name link stretches over the whole card, so anywhere on it opens the resume. #}
-      <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **dict(args, page=page if page > 1 else None)) }}">{{ r.candidate_name }}</a>
-      {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
-      {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags">{% for t in resume_tags[r.id] %}<span class="badge rec-tag">{{ t }}</span>{% endfor %}</div>{% endif %}
-    </div>
-    <div class="rr-skills">
-      <span class="cell-label">Top skills</span>
-      <div class="rec-badges">
-        {% for s in r.skills[:top_skills] %}<span class="badge">{{ s }}</span>{% endfor %}
-        {% if r.skills|length > top_skills %}<span class="muted rec-more">+{{ r.skills|length - top_skills }}</span>{% endif %}
-      </div>
-    </div>
-    <div class="rr-exp">
-      <span class="cell-label">Experience</span>
-      {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}<span class="muted">—</span>{% endif %}
-    </div>
-    <div class="rr-date">
-      <span class="cell-label">Uploaded</span>
-      {{ r.uploaded_at[:10] }}
-    </div>
-    <div class="rr-source">
-      <span class="badge rec-source-{{ r.source }}">{{ r.source|capitalize }}</span>
-    </div>
-  </li>
-  {% endfor %}
-</ul>
+{{ compare_bar(max_compare, dict(args, page=page) if page > 1 else args, picked_elsewhere) }}
+{{ resume_rows(resumes, resume_tags, top_skills, dict(args, page=page if page > 1 else None), args.get("compare", [])) }}
 {% if pages > 1 %}
 <nav class="rec-pager" aria-label="Library pages">
   {% if page > 1 %}<a class="btn btn-secondary btn-small" rel="prev" href="{{ url_for('recruiter.library', **dict(args, page=page - 1)) }}">&larr; Previous</a>
@@ -116,10 +88,10 @@
 <div class="card rec-empty">
   {% if filtered %}
     <p><strong>No resumes match{% if q %} “{{ q }}” and{% endif %} your filters.</strong></p>
-    <p class="muted">Try fewer filters. <a href="{{ url_for('recruiter.library') }}">Show all resumes</a></p>
+    <p class="muted">Try fewer filters. <a href="{{ all_url }}">Show all resumes</a></p>
   {% elif q %}
     <p><strong>No resumes match “{{ q }}”.</strong></p>
-    <p class="muted">Try fewer or different words. <a href="{{ url_for('recruiter.library') }}">Show all resumes</a></p>
+    <p class="muted">Try fewer or different words. <a href="{{ all_url }}">Show all resumes</a></p>
   {% else %}
     <p><strong>The library is empty.</strong></p>
     <p class="muted">Resumes appear here once candidates upload them.</p>

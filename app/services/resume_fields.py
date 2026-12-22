@@ -270,6 +270,35 @@ def _heading_kind(line: str) -> str:
     return ""
 
 
+_EDUCATION_HEADING = re.compile(
+    r"^(?:education\w*|academics?|academic\s+(?:background|history|qualifications?)|degrees?)"
+    r"(?:\s+(?:background|history|qualifications?|and\s+\w+|\w*training|certifications?))?$", re.I)
+_EDUCATION_INLINE = re.compile(r"^\s*education\s*[:\-–]\s*(\S.*)$", re.I)
+_EDUCATION_LINES, _EDUCATION_LINE_CHARS = 8, 200
+
+
+def find_education(text: str) -> List[str]:
+    """The lines of the resume's education section, as written; [] if it has no such section. Nothing is
+    interpreted or guessed: a degree mentioned elsewhere is not picked up. Long sections end with "…"."""
+    found, inside = [], False
+    for raw in text.splitlines():
+        line = raw.strip()
+        letters = re.sub(r"[^A-Za-z ]", "", line).strip() if len(line) <= 60 else ""
+        inline = _EDUCATION_INLINE.match(line)
+        if inline:
+            inside, line = True, inline.group(1)
+        elif _EDUCATION_HEADING.match(letters):
+            inside = True
+            continue
+        elif _heading_kind(line) or (found and letters.isupper() and " " in letters and not _SCHOOL_WORDS.search(line)):
+            inside = False                               # the next section, also one we have no name for
+        if inside and line:
+            if len(found) == _EDUCATION_LINES:
+                return found + ["…"]
+            found.append(line if len(line) <= _EDUCATION_LINE_CHARS else line[:_EDUCATION_LINE_CHARS] + "…")
+    return found
+
+
 def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
     """Total years covered by possibly-overlapping (start, end) ranges."""
     total, cur_start, cur_end = 0, None, None

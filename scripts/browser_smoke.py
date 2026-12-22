@@ -125,6 +125,40 @@ def main():
         check("at most 20 tags" in npg.inner_text("[role=alert]") and npg.locator("input[name=tag]:checked").count() == 21
               and npg.locator(".rec-name").count() == 0 and width <= 320,
               f"21 ticked tags are refused with a reason, still ticked (page width {width})")
+        # Shortlist: create, add from the profile, open the profile from the list.
+        fits = "document.documentElement.scrollWidth <= 320"
+        npg.goto(base + "/recruiter/shortlists")
+        npg.fill("#name", "S" * 80)
+        npg.click("text=Create")
+        npg.wait_for_selector("text=This shortlist is empty")
+        for r in (first, second):
+            npg.goto(base + f"/recruiter/resumes/{r.id}")
+            npg.click("#shortlists button[type=submit]")
+            npg.wait_for_selector("#shortlists .rec-tag-list")
+        npg.click("#shortlists .rec-tag-list a")
+        npg.wait_for_selector(".resume-row")
+        check(npg.locator(".resume-row").count() == 2 and npg.evaluate(fits), "a shortlist with two candidates fits a 320 px screen")
+        # Comparison from the ticks, on a phone and on a desktop screen.
+        for box in npg.locator(".resume-row input[name=compare]").all():
+            box.check()
+        npg.click("text=Compare ticked")
+        npg.wait_for_selector(".cmp")
+        check(npg.locator(".cmp-who").first.is_visible() and npg.evaluate(fits), "the comparison stacks and fits a 320 px screen")
+        npg.goto(base + "/recruiter/?sort=name")
+        for box in npg.locator(".resume-row input[name=compare]").all()[:5]:
+            box.check()
+        npg.click("text=Compare ticked")
+        npg.wait_for_selector("[role=alert]")
+        check(npg.locator(".cmp").count() == 0 and npg.evaluate(fits), "five ticked candidates are refused with a reason")
+        npg.locator("a.rec-tag-x").last.click()
+        npg.wait_for_selector(".cmp")
+        pg.goto(npg.url)
+        tops = {round(h.bounding_box()["y"]) for h in pg.locator(".cmp thead th").all()}
+        check(len(tops) == 1 and pg.locator(".cmp thead th").count() == 5 and pg.evaluate("document.documentElement.scrollWidth <= 1280"),
+              "after removing one, four candidates are side by side on a desktop screen")
+        pg.locator(".cmp-links a", has_text="View resume").first.click()
+        pg.wait_for_selector("#resume-heading")
+        check("/recruiter/resumes/" in pg.url and not errors, f"the comparison opens the resume viewer {errors[:2]}")
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")
         npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")

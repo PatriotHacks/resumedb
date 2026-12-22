@@ -20,13 +20,14 @@ Suggested mapping:
   search_page       -> rows and total from one statement or one repeatable-read transaction
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
   notes             -> table `resume_notes`
+  shortlists        -> tables `shortlists` (set name_key to name.casefold()) and `shortlist_members`
 """
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 
 from .interface import DataStore
-from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile
 
 _MSG = "Supabase backend is not implemented yet. See app/data/supabase_store.py."
 
@@ -61,6 +62,9 @@ class SupabaseStore(DataStore):
         raise NotImplementedError(_MSG)
 
     def get_resume(self, resume_id: str) -> Resume:
+        raise NotImplementedError(_MSG)
+
+    def get_resumes(self, resume_ids: List[str]) -> List[Resume]:
         raise NotImplementedError(_MSG)
 
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
@@ -111,4 +115,25 @@ class SupabaseStore(DataStore):
         raise NotImplementedError(_MSG)
 
     def delete_note(self, resume_id: str, note_id: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def list_shortlists(self) -> List[Shortlist]:
+        raise NotImplementedError(_MSG)
+
+    def get_shortlist(self, shortlist_id: str) -> Shortlist:
+        raise NotImplementedError(_MSG)
+
+    def add_shortlist(self, name: str) -> Shortlist:
+        raise NotImplementedError(_MSG)
+
+    def rename_shortlist(self, shortlist_id: str, name: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def delete_shortlist(self, shortlist_id: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def add_to_shortlist(self, shortlist_id: str, resume_id: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def remove_from_shortlist(self, shortlist_id: str, resume_id: str) -> None:
         raise NotImplementedError(_MSG)

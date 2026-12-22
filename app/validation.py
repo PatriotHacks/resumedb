@@ -17,6 +17,9 @@ MAX_FILENAME = 255         # uploaded file names
 MAX_TAG = 40               # one candidate tag
 MAX_TAGS = 20              # tags on one candidate, and tags in one library filter
 MAX_NOTE = 4000            # one recruiter note
+MAX_SHORTLIST_NAME = 80
+MAX_SHORTLIST = 100        # candidates in one shortlist (shown on one page)
+MAX_COMPARE = 4            # candidates side by side
 MAX_YEARS = 80             # experience filter
 MAX_JOB_CHARS = 200_000    # job descriptions (pasted + uploaded text); the engine contract's limit too
 
@@ -26,19 +29,28 @@ def clamp_query(value: str) -> str:
     return (value or "").strip()[:MAX_QUERY]
 
 
-def clean_tag(value: str) -> str:
-    """One spelling for look-alike input: full-width letters become plain, blanks become single spaces."""
+def clean_label(value: str) -> str:
+    """A tag or shortlist name in one spelling for look-alike input: full-width letters become plain, blanks
+    become single spaces."""
     return " ".join(unicodedata.normalize("NFKC", value or "").split())
 
 
-def tag_error(tag: str) -> str:
-    if not tag:
-        return "Enter a tag."
-    if len(tag) > MAX_TAG:
-        return f"The tag is too long (max {MAX_TAG} characters)."
-    if not tag.isprintable():             # includes zero-width characters, which would hide a duplicate
-        return "The tag contains characters that can't be shown."
+def _label_error(value: str, what: str, limit: int) -> str:
+    if not value:
+        return f"Enter a {what}."
+    if len(value) > limit:
+        return f"The {what} is too long (max {limit} characters)."
+    if not value.isprintable():           # includes zero-width characters, which would hide a duplicate
+        return f"The {what} contains characters that can't be shown."
     return ""
+
+
+def tag_error(tag: str) -> str:
+    return _label_error(tag, "tag", MAX_TAG)
+
+
+def shortlist_error(name: str) -> str:
+    return _label_error(name, "shortlist name", MAX_SHORTLIST_NAME)
 
 
 def clean_note(value: str) -> str:

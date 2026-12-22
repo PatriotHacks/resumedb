@@ -156,3 +156,43 @@
 .rec-note-list .hint { margin: 0; overflow-wrap: anywhere; }
 .rec-note-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; }
 .rec-note-actions details[open] { flex: 1 1 100%; }
+
+/* Picking candidates and shortlists. z-index lifts controls above the card's stretched link. */
+.rec-compare-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin: 0 0 1rem;
+  position: sticky; top: .5rem; z-index: 2; padding: .5rem .9rem; background: var(--surface); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
+.rec-compare-hint { margin: 0 0 .5rem; }
+.rec-elsewhere { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .9rem; min-width: 0; }
+.rec-pick { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; font-size: .85rem; font-weight: 500; cursor: pointer; overflow-wrap: anywhere; }
+.rr-source { display: grid; justify-items: end; }
+.rr-source form { position: relative; z-index: 1; margin: 0; }
+.rec-row-remove { font: inherit; font-size: .85rem; min-height: 32px; padding: 0 .2rem; border: 0; background: none; color: var(--danger); text-decoration: underline; cursor: pointer; }
+.rec-row-remove:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; border-radius: 6px; }
+.rec-shortlists { margin-top: 1.25rem; }
+.rec-shortlists .resume-row { grid-template-columns: 1fr auto; overflow-wrap: anywhere; }
+.rec-long { overflow-wrap: anywhere; }
+.rec-shortlist-actions { justify-content: center; margin-bottom: 1.25rem; }
+.rec-plain { background: var(--tint); border-color: var(--border); }
+.rec-tag-list .rec-tag > a { color: inherit; }
+a.rec-tag-x { display: inline-grid; place-items: center; text-decoration: none; }
+.rec-tag-add select { width: 100%; }
+
+/* Comparison table */
+.cmp { padding: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.cmp th, .cmp td { vertical-align: top; overflow-wrap: anywhere; }
+.cmp thead th { text-transform: none; letter-spacing: 0; font-size: 1rem; }
+.cmp tr > :first-child { width: 8rem; }
+.cmp tbody tr:last-child > * { border-bottom: 0; }
+.cmp-links { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin-top: .3rem; font-size: .85rem; font-weight: 500; }
+.cmp-links a { display: inline-flex; align-items: center; min-height: 32px; }
+.cmp-corner { font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; }
+.cmp-line { display: block; }
+.cmp-line + .cmp-line { margin-top: .25rem; }
+.cmp-who { display: none; }
+@media (max-width: 860px) {
+  /* Each fact becomes a block that lists the candidates one under another. */
+  .cmp, .cmp thead, .cmp tbody, .cmp tr, .cmp th, .cmp td { display: block; width: auto; }
+  .cmp tr > :first-child { width: auto; }
+  .cmp thead tr > :first-child { display: none; }
+  .cmp td { padding-block: .55rem; }
+  .cmp-who { display: block; font-size: .8rem; font-weight: 700; color: var(--navy); }
+}

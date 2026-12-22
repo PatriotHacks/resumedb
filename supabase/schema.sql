@@ -66,14 +66,34 @@ create table if not exists resume_notes (
 
 create index if not exists resume_notes_resume_idx on resume_notes (resume_id, created_at desc);
 
+-- Shortlists, shared by all recruiters and admins. Deleting a resume or a shortlist removes the
+-- membership only. The app enforces the limit of 100 resumes per list.
+create table if not exists shortlists (
+  id          text primary key,
+  name        text not null check (char_length(name) between 1 and 80),
+  name_key    text not null unique,      -- the name in case-folded form, set by the app
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists shortlist_members (
+  shortlist_id  text not null references shortlists(id) on delete cascade,
+  resume_id     text not null references resumes(id) on delete cascade,
+  added_at      timestamptz not null default now(),
+  primary key (shortlist_id, resume_id)  -- a resume is in a list once
+);
+
+create index if not exists shortlist_members_resume_idx on shortlist_members (resume_id);
+
 -- Original files: create a PRIVATE storage bucket named "resumes".
 -- Path convention: <resume_id>/<filename>
 --
 -- Row Level Security: enable RLS on every table and add policies once real
 -- Supabase Auth is wired up (uploaders: insert/select own rows; recruiters:
--- select all; admins: all; tags and notes: recruiters and admins only). Until then, only the server (service role key)
--- should talk to the database.
+-- select all; admins: all; tags, notes and
+-- shortlists: recruiters and admins only). Until then, only the server (service role key) should talk to the database.
 alter table people  enable row level security;
 alter table resumes enable row level security;
 alter table resume_tags  enable row level security;
 alter table resume_notes enable row level security;
+alter table shortlists   enable row level security;
+alter table shortlist_members enable row level security;

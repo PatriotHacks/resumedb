@@ -12,10 +12,10 @@ import shutil
 import threading
 from typing import Dict, List, Optional, Tuple
 
-from app.validation import MAX_TAGS
+from app.validation import MAX_SHORTLIST, MAX_TAGS
 
 from .interface import DataStore, LastAdminError, NotFound
-from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile, utc_now
+from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile, utc_now
 
 
 class MockStore(DataStore):
@@ -38,6 +38,7 @@ class MockStore(DataStore):
             db = json.load(f)
         db.setdefault("resume_tags", [])                 # files written before these existed
         db.setdefault("resume_notes", [])
+        db.setdefault("shortlists", [])
         return db
 
     def _write(self, db: dict) -> None:
@@ -168,6 +169,10 @@ class MockStore(DataStore):
             scored.sort(key=lambda t: t[0], reverse=True)
         return [r for _, r in scored]
 
+    def get_resumes(self, resume_ids: List[str]) -> List[Resume]:
+        found = {r.id: r for r in self.list_resumes()}
+        return [found[i] for i in resume_ids if i in found]
+
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         return len(self._matching(query, filters))
 
@@ -220,6 +225,8 @@ class MockStore(DataStore):
                 raise NotFound(f"resume {resume_id}")
             for key in ("resume_tags", "resume_notes"):
                 db[key] = [x for x in db[key] if x["resume_id"] != resume_id]
+            for s in db["shortlists"]:
+                s["resume_ids"] = [i for i in s["resume_ids"] if i != resume_id]
             self._write(db)                       # the record goes first: nothing can reach the file now
             self._remove_files(resume_id)
 
@@ -359,4 +366,67 @@ class MockStore(DataStore):
             if len(kept) == len(db["resume_notes"]):
                 raise NotFound(f"note {note_id}")
             db["resume_notes"] = kept
+            self._write(db)
+
+    # ---- shortlists ---------------------------------------------------------
+    @staticmethod
+    def _shortlist(db: dict, shortlist_id: str) -> dict:
+        for s in db["shortlists"]:
+            if s["id"] == shortlist_id:
+                return s
+        raise NotFound(f"shortlist {shortlist_id}")
+
+    @staticmethod
+    def _require_free_name(db: dict, name: str, shortlist_id: str = "") -> None:
+        if any(s["name"].casefold() == name.casefold() and s["id"] != shortlist_id for s in db["shortlists"]):
+            raise ValueError("There is already a shortlist with that name.")
+
+    def list_shortlists(self) -> List[Shortlist]:
+        return sorted((Shortlist.from_dict(s) for s in self._read()["shortlists"]), key=lambda s: s.name.casefold())
+
+    def get_shortlist(self, shortlist_id: str) -> Shortlist:
+        return Shortlist.from_dict(self._shortlist(self._read(), shortlist_id))
+
+    def add_shortlist(self, name: str) -> Shortlist:
+        with self._lock:
+            db = self._read()
+            self._require_free_name(db, name)
+            shortlist = Shortlist(name=name)
+            db["shortlists"].append(shortlist.to_dict())
+            self._write(db)
+            return shortlist
+
+    def rename_shortlist(self, shortlist_id: str, name: str) -> None:
+        with self._lock:
+            db = self._read()
+            shortlist = self._shortlist(db, shortlist_id)
+            self._require_free_name(db, name, shortlist_id)
+            shortlist["name"] = name
+            self._write(db)
+
+    def delete_shortlist(self, shortlist_id: str) -> None:
+        with self._lock:
+            db = self._read()
+            db["shortlists"].remove(self._shortlist(db, shortlist_id))
+            self._write(db)
+
+    def add_to_shortlist(self, shortlist_id: str, resume_id: str) -> None:
+        with self._lock:
+            db = self._read()
+            shortlist = self._shortlist(db, shortlist_id)
+            self._require_resume(db, resume_id)
+            if resume_id in shortlist["resume_ids"]:
+                raise ValueError("This candidate is already in that shortlist.")
+            if len(shortlist["resume_ids"]) >= MAX_SHORTLIST:
+                raise ValueError(f"A shortlist can have at most {MAX_SHORTLIST} candidates.")
+            shortlist["resume_ids"].append(resume_id)
+            self._write(db)
+
+    def remove_from_shortlist(self, shortlist_id: str, resume_id: str) -> None:
+        with self._lock:
+            db = self._read()
+            shortlist = self._shortlist(db, shortlist_id)
+            if resume_id not in shortlist["resume_ids"]:
+                raise NotFound(f"resume {resume_id} in shortlist {shortlist_id}")
+            shortlist["resume_ids"].remove(resume_id)
             self._write(db)

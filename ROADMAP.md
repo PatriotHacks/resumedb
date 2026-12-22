@@ -2,8 +2,8 @@
 
 ## Status
 
-A working prototype on mock data. Phase 5B, privacy and security hardening, is complete. Phase 6A is implemented and
-awaits independent verification. The app is not ready for real candidate data; see "Before real resumes are used" in the [README](README.md).
+A working prototype on mock data. Phase 5B, privacy and security hardening, is complete. Phase 6A, advanced candidate
+management, is complete. Phase 6B is implemented and awaits independent verification. The app is not ready for real candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
 
@@ -18,20 +18,22 @@ awaits independent verification. The app is not ready for real candidate data; s
 | Engine hardening | Shared job redaction, bounded engine calls, AI off by default, score groups, input limits | `9c993c2` to `1362d7c` |
 | 5B | Stronger redaction, CSRF and cookies, safe logging, withheld candidates listed separately | `ef6a0b2` to `7f04b6c` |
 | 5B follow-up | Privacy and requirement fixes, engine input isolation, CSRF rotation, redaction speed, engine error text, identity validation | `0cf076f`, `ef9d4ed`, `21421a3` |
+| 6A | Library filters and sorting, candidate tags, recruiter notes | `824f16e`, `d5b6f6b` |
 
 ## Upcoming
 
-**Phase 6A, advanced candidate management** (implemented on the mock store, awaiting independent verification)
+**Phase 6B, candidate shortlists and comparisons** (implemented on the mock store, awaiting independent verification)
 
-- Library filters on job title, location, skills, years of experience and tags, combined with the keyword search; six sort orders;
-  counts, paging and links keep the filters.
-- Tags: recruiters and admins add and remove them; no duplicates in any letter case.
-- Notes: recruiters and admins create, edit and delete them, with creation and edit times.
-- Tags and notes are never given to a matching engine.
+- Named shortlists, shared by all recruiters and admins: create, rename, delete, add and remove candidates, counts. A candidate can be
+  in several lists, once in each. Deleting a resume takes it off every list; the lists stay.
+- Comparison of up to four candidates: job title, experience, skills, education and location as stored, with missing facts marked and
+  links to the profile and resume. No score, ranking or recommendation.
+- Shortlists are never given to a matching engine.
 
-Not part of 6A: the live Supabase backend, per-author permissions on notes, note history, tag renaming, bulk actions.
+Not part of 6B: private or per-owner lists, sharing rules, change history, bulk adding, exporting, saved comparisons, the live
+Supabase backend.
 
-**Phase 6B:** not defined. It starts only after 6A has been verified.
+**Phase 6C:** not defined. It starts only after 6B has been verified.
 
 ### Maintenance
 
@@ -45,11 +47,11 @@ Not part of 6A: the live Supabase backend, per-author permissions on notes, note
 
 ### Deferred
 
-- Salam identity integration, a stable user id on people, and the permission matrix
+- Salam identity integration, a stable user id on people, and the permission matrix (including who owns shortlists, tags and notes)
 - Supabase backend with row-level security, and private file storage
 - File scanning / quarantine of uploads
 - Production infrastructure: hosting, HTTPS, secrets, backups, access audit log
-- Candidate consent, retention and deletion policy, including recruiter notes; privacy review before external AI is enabled
+- Candidate consent, retention and deletion policy, including recruiter notes and shortlists; privacy review before external AI is enabled
 - Background matching, and process isolation for replacement engines
 - Recruiter-reviewed evaluation set; screen-reader check
 

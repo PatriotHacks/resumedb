@@ -47,7 +47,7 @@ corner to preview each role:
 | Role | Lands on | Can do |
 |---|---|---|
 | **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it |
-| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, open, download and delete resumes. **Job match**: paste/upload a job description and get the top 5 |
+| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description and get the top 5 |
 | **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
 
 ### Filters, tags and notes
@@ -62,6 +62,17 @@ corner to preview each role:
   `subject` of the author and of the last editor is stored and shown; earlier versions of a note are not kept.
 - Both belong to one resume record: they are not copied when the same person uploads again, and are deleted with the resume.
   They are never used for matching or sent to an engine or AI.
+
+### Shortlists and comparison
+
+- **Shortlists** are shared: every recruiter and admin can create, rename, change and delete any list. Add a candidate from their
+  profile; a candidate can be in several lists. Deleting a list keeps its resumes, and deleting a resume takes it off every list.
+- **Compare** up to four candidates by ticking them in the library or a shortlist. The page shows stored facts in the order picked. It
+  has no score and is not a ranking. Education is copied from the resume's own education section (up to 8 lines); a degree
+  mentioned elsewhere is not picked up. "Not found" means the app couldn't read it, not that the candidate lacks it.
+- A comparison is not saved. The picked record ids are in the page address, together with the library filters, so going back to the
+  library keeps both.
+- Like tags and notes, shortlists belong to resume records and are never used for matching or sent to an engine or AI.
 
 ### Viewing a resume
 
@@ -312,7 +323,7 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 ```
 app/
   data/                 ← ALL data access goes through here
-    models.py             Person, Resume, Note, ResumeFilters, Role, StoredFile dataclasses
+    models.py             Person, Resume, Note, Shortlist, ResumeFilters, Role, StoredFile dataclasses
     interface.py          DataStore — the one interface every backend implements
     mock_store.py         local JSON + files backend (what runs today)
     supabase_store.py     Supabase backend — stub with step-by-step TODOs
@@ -383,11 +394,15 @@ Resumes are personal data. **Do not load real resumes until these are done:**
       `.gitignore` already excludes `.env`, `instance/` and `*.pdf`/`*.docx`).
 - [ ] Uploads are **malware-scanned**, and the 10 MB limit is kept.
 
+- [ ] **Shortlist, tag and note ownership** is decided: who may see, change and delete whose lists, whether lists can be private or
+      limited to a client or team, what happens when a recruiter leaves, and whether changes are logged. Today any recruiter
+      or admin can change everything, and no creator is recorded for a shortlist.
+
 **Privacy and compliance** (confirm with the client's legal/privacy contact)
 - [ ] Candidates are told how their data is used and **give consent** on the
       upload page, with a privacy notice link.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
-      (deleting a resume removes its file, tags and notes; removing a person keeps their
+      (deleting a resume removes its file, tags, notes and shortlist memberships; removing a person keeps their
       resumes, so decide if that's right for erasure requests).
 - [ ] If AI matching is enabled: the AI provider's **data processing terms** are
       reviewed and accepted. Note that redacted resume text is sent to
@@ -415,7 +430,7 @@ take its answer:
   function that raises all fail closed (**401**), whatever role they claim.
   Still to agree with Salam: a stable user id on `Person` so uploads are owned by the verified
   user and not by a typed email, and the exact permission matrix (today: uploaders upload,
-  recruiters read, tag, annotate, match and delete resumes, admins also manage people).
+  recruiters read, tag, annotate, shortlist, compare, match and delete resumes, admins also manage people).
 - **Versions.** A resume record's text, preview and download always come from the same submission.
   If the same person uploaded again, an older record shows a "view the latest version" link.
 - **Caching.** Every page and file with candidate data is `private, no-store`. Static
@@ -473,6 +488,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Library filters | 200 characters each, years 0 to 80 (refused with a message, never cut) |
 | Tags | 40 characters, 20 per resume, 20 different ones per filter (more are refused with a message) |
 | Notes | 4,000 characters (400, text kept) |
+| Shortlists | name 80 characters, 100 candidates per list |
+| Comparison | 4 candidates (more are refused with a message) |
 
 ## Known limitations
 

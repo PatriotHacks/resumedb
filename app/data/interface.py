@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Tuple
 
-from .models import Note, Person, Resume, ResumeFilters, Role, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile
 
 
 class LastAdminError(ValueError):
@@ -58,6 +58,10 @@ class DataStore(ABC):
         """Raises NotFound."""
 
     @abstractmethod
+    def get_resumes(self, resume_ids: List[str]) -> List[Resume]:
+        """The resumes with these ids, in the order given. Ids that don't exist are left out."""
+
+    @abstractmethod
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         """How many resumes match `query` and `filters` (all of them if both are empty). Same
         matching as search_resumes, so counts and pages always agree."""
@@ -84,7 +88,7 @@ class DataStore(ABC):
 
     @abstractmethod
     def delete_resume(self, resume_id: str) -> None:
-        """Delete a resume with its file, tags and notes. Raises NotFound."""
+        """Delete a resume with its file, tags, notes and shortlist memberships. Raises NotFound."""
 
     @abstractmethod
     def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
@@ -102,7 +106,7 @@ class DataStore(ABC):
 
     # ---- Tags -----------------------------------------------------------
     # A tag exists while at least one resume has it. Names are compared ignoring letter case; callers
-    # clean them first (validation.clean_tag).
+    # clean them first (validation.clean_label).
     @abstractmethod
     def list_tags(self) -> List[str]:
         """Every tag in use, once each, in alphabetical order."""
@@ -137,3 +141,34 @@ class DataStore(ABC):
     @abstractmethod
     def delete_note(self, resume_id: str, note_id: str) -> None:
         """Raises NotFound, also when the note belongs to another resume."""
+
+    # ---- Shortlists -----------------------------------------------------
+    # Names are unique ignoring letter case; callers clean them first (validation.clean_label).
+    @abstractmethod
+    def list_shortlists(self) -> List[Shortlist]:
+        """Every shortlist, in alphabetical order."""
+
+    @abstractmethod
+    def get_shortlist(self, shortlist_id: str) -> Shortlist:
+        """Raises NotFound."""
+
+    @abstractmethod
+    def add_shortlist(self, name: str) -> Shortlist:
+        """Raises ValueError if the name is taken."""
+
+    @abstractmethod
+    def rename_shortlist(self, shortlist_id: str, name: str) -> None:
+        """Raises NotFound, or ValueError if another shortlist has the name."""
+
+    @abstractmethod
+    def delete_shortlist(self, shortlist_id: str) -> None:
+        """Delete the list only; its resumes stay. Raises NotFound."""
+
+    @abstractmethod
+    def add_to_shortlist(self, shortlist_id: str, resume_id: str) -> None:
+        """Raises NotFound if either doesn't exist, or ValueError if the resume is in the list already or
+        the list has MAX_SHORTLIST resumes."""
+
+    @abstractmethod
+    def remove_from_shortlist(self, shortlist_id: str, resume_id: str) -> None:
+        """Raises NotFound if the resume isn't in the list."""

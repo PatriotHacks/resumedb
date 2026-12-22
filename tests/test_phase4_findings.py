@@ -170,6 +170,7 @@ def header_identity(request):
 
 
 ROUTES = [("GET", "/"), ("GET", "/welcome/"), ("GET", "/recruiter/"), ("GET", "/recruiter/match/"), ("POST", "/recruiter/match/"),
+          ("GET", "/recruiter/shortlists"), ("POST", "/recruiter/shortlists"), ("GET", "/recruiter/compare"),
           ("GET", "/recruiter/admin/"), ("POST", "/recruiter/admin/people"), ("GET", "/upload/"), ("GET", "/upload/home"),
           ("GET", "/upload/done"), ("POST", "/upload/")]
 

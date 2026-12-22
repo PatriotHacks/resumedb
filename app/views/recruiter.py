@@ -1,4 +1,5 @@
-"""Recruiter view: search and filter the resume library; open, tag, annotate, download and delete resumes.
+"""Recruiter view: search and filter the resume library; open, tag, annotate, shortlist, compare, download and
+delete resumes.
 
 All routes require the recruiter role (admins are always allowed, see
 `app.auth.require_role`). Data access goes through `get_store()` only.
@@ -17,8 +18,9 @@ from app.auth import current_identity, require_role
 from app.data import NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.matching.text import skill_aliases
-from app.validation import (MAX_NOTE, MAX_QUERY, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query, clean_note, clean_tag,
-                            note_error, tag_error)
+from app.services.resume_fields import find_education
+from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
+                            clean_label, clean_note, note_error, shortlist_error, tag_error)
 
 bp = Blueprint("recruiter", __name__, url_prefix="/recruiter")
 
@@ -80,15 +82,17 @@ SORT_LABELS = dict(zip(SORTS, ("Best match", "Newest first", "Oldest first", "Na
 
 
 def _library_args() -> dict:
-    """The library's search, filters, order and page from the URL, cleaned and without empty ones. Detail
-    pages carry them along so "Back to library" returns to the same list."""
+    """The library's search, filters, order and page from the URL, and the resumes picked for comparison,
+    cleaned and without empty ones. Detail and comparison pages carry them along so "Back to library" returns
+    to the same list."""
     args = {k: clamp_query(request.args.get(k, "")) for k in ("q", "sort", "page")}
     # Filters are never cut: a shortened one would match more people than asked for. _filters() refuses them.
     args.update((k, request.args.get(k, "").strip()) for k in FILTER_FIELDS)
     if args["sort"] not in SORTS:
         args["sort"] = ""
-    tags = [clean_tag(t) for t in request.args.getlist("tag")]
+    tags = [clean_label(t) for t in request.args.getlist("tag")]
     args["tag"] = list({t.casefold(): t for t in tags if t}.values())
+    args["compare"] = list(dict.fromkeys(i for i in request.args.getlist("compare") if i))
     return {k: v for k, v in args.items() if v}
 
 
@@ -130,6 +134,7 @@ def library():
     resumes, total, page = ([], 0, 1) if error else store.search_page(q, page, PAGE_SIZE, filters, args.get("sort", ""))
     pages = max(1, -(-total // PAGE_SIZE))
     selected = args.get("tag", [])
+    on_page = {r.id for r in resumes}
     known = store.list_tags()
     # A selected tag nobody has any more stays listed, so it can be seen and unticked.
     known_keys = {k.casefold() for k in known}
@@ -139,7 +144,9 @@ def library():
                            args=args, error=error, filtered=bool(args.keys() & {*FILTER_FIELDS, "tag"}),
                            sort_labels=SORT_LABELS, all_tags=all_tags,
                            selected_tags={t.casefold() for t in selected},
-                           resume_tags=store.get_tags([r.id for r in resumes]), max_years=MAX_YEARS, max_tags=MAX_TAGS,
+                           resume_tags=store.get_tags([r.id for r in resumes]), max_compare=MAX_COMPARE,
+                           picked_elsewhere=[r for r in store.get_resumes(args.get("compare", [])) if r.id not in on_page],
+                           max_years=MAX_YEARS, max_tags=MAX_TAGS,
                            top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
                            first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
 
@@ -203,6 +210,7 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
     # Only the file's name and type are needed to render this page; the viewer
     # fetches the bytes on demand from the file route.
     info = store.get_resume_file_info(resume.id)
+    lists = store.list_shortlists()
     doc_kind, doc_reason = "", ""
     if info is None:
         doc_reason = "No original file was stored for this resume, so its text is shown instead."
@@ -218,7 +226,7 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
         newer_version=_newer_version(resume),
         highlighted_text=highlight(resume.text, q), args=args,
         tags=store.get_tags([resume.id])[resume.id], all_tags=store.list_tags(), notes=store.list_notes(resume.id),
-        max_tag=MAX_TAG, max_note=MAX_NOTE, **form_state), status)
+        shortlists=lists, member_of=[s.id for s in lists if resume.id in s.resume_ids], max_tag=MAX_TAG, max_note=MAX_NOTE, **form_state), status)
     resp.headers["Content-Security-Policy"] = DETAIL_CSP
     return resp
 
@@ -268,7 +276,7 @@ def _back_to_detail(resume_id: str, anchor: str):
 @require_role(Role.RECRUITER)
 def tag_add(resume_id):
     resume = _get_resume_or_404(resume_id)
-    tag = clean_tag(request.form.get("tag", ""))
+    tag = clean_label(request.form.get("tag", ""))
     error = tag_error(tag)
     if not error:
         try:
@@ -286,7 +294,7 @@ def tag_add(resume_id):
 @require_role(Role.RECRUITER)
 def tag_remove(resume_id):
     try:
-        get_store().remove_tag(resume_id, clean_tag(request.form.get("tag", "")))
+        get_store().remove_tag(resume_id, clean_label(request.form.get("tag", "")))
     except NotFound:
         abort(404)
     return _back_to_detail(resume_id, "tags")
@@ -323,3 +331,123 @@ def note_delete(resume_id, note_id):
     except NotFound:
         abort(404)
     return _back_to_detail(resume_id, "notes")
+
+
+# ---- Shortlists: shared like tags and notes, and never given to a matching engine either ---------------------
+
+def _get_shortlist_or_404(shortlist_id: str):
+    try:
+        return get_store().get_shortlist(shortlist_id)
+    except NotFound:
+        abort(404)
+
+
+def _shortlists_page(status: int = 200, **form_state):
+    return render_template("recruiter/shortlists.html", title="Shortlists", shortlists=get_store().list_shortlists(),
+                           max_name=MAX_SHORTLIST_NAME, **form_state), status
+
+
+def _shortlist_page(shortlist, status: int = 200, **form_state):
+    store = get_store()
+    resumes = store.get_resumes(shortlist.resume_ids)
+    return render_template("recruiter/shortlist.html", title=shortlist.name, shortlist=shortlist, resumes=resumes,
+                           resume_tags=store.get_tags([r.id for r in resumes]), top_skills=TOP_SKILLS,
+                           max_compare=MAX_COMPARE, max_name=MAX_SHORTLIST_NAME, **form_state), status
+
+
+@bp.route("/shortlists", methods=["GET"])
+@require_role(Role.RECRUITER)
+def shortlists():
+    return _shortlists_page()
+
+
+@bp.route("/shortlists", methods=["POST"])
+@require_role(Role.RECRUITER)
+def shortlist_add():
+    name = clean_label(request.form.get("name", ""))
+    error = shortlist_error(name)
+    if not error:
+        try:
+            return redirect(url_for("recruiter.shortlist", shortlist_id=get_store().add_shortlist(name).id))
+        except ValueError as exc:
+            error = str(exc)
+    return _shortlists_page(400, error=error, draft=name[:MAX_SHORTLIST_NAME])
+
+
+@bp.route("/shortlists/<shortlist_id>", methods=["GET"])
+@require_role(Role.RECRUITER)
+def shortlist(shortlist_id):
+    return _shortlist_page(_get_shortlist_or_404(shortlist_id))
+
+
+@bp.route("/shortlists/<shortlist_id>/rename", methods=["POST"])
+@require_role(Role.RECRUITER)
+def shortlist_rename(shortlist_id):
+    current = _get_shortlist_or_404(shortlist_id)
+    name = clean_label(request.form.get("name", ""))
+    error = shortlist_error(name)
+    if not error:
+        try:
+            get_store().rename_shortlist(shortlist_id, name)
+        except ValueError as exc:
+            error = str(exc)
+        except NotFound:                        # deleted by someone else a moment ago
+            abort(404)
+    if error:
+        return _shortlist_page(current, 400, error=error, draft=name[:MAX_SHORTLIST_NAME])
+    return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id))
+
+
+@bp.route("/shortlists/<shortlist_id>/delete", methods=["POST"])
+@require_role(Role.RECRUITER)
+def shortlist_delete(shortlist_id):
+    current = _get_shortlist_or_404(shortlist_id)
+    try:
+        get_store().delete_shortlist(shortlist_id)
+    except NotFound:
+        abort(404)
+    flash(f"Deleted the shortlist “{current.name}”. Its resumes are still in the library.", "success")
+    return redirect(url_for("recruiter.shortlists"))
+
+
+@bp.route("/resumes/<resume_id>/shortlists", methods=["POST"])
+@require_role(Role.RECRUITER)
+def shortlist_member_add(resume_id):
+    resume = _get_resume_or_404(resume_id)
+    try:
+        get_store().add_to_shortlist(request.form.get("shortlist", ""), resume_id)
+    except ValueError as exc:
+        return _detail_page(resume, 400, shortlist_error=str(exc))
+    except NotFound:
+        abort(404)
+    return _back_to_detail(resume_id, "shortlists")
+
+
+@bp.route("/resumes/<resume_id>/shortlists/remove", methods=["POST"])
+@require_role(Role.RECRUITER)
+def shortlist_member_remove(resume_id):
+    shortlist_id = request.form.get("shortlist", "")
+    try:
+        get_store().remove_from_shortlist(shortlist_id, resume_id)
+    except NotFound:
+        abort(404)
+    if "stay" in request.form:                  # removed on the shortlist page
+        return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id))
+    return _back_to_detail(resume_id, "shortlists")
+
+
+# ---- Comparison: the picked resumes are in the URL, nothing is stored ------------------------------------------
+
+@bp.route("/compare", methods=["GET"])
+@require_role(Role.RECRUITER)
+def compare():
+    """Stored facts side by side, in the order picked. No score and no ranking."""
+    args = _library_args()
+    ids = args.get("compare", [])
+    resumes = get_store().get_resumes(ids)
+    too_many = len(resumes) > MAX_COMPARE
+    return render_template("recruiter/compare.html", title="Compare candidates", args=args, resumes=resumes,
+                           education={} if too_many else {r.id: find_education(r.text) for r in resumes},
+                           missing=len(ids) - len(resumes), too_many=too_many, max_compare=MAX_COMPARE,
+                           without=lambda r: dict(args, compare=[i for i in args["compare"] if i != r.id])
+                           ), 400 if too_many else 200

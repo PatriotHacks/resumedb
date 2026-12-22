@@ -48,8 +48,11 @@
              {% if ep == 'welcome.index' %}aria-current="page"{% endif %}>
         {{ icon("home") }}<span class="nav-label">Home</span></a></li>
       <li><a class="nav-item" href="{{ url_for('recruiter.library') }}" title="Library"
-             {% if ep.startswith('recruiter.') %}aria-current="page"{% endif %}>
+             {% if ep.startswith('recruiter.') and 'shortlist' not in ep %}aria-current="page"{% endif %}>
         {{ icon("library") }}<span class="nav-label">Library</span></a></li>
+      <li><a class="nav-item" href="{{ url_for('recruiter.shortlists') }}" title="Shortlists"
+             {% if 'shortlist' in ep %}aria-current="page"{% endif %}>
+        {{ icon("list") }}<span class="nav-label">Shortlists</span></a></li>
       <li><a class="nav-item" href="{{ url_for('matching.index') }}" title="Job match"
              {% if ep.startswith('matching.') %}aria-current="page"{% endif %}>
         {{ icon("match") }}<span class="nav-label">Job match</span></a></li>

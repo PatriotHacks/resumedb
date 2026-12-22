@@ -2,7 +2,8 @@
 {% from "_icons.html" import icon %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
-<p class="rec-back"><a href="{{ url_for('recruiter.library', **args) }}">&larr; Back to library</a></p>
+<p class="rec-back"><a href="{{ url_for('recruiter.library', **args) }}">&larr; Back to library</a>
+  {%- if args.compare %} · <a href="{{ url_for('recruiter.compare', **args) }}">View comparison</a>{% endif %}</p>
 
 <div class="card rec-profile rise-in">
   <div class="rec-profile-head">
@@ -58,6 +59,35 @@
     </form>
   </div>
 
+  <div id="shortlists">
+    <h2>Shortlists</h2>
+    {% set others = shortlists|rejectattr("id", "in", member_of)|list %}
+    {% if member_of %}
+    <ul class="rec-badges rec-tag-list">
+      {% for s in shortlists if s.id in member_of %}
+      <li class="badge rec-tag"><a href="{{ url_for('recruiter.shortlist', shortlist_id=s.id) }}">{{ s.name }}</a>
+        <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=resume.id, **args) }}">{{ csrf_field() }}
+          <input type="hidden" name="shortlist" value="{{ s.id }}">
+          <button class="rec-tag-x" type="submit" aria-label="Remove from shortlist {{ s.name }}">&times;</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if shortlist_error %}<p class="flash flash-error" role="alert">{{ shortlist_error }}</p>{% endif %}
+    {% if others %}
+    <form class="rec-tag-add" method="post" action="{{ url_for('recruiter.shortlist_member_add', resume_id=resume.id, **args) }}">{{ csrf_field() }}
+      <div class="field"><label for="shortlist">Add to a shortlist</label>
+        <select id="shortlist" name="shortlist" required>
+          {% for s in others %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+        </select></div>
+      <button class="btn btn-secondary" type="submit">Add</button>
+    </form>
+    {% elif not shortlists %}
+    <p class="muted">No shortlists yet. <a href="{{ url_for('recruiter.shortlists') }}">Create one</a></p>
+    {% endif %}
+  </div>
+
   <div class="rec-actions">
     {% if has_file %}
     <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>
@@ -67,7 +97,7 @@
     <details class="confirm rec-delete">
       <summary class="btn btn-danger">Delete</summary>
       <div class="confirm-body">
-        <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes? This cannot be undone.</p>
+        <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes, and take it off every shortlist? This cannot be undone.</p>
         <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id) }}">{{ csrf_field() }}
           <button class="btn btn-danger" type="submit">Yes, delete</button>
         </form>

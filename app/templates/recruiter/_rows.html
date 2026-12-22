@@ -1,0 +1,58 @@
+{# Resume cards and the "Compare" bar, shared by the library and shortlist pages. The checkboxes in the cards
+   belong to the bar's form. Import "with context" (the forms need the CSRF token). #}
+{% macro compare_bar(max_compare, args={}, elsewhere=[]) %}
+<p class="muted hint rec-compare-hint" id="compare-hint">Tick up to {{ max_compare }} candidates. To pick from several pages, compare the first ones, then go back to the library.</p>
+<form class="rec-compare-bar" id="compare-form" method="get" action="{{ url_for('recruiter.compare') }}">
+  {% for key, value in args.items() if key not in ("compare", "tag") %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+  {% for t in args.get("tag", []) %}<input type="hidden" name="tag" value="{{ t }}">{% endfor %}
+  <button class="btn btn-secondary btn-small" type="submit" aria-describedby="compare-hint">Compare ticked</button>
+  {% if elsewhere %}
+  <span class="rec-elsewhere">Also picked:
+    {% for r in elsewhere %}<label class="rec-pick"><input type="checkbox" name="compare" value="{{ r.id }}" checked> {{ r.candidate_name }}</label>{% endfor %}</span>
+  {% endif %}
+</form>
+{% endmacro %}
+
+{% macro resume_rows(resumes, resume_tags, top_skills, link_args={}, picked=[], shortlist=None) %}
+<div class="rec-cols" aria-hidden="true">
+  <span>Candidate</span><span>Top skills</span><span>Experience</span><span>Uploaded</span><span>Source</span>
+</div>
+<ul class="resume-list">
+  {% for r in resumes %}
+  <li class="card resume-row lift rise-in" style="--i: {{ [loop.index0, 8]|min }}">
+    <div class="rr-who">
+      {# The name link stretches over the whole card, so anywhere on it opens the resume. #}
+      <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **link_args) }}">{{ r.candidate_name }}</a>
+      {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
+      {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags">{% for t in resume_tags[r.id] %}<span class="badge rec-tag">{{ t }}</span>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="rr-skills">
+      <span class="cell-label">Top skills</span>
+      <div class="rec-badges">
+        {% for s in r.skills[:top_skills] %}<span class="badge">{{ s }}</span>{% endfor %}
+        {% if r.skills|length > top_skills %}<span class="muted rec-more">+{{ r.skills|length - top_skills }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="rr-exp">
+      <span class="cell-label">Experience</span>
+      {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}<span class="muted">—</span>{% endif %}
+    </div>
+    <div class="rr-date">
+      <span class="cell-label">Uploaded</span>
+      {{ r.uploaded_at[:10] }}
+    </div>
+    <div class="rr-source">
+      <span class="badge rec-source-{{ r.source }}">{{ r.source|capitalize }}</span>
+      <label class="rec-pick"><input type="checkbox" form="compare-form" name="compare" value="{{ r.id }}" {% if r.id in picked %}checked{% endif %}
+        aria-label="Compare {{ r.candidate_name }}"> Compare</label>
+      {% if shortlist %}
+      <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=r.id) }}">{{ csrf_field() }}
+        <input type="hidden" name="shortlist" value="{{ shortlist.id }}"><input type="hidden" name="stay" value="1">
+        <button class="rec-row-remove" type="submit" aria-label="Remove {{ r.candidate_name }} from this shortlist">Remove</button>
+      </form>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
