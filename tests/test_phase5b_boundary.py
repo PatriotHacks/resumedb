@@ -1,5 +1,5 @@
-"""Regressions for the two boundary findings of the independent Phase 5B audit: F1 (text of engine exceptions on
-pages) and F2 (identities without a valid subject). The engines here stand alone; all data is synthetic."""
+"""Regressions for two trust boundaries: text of engine exceptions on pages, and identities without a valid
+subject. The engines here stand alone; all data is synthetic."""
 import logging
 import re
 
@@ -135,7 +135,7 @@ def test_the_frameworks_own_validation_message_is_kept(tmp_path, fallback):
     assert status == (503 if fallback == "none" else 200) and "score 250.0 is outside 0 to 100" in page
 
 
-# ---- F2: the whole identity is checked before its role counts --------------------------------------------------
+# ---- the whole identity is checked before its role counts --------------------------------------------------
 
 PAGES = ["/", "/welcome/", "/recruiter/", URL, "/recruiter/admin/", "/upload/"]
 

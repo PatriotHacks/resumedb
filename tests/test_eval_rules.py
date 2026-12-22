@@ -1,8 +1,8 @@
 """A small labelled evaluation of the rule-based matcher (no AI, no network).
 
-IMPORTANT: these labels were written by the developer as a stand-in. They are NOT a
+IMPORTANT: these labels are a stand-in. They are NOT a
 recruiter-reviewed benchmark. Salam's recruiters should review and extend this set,
-and agree launch thresholds, before the ranking is relied on (see docs/audit-remediation.md).
+and agree launch thresholds, before the ranking is relied on (see docs/security-and-reliability.md).
 The AI path cannot be measured offline and is not covered here.
 """
 import pytest

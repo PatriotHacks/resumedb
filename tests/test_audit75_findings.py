@@ -1,4 +1,4 @@
-"""Regression tests for the seven findings of the 75/100 Codex audit.
+"""Regression tests for engine privacy, failures, limits and score display.
 
 1 privacy of the job text for every engine; 2 engine failures never become HTTP 500; 3 bounded
 engine concurrency and one shared deadline; 4 fail-closed external AI; 5 scores from different

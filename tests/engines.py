@@ -100,7 +100,7 @@ def make_skill_engine():
     return SkillCountEngine()
 
 
-# ---- engines for the 75/100 audit regressions ---------------------------------------------------------------
+# ---- engines for the failure and limit regressions ---------------------------------------------------------------
 
 def exploding_factory():
     """A factory that fails while building the engine."""

@@ -1,6 +1,6 @@
 # Matching engine integration guide
 
-For the teammate writing the final matching algorithm. You only write a Python class with one method.
+For developers adding a matching algorithm. You only write a Python class with one method.
 You never touch routes, templates, the database, document parsing or privacy code.
 
 ## 1. How the pieces fit
@@ -289,9 +289,10 @@ includes `EngineOutputError`, your own subclasses, and errors raised by your con
 unknown code becomes `engine_failed`. Still keep candidate text and secrets out of messages.
 **Any other exception** (a bug, `KeyError`, ...) becomes `engine_failed`; its text is never
 displayed or logged (only its class name is, see section 6.3). The framework itself may also report `invalid_output` (your answer failed validation), `ai_disabled`,
-`not_configured`, `timeout` and `busy`. **Nothing an engine does produces an HTTP 500**: a class or factory that raises,
+`not_configured`, `timeout` and `busy`. **Engine failures do not produce an HTTP 500**: a class or factory that raises,
 a property that raises when read, an unreadable or wrongly typed response, `SystemExit` inside `match()`, an out-of-range
-or overflowing number: all become one of these codes, then a fallback (or a 503 page with `...FALLBACK=none`).
+or overflowing number: all become one of these codes, then a fallback (or a 503 page with `...FALLBACK=none`). The one
+exception is `SystemExit` raised outside `match()`, in your constructor, factory or result objects: never do that.
 
 When an engine fails, the default behaviour is to **fall back to the built-in matcher** and show a clear panel on the
 results page ("*Your engine* could not be used: the built-in matcher was used instead. Why: ..., Reason code: ...").
@@ -375,6 +376,16 @@ What `request.job.text` and each candidate's `headline` / `text` have been throu
   own CPU and memory limits, give web workers a request timeout and automatic recycling, and alert on the
   `engine_late_return` and `engine_failure` (`code` = `timeout` or `busy`) log events.
 
+### 6.2 Enforcing "no external calls" at the network level
+
+The `external` flag and the AI switches are **declarations checked in-process**: an engine that lies about `external`,
+or a library that phones home, is not stopped by them. For real candidate data, enforce it outside Python too:
+- run the app with **outbound network denied by default** (container network policy, firewall or security group);
+- if AI is approved, allow egress only to the approved host (for Anthropic, `api.anthropic.com:443`) through an
+  egress proxy or allowlist, and nothing else;
+- keep `ANTHROPIC_API_KEY` out of the environment of deployments that must not use AI at all;
+- review a replacement engine's dependencies for network calls before enabling it.
+
 ### 6.3 What gets logged
 
 One JSON line per event on the `resumedb` logger (to stderr unless you configure logging):
@@ -390,16 +401,6 @@ One JSON line per event on the `resumedb` logger (to stderr unless you configure
 
 Never logged: resume or job text, names, contact details, keys, exception messages or tracebacks. To debug your own
 engine, use your own tests with synthetic data.
-
-### 6.2 Enforcing "no external calls" at the network level
-
-The `external` flag and the AI switches are **declarations checked in-process**: an engine that lies about `external`,
-or a library that phones home, is not stopped by them. For real candidate data, enforce it outside Python too:
-- run the app with **outbound network denied by default** (container network policy, firewall or security group);
-- if AI is approved, allow egress only to the approved host (for Anthropic, `api.anthropic.com:443`) through an
-  egress proxy or allowlist, and nothing else;
-- keep `ANTHROPIC_API_KEY` out of the environment of deployments that must not use AI at all;
-- review a replacement engine's dependencies for network calls before enabling it.
 
 ## 7. Configuration (nothing else needs to change)
 
@@ -444,7 +445,7 @@ A wrong setting does not crash the site: the page shows "could not be used: the 
 4. **Everything**: `python -m pytest -q` must stay green. Add your tests under `tests/`.
 
 Use your own synthetic or recruiter-reviewed examples to measure quality. `tests/test_eval_rules.py` is a tiny labelled example
-(the labels there are the original developer's stand-ins, not a recruiter-reviewed benchmark).
+(its labels are stand-ins, not a recruiter-reviewed benchmark).
 
 ## 9. Integration checklist
 

@@ -1,4 +1,4 @@
-"""Regressions for the targeted Phase 5B audit: privacy leaks, requisition numbers, requirements removed by
+"""Regressions for the Phase 5B follow-up: privacy leaks, requisition numbers, requirements removed by
 mistake, environment names, mutation isolation and CSRF rotation. All data is synthetic. Passing shows that
 these written forms are handled, not that text is anonymous."""
 import io

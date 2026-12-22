@@ -1,0 +1,128 @@
+# Security, reliability and testing
+
+How the app protects candidate data, handles untrusted input and stays available, which tests cover each area, and what is
+still open. Setup and configuration are in the [README](../README.md); the engine interface is in the
+[matching engine integration guide](matcher-integration.md); planned work is in the [roadmap](../ROADMAP.md).
+
+The app is a prototype on mock data. **Do not load real resumes** until the README's "Before real resumes are used"
+checklist is complete.
+
+## Design principles
+
+- **Fail closed.** External AI is off unless switched on, an invalid identity is not signed in, and production refuses to start on
+  development defaults.
+- **Least data.** Engines get redacted text and opaque ids, never stored names, contact fields or database ids.
+- **Untrusted input.** Uploaded files, job text, engine output and engine exceptions are all treated as untrusted.
+- **Honest labels.** The results page says which method scored each candidate, and why a fallback was used.
+
+## Privacy and redaction
+
+| Control | Where |
+|---|---|
+| Redaction of job text and resumes before any engine, built-in or replacement | `app/services/matching/redact.py`, `sensitive.py`, `contacts.py` |
+| Privacy gate: a resume that still looks personal, or reads like instructions to an AI, is not given to a replacement engine or to AI; the built-in rules score it locally | `pipeline.py`, `safety.py` |
+| Job text that still looks personal goes to no engine and no AI | `pipeline.sanitise_job_text()` |
+| Candidate pages and files are sent as `private, no-store` | `app/__init__.py` |
+| Structured logs hold only identifiers, error classes, counts and timings | `app/safelog.py` |
+
+Section 6.0 of the integration guide lists what is removed and kept.
+
+**Limits.** Redaction is pattern based and **is not anonymisation**. It misses, among others, unlabelled names of other people, less
+common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unusual
+separators and ID formats, unlisted web endings, other alphabets, and details split across lines. Ten plain digits straight after a
+"Job ID" label are kept. It can also remove harmless text, such as some company domains or "GitHub: Issues and code review".
+
+**Performance.** The patterns run on up to 200,000 characters. Runs of 20 or more blanks are shortened first, because patterns with
+several optional gaps become very slow on long blank runs. Timing tests cover known hostile inputs; they do not prove a bound for
+every input, and redaction has no time limit of its own.
+
+Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`.
+
+## Identity, roles and requests
+
+- **Identity.** The app has no sign-in of its own. `RESUMEDB_IDENTITY` supplies a verified `subject` (a non-empty string) and `role`.
+  A missing or malformed identity gets 401 and an unknown role 403. Client-supplied fields never affect the role.
+- **CSRF.** Every state-changing request needs a token tied to the current role and, with an integrated identity, the subject. The token
+  is replaced when either changes.
+- **Cookies.** `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
+- **Production guard.** `RESUMEDB_ENV=production` refuses the default `SECRET_KEY`, the mock backend, sample data, a missing identity
+  function, disabled CSRF or insecure cookies. Unknown values stop the app.
+
+Code: `app/auth.py`, `app/csrf.py`, `app/__init__.py`.
+Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_phase5b_boundary.py`.
+
+## Uploads and document viewing
+
+- File type is checked from the bytes. Encrypted, image-only, corrupt and mislabelled files are rejected.
+- Pages, text length, unpacked Word size, compression ratio, zip entries and parsing time are bounded (`app/services/parsing.py`).
+- A failed save removes the file and any person created for the upload. Files without records are never served and are removed at
+  startup.
+- PDF.js runs with `isEvalSupported: false`. Word output is cleaned and shown in a sandboxed frame. The detail page has a strict
+  Content-Security-Policy.
+
+**Limit.** The parsing time limit is checked between pages and paragraphs, so one pathological page can run past it. A hard limit needs a
+worker process.
+
+Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`.
+
+## Matching engines
+
+- Output is validated: known and unique ids, finite scores from 0 to 100, order, and text length.
+- Engine failures become a diagnostic code and a standard sentence, followed by the built-in fallback or a 503 page. The text of an
+  exception raised by an engine is never shown or logged, because it may hold candidate data.
+- One deadline covers the engine and its fallback. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` calls run at once, including
+  timed-out ones. An engine gets its own copy of the request, so it cannot change the fallback's input.
+- Scores from different methods are shown in separate groups, and decimals are kept.
+- External AI needs `RESUMEDB_AI_ENABLED=true`. The fallback also needs `RESUMEDB_MATCH_FALLBACK_AI=true`.
+
+**Limits.** Python cannot stop a thread, so an engine that overruns keeps its CPU and slot until it returns. `SystemExit` raised while an
+engine is constructed, or while its result is read, is not contained. The `external` flag is a declaration. Run
+untrusted engines in a separate process or service and enforce outbound network rules (integration guide, 6.1 and 6.2).
+
+Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tests/test_audit75_findings.py`,
+`tests/test_phase5b_boundary.py`.
+
+## Matching accuracy
+
+- Negated skills, certificates and degrees earn no credit, judged clause by clause.
+- Years of experience come only from statements about experience or from employment dates. Overlapping jobs are merged, and education
+  dates never count.
+- An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
+  labelled so.
+
+**Limit.** `tests/test_eval_rules.py` is a small stand-in evaluation, not a benchmark reviewed by recruiters. Launch thresholds have not
+been agreed, and AI quality has not been measured.
+
+Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_phase3_reliability.py`.
+
+## Storage and scale
+
+- Deleting a resume removes its record first, and repeated deletes are safe. The store itself enforces the last-admin rule.
+- The library is paged (50 per page) with exact totals and a stable order. Matching runs inside the request.
+- The Supabase adapter is a stub, and `supabase/schema.sql` has not been run against PostgreSQL. Contract tests cover the mock store only.
+- Uploads are linked to a person by the typed email, not by a verified user id.
+
+Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`.
+
+## Verification
+
+| Check | Command |
+|---|---|
+| Test suite (synthetic data, stubbed AI) | `python -m pytest -q tests` |
+| Engine contract | `python -m app.matching_engine.check builtin` (and `template`) |
+| Browser smoke test: viewer and 320 px layouts | `python scripts/browser_smoke.py` |
+| Python dependencies | `pip-audit -r requirements.txt` |
+| Vendored browser libraries | `python scripts/check_vendor_advisories.py` |
+
+`.github/workflows/ci.yml` runs all of these on every push to `main` and `first-build` and on pull requests, with the suite on Python 3.9
+and 3.12.
+
+**Not covered:** screen readers, sustained load, a live AI provider, a live identity provider, and PostgreSQL.
+
+## Maintaining this
+
+- A bug fix comes with a test that fails without it. Use synthetic data only.
+- Before growing a redaction word list, check that real job requirements still survive (`tests/test_phase5b_remediation.py`).
+- Vendored libraries live in versioned folders under `app/static/vendor/`. When upgrading one, rename its folder, update the templates and
+  rerun the advisory check and the browser test.
+- `pypdf` is pinned below 7, the last line that supports Python 3.9. Use Python 3.10 or newer in production.

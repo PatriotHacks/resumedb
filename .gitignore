@@ -24,12 +24,11 @@ instance/
 .idea/
 .vscode/
 
-# Graphify output (generated, holds extracted content)
-graphify-out/
-
-# Local handoff and audit reports (generated; ROADMAP.md, CLAUDE.md and AGENTS.md are tracked)
+# Local development tooling, notes and generated reports
+/AGENTS.md
+/CLAUDE.md
 /HANDOFF.md
 /AUDIT.md
-
-# Claude Code local worktrees and settings
+/.graphifyignore
+graphify-out/
 .claude/

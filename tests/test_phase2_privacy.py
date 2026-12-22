@@ -198,7 +198,7 @@ def test_with_no_key_there_are_zero_outbound_calls(monkeypatch):
 
 @pytest.mark.ai_default
 def test_switch_defaults_to_off_fail_closed(monkeypatch):
-    # Changed in the 75/100 remediation: external AI is opt-in. (Was "defaults to on".)
+    # External AI is opt-in.
     monkeypatch.delenv("RESUMEDB_AI_ENABLED", raising=False)
     assert not ai.switch_on()
     for value in ("", "maybe", "ture", "enabled?"):

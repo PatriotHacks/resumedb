@@ -8,6 +8,11 @@ a **% match score and the reasons** behind it.
 deliberately *not* wired up yet. See [What's mocked](#whats-mocked) and
 [Before real resumes are used](#before-real-resumes-are-used).
 
+**More documentation:**
+- [Matching engine integration guide](docs/matcher-integration.md): how to plug in a different matching algorithm
+- [Security, reliability and testing](docs/security-and-reliability.md): safeguards, their limits and the tests behind them
+- [Roadmap](ROADMAP.md): completed phases, maintenance and planned work
+
 ---
 
 ## Run it
@@ -50,8 +55,7 @@ corner to preview each role:
 Opening a resume shows two tabs:
 
 - **Document** (default) shows the original file, byte for byte as it was
-  submitted. If the same person uploaded a newer version, the newest file is
-  shown, with a note.
+  submitted. If the same person uploaded a newer version, a note links to it.
   - **PDF:** drawn page by page with PDF.js.
   - **Word (.docx):** rendered with docx-preview.
   - Both libraries are stored in `app/static/vendor/<name>-<version>/` (with their licenses; the version in the folder name lets browsers cache them for a year), so
@@ -90,7 +94,7 @@ are never regenerated or changed.
 ## How matching works
 
 > **The matching engine is replaceable.** What follows describes the built-in engine, the default.
-> A replacement algorithm (for example the final one a teammate is writing) plugs in through
+> A replacement algorithm plugs in through
 > configuration only (`RESUMEDB_MATCH_ENGINE`), without changing routes, templates or the database.
 > Every engine gets the same redaction, privacy checks, output validation and honest labels. See
 > **[docs/matcher-integration.md](docs/matcher-integration.md)**.
@@ -173,8 +177,8 @@ text similarity.
 4. **Results:** the top 5 with score > 0, each listing ✓ met, ◐ partly met
    and ✗ missing requirements, with short evidence.
 
-**AI is the main way matching works.** When an Anthropic API key is set (see
-"Turning on AI matching" below), Claude does two jobs:
+**AI matching is the fuller mode, and it is off by default.** When it is switched on and an
+Anthropic API key is set (see "Turning on AI matching" below), Claude does two jobs:
 - it extracts the requirements from the job description;
 - it rates the top 15 candidates (as ranked by the rules) against them.
 
@@ -217,7 +221,8 @@ engine produced the results. If it was not AI, it says why:
 
 | Shown on the page | What it means |
 |---|---|
-| No Anthropic API key is set | AI is off; add a key (below) |
+| External AI is switched off | The default; set `RESUMEDB_AI_ENABLED=true` (below) |
+| No Anthropic API key is set | Add a key (below) |
 | Anthropic rejected the API key | The key is wrong, revoked or not allowed |
 | The account has no credit left | Add credit in the Anthropic Console |
 | Anthropic is limiting requests | Rate or spending limit; wait and retry |
@@ -282,7 +287,7 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 | `RESUMEDB_ENV` | `development` | `production` (or `prod`) makes the app refuse to start on development defaults (default `SECRET_KEY`, the mock backend, sample data, no identity function) and turns off debug mode in `run.py`. Any value other than these or `development` (`dev`, `local`, `test`) stops the app from starting |
 | `RESUMEDB_SEED` | `true` | Seed fake sample resumes into an empty mock database. Never in production |
 | `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment** |
-| `ANTHROPIC_API_KEY` | — | Turns on AI matching (the main engine). Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
+| `ANTHROPIC_API_KEY` | — | Key for AI matching, which also needs `RESUMEDB_AI_ENABLED=true`. Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
 | `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`), `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds, shared by the engine and the fallback) and `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4). See docs/matcher-integration.md |
 | `RESUMEDB_AI_ENABLED` | off (unset) | **Fail-closed** switch for sending anything to Anthropic, independent of the key: only `true` (or 1/yes/on) turns it on; anything else keeps everything in-house (rule-based only). **Leave it off for real candidate data until your privacy review approves the provider**, and back it with a network egress rule (see docs/matcher-integration.md, section 6.2) |
 | `RESUMEDB_MATCH_FALLBACK_AI` | off (unset) | Lets the built-in fallback use AI when a replacement engine fails. Needs `RESUMEDB_AI_ENABLED=true` as well |
@@ -307,10 +312,13 @@ app/
   views/                uploader, recruiter (library), admin, matching
   matching_engine/      THE ENGINE CONTRACT: types, interface, validation, loader, template, sample data
                         (no Flask, database or parsing code; see docs/matcher-integration.md)
-matchers/               put replacement matching engines here
+  csrf.py, safelog.py   request protection, privacy-safe logging
   templates/, static/   pages and styles (one CSS file per feature)
   seed/                 FAKE sample resumes (+ generated fake PDFs) used to seed the mock store
   static/vendor/        PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)
+matchers/               put replacement matching engines here
+docs/                   engine integration guide; security, reliability and testing
+scripts/                browser smoke test, vendored-library advisory check
 supabase/schema.sql     proposed tables for Supabase (not applied anywhere)
 tests/                  unit, view and end-to-end tests (fake data only)
 ```
@@ -323,7 +331,7 @@ tests/                  unit, view and end-to-end tests (fake data only)
 | **Sign-in** | None. The "Viewing as" dropdown lets *anyone* pick *any* role | Supabase Auth (or the client's SSO); role read from the signed-in user |
 | **Search** | Whole-word keyword search in Python | Postgres full-text search (`search` column in `schema.sql`) |
 | **Sample data** | 10 invented resumes (`example.com` emails, 555 phone numbers) | Real uploads |
-| **AI matching** | Off unless a key is set; rule-based fallback otherwise | Same code; set the key in the server environment |
+| **AI matching** | Off unless switched on and a key is set; rule-based otherwise | Same code; set both in the server environment |
 
 ### Switching to Supabase
 
@@ -399,8 +407,8 @@ take its answer:
   If the same person uploaded again, an older record shows a "view the latest version" link.
 - **Caching.** Every page and file with candidate data is `private, no-store`. Static
   files are cacheable; vendored libraries live in version-named folders and are cached for a year.
-- **CSRF.** Every state-changing request needs a token (see "Request and cookie security"). When
-  Salam's identity is integrated, bind the token to the verified user.
+- **CSRF.** Every state-changing request needs a token (see "Request and cookie security").
+  It is tied to the verified user and role.
 - **Not done here (Salam's side or later).**
   File scanning/quarantine, the Supabase adapter and its policies,
   audit logging, backups.
@@ -416,13 +424,13 @@ pip install pip-audit && pip-audit -r requirements.txt
 python scripts/check_vendor_advisories.py    # PDF.js, docx-preview, JSZip versions vs GitHub advisories
 ```
 `.github/workflows/ci.yml` runs the same steps (Python 3.9 and 3.12). Python 3.9 is past
-end of life and is only what this project was developed on; use 3.10 or newer in production
+end of life and is supported only for development; use 3.10 or newer in production
 (`pypdf` is pinned to `>=6.21.4,<7`, the newest line that supports 3.9; 7.x needs 3.10+ and has
 not been tested here).
 
 The rule-based matcher also has a small labelled evaluation (`tests/test_eval_rules.py`). Its
-labels are the developer's stand-ins, not a recruiter-reviewed benchmark; see
-`docs/audit-remediation.md`.
+labels are stand-ins, not a recruiter-reviewed benchmark; see
+[docs/security-and-reliability.md](docs/security-and-reliability.md).
 
 ## Request and cookie security
 
