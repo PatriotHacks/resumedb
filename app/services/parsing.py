@@ -144,11 +144,14 @@ def _read_docx(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
 
 
 def _read_text(data: bytes, limits: ParseLimits) -> str:
-    if len(data) > limits.max_text_chars * 4:
+    if len(data) > limits.max_text_chars * 4:          # a character is at most 4 bytes, so this can be refused undecoded
         raise UnsupportedFile("This text file is too large to process.")
     if data[:1024].count(b"\x00") > 8:
         raise UnsupportedFile("This doesn't look like a text file.")
-    return data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8", errors="replace")
+    if len(text) > limits.max_text_chars:
+        raise UnsupportedFile("This text file contains too much text to process.")
+    return text
 
 
 def extract_text(filename: str, data: bytes, limits: ParseLimits = None, allowed=("pdf", "docx", "text"),

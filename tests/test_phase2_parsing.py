@@ -109,6 +109,18 @@ def test_extracted_text_limit():
         extract_text("a.pdf", pdf_pages(2, "x" * 80), ParseLimits(max_text_chars=60))
     with pytest.raises(UnsupportedFile, match="too much text"):
         extract_text("a.docx", make_docx("word " * 400), ParseLimits(max_text_chars=100))
+    # Text files: characters count, not bytes, so 100 characters of 1 to 4 bytes pass and 101 don't.
+    for char in "aé😀":
+        assert extract_text("a.txt", (char * 100).encode(), ParseLimits(max_text_chars=100)) == char * 100
+        with pytest.raises(UnsupportedFile, match="too much text|too large"):      # over the byte limit: not even decoded
+            extract_text("a.txt", (char * 101).encode(), ParseLimits(max_text_chars=100))
+
+
+def test_a_text_file_over_the_limit_is_refused_on_the_match_page(app, client):
+    app.config["PARSE_MAX_TEXT_CHARS"] = 100
+    as_role(client, "recruiter")
+    r = client.post("/recruiter/match/", data={"job_file": (io.BytesIO(b"Python " * 20), "job.txt")})
+    assert r.status_code == 400 and "contains too much text" in r.get_data(as_text=True)
 
 
 def test_processing_time_limit_with_a_fake_clock():
