@@ -252,6 +252,16 @@ NICE_MARKERS = re.compile(
 MUST_MARKERS = re.compile(
     r"must[\s-]+have|\bmust\b|required|requirements?|essential|mandatory|qualifications|"
     r"what you(?:'ll| will)? need|you have|you bring", re.I)
+# Preference wording that is about working conditions or pay, not about a skill: "remote work optional",
+# "preferred start date", "signing bonus". "Not optional" isn't a preference at all.
+_CONDITION = (r"(?:remote(?:ly)?|hybrid|on-?site|in-office|relocation|travel|locations?|start(?:ing)?(?:\s+dates?)?(?![\w-])|"
+              r"schedules?|shifts?|working\s+hours|weekends?|time\s?zones?)")
+_UNRELATED = re.compile(
+    rf"\b(?:preferred|optional)\s+(?:work(?:ing)?\s+)?{_CONDITION}(?!\s+(?:qualif|skill|experience))|"
+    rf"\b{_CONDITION}(?:\s+(?:work(?:ing)?|is|are|days?|options?|in\s+\w+)){{0,3}}\s+"
+    r"(?:preferred|optional|desirable|a\s+plus|a\s+bonus)\b|"
+    r"\b(?:signing|sign-on|annual|yearly|quarterly|year-end|performance|referral|retention|relocation|cash)\s+bonus(?:es)?\b|"
+    r"\bbonus(?:es)?\s+(?:plan|scheme|program|eligib|pay)\w*|\b(?:not|non)[\s-]optional\b", re.I)
 # Sections whose content isn't a requirement (company blurb, perks...).
 IGNORE_MARKERS = re.compile(
     r"about (?:us|the company|the team)|benefits|perks|what we offer|compensation|salary|"
@@ -279,7 +289,7 @@ def _classify_heading(text: str) -> Optional[str]:
     """"ignore", NICE, MUST, "resp" (responsibilities) or None."""
     if IGNORE_MARKERS.search(text):
         return "ignore"
-    if NICE_MARKERS.search(text):
+    if NICE_MARKERS.search(_UNRELATED.sub(" ", text)):
         return NICE
     if MUST_MARKERS.search(text):
         return MUST
@@ -426,6 +436,78 @@ _INLINE_LABEL = re.compile(
     r"essential|mandatory|desirable|optional|bonus)s?(?:[ -](?:skills?|qualifications?|requirements?|experience|points?))?[ ]?:)", re.I)
 
 
+_NOT_REQUIRED = r"\bnot\s+(?:strictly\s+|absolutely\s+)?(?:required|mandatory|essential|necessary|a\s+must)\b"
+_MUST_WORD = re.compile(r"(?<!not )(?<!not strictly )(?<!not absolutely )(?<!not a )\b(?:required|must|mandatory|essential)\b", re.I)
+# Words that leave a clause without content of its own: "(strongly preferred)", "This is a plus."
+_FILLER = re.compile(
+    rf"{_NOT_REQUIRED}|\b(?:a|an|is|are|be|would|will|have|this|that|these|it|which|also|but|and|very|highly|strongly|big|huge|strong|"
+    r"you|we|the|candidates?|should|experience|knowledge|skills?|with|of|in|if|has|having|for|role|points?)\b|\W+", re.I)
+_CLAUSE_END = re.compile(r"\n|;\s*|(?<!\be\.g)(?<!\bi\.e)(?<!\bincl)(?<!\betc)[.!?]\s+", re.I)
+# Commas and dashes; "and" after a marker ("Python required and Docker preferred"); and before "preferably", which
+# is about what follows it.
+_PIECE_END = re.compile(
+    r"\s*,\s+|(?<!\d)\s+[-–—]\s+(?!\d)|"
+    r"(?:(?<=required)|(?<=mandatory)|(?<=essential)|(?<=preferred)|(?<=desirable)|(?<=optional)|(?<=a plus))"
+    r"\s+(?:and|but|while|with|though)\s+(?!not\b)|"
+    r"(?<!would)\s+(?:(?:and|but|or)\s+)?(?=(?:preferably|ideally)\s+\w)", re.I)
+
+
+def _own_mark(piece: str):
+    """(NICE, MUST or None, position) from the words of this piece. position is "before" when the marker comes before what
+    it is about ("must have Django"), "alone" when there is nothing else ("a plus"), otherwise "after"."""
+    piece = _UNRELATED.sub(" ", piece)
+    m, mark = NICE_MARKERS.search(piece), NICE
+    if not m:
+        m, mark = _MUST_WORD.search(piece), MUST
+    if not m:
+        return None, ""
+    before, after = (_FILLER.sub("", NICE_MARKERS.sub(" ", part)) for part in (piece[:m.start()], piece[m.end():]))
+    return mark, "after" if before else "before" if after else "alone"
+
+
+def _split_preferences(line: str, labelled: bool):
+    """[(NICE, MUST or None, text)] for a line with preference wording, so that "Python required; AWS preferred" is one of
+    each. None: the wording isn't about this part, so its section decides. `labelled`: the line began "Must have:".
+
+    A marker covers its own clause, or its own item where a list says both. A plain list keeps one reading:
+    "SQL, Tableau preferred" prefers both. shortcut: punctuation and word order, no grammar; use AI extraction for more."""
+    line = re.sub(r"\(([^()]*)\)", lambda m: f"\n({m[1]}\n" if NICE_MARKERS.search(m[1]) else m[0], line)
+    clauses = []
+    for raw in _CLAUSE_END.split(line):
+        text = raw.strip(" ,(")
+        if not text:
+            continue
+        if clauses and _own_mark(text) == (NICE, "alone"):          # "Kubernetes (preferred)", "Kubernetes. A plus."
+            for piece in clauses[-1][-1:] if raw.startswith("(") else clauses[-1]:
+                piece[0] = piece[0] or NICE
+            continue
+        pieces, carried = [], MUST if labelled and not clauses else None
+        for part in _PIECE_END.split(text):
+            mark, position = _own_mark(part)
+            separate = bool(YEARS_RE.search(part) or education_level(part, allow_generic=True))   # a requirement of its own
+            if not mark:
+                pieces.append([None if separate and carried == NICE else carried, part, separate])
+                continue
+            if position == "alone" and pieces:
+                pieces[-1][0] = mark
+            if position != "before":                                  # also about the items listed before it
+                for piece in reversed(pieces):
+                    if piece[0] and piece is not pieces[-1] or piece[2]:
+                        break
+                    piece[0] = piece[0] or mark
+            pieces.append([mark, part, separate])
+            carried = mark if position == "before" or mark == NICE else None
+        clauses.append(pieces)
+    out = []
+    for pieces in clauses:
+        for i, (mark, part, _) in enumerate(pieces):
+            if i and mark == out[-1][0]:
+                out[-1] = (mark, f"{out[-1][1]}, {part}")
+            else:
+                out.append((mark, part))
+    return [(None, line)] if all(mark is None for mark, _ in out) else out
+
+
 def _split_contexts(job_text: str):
     """Yield (context, line, source) for each line of the job text.
 
@@ -438,8 +520,8 @@ def _split_contexts(job_text: str):
     has such a section, everything outside it (intro text, responsibilities,
     unrecognised headings) is low weight, like nice-to-have. If it has none,
     text outside any section counts as must-have, so a one-line job
-    description still works. A line that itself says "preferred" / "a plus" is
-    nice-to-have wherever it is.
+    description still works. What a line itself calls "preferred" / "a plus" is
+    nice-to-have wherever it is (see _split_preferences).
     """
     lines = _merge_choice_lists(_INLINE_LABEL.sub("\n", job_text).splitlines())
     has_must_section = any((h := _heading(l)) and h[0] == MUST for l in lines if l)
@@ -449,6 +531,7 @@ def _split_contexts(job_text: str):
         if not line:
             continue
         h = _heading(line)
+        labelled = bool(h) and h[0] == MUST
         if h:
             kind, rest = h
             section, source = {
@@ -458,13 +541,17 @@ def _split_contexts(job_text: str):
             line = rest
             if not line:
                 continue
-        ctx, src = section, source
-        if ctx != "ignore":
-            if NICE_MARKERS.search(line):
-                ctx, src = NICE, "preferred"
-            elif src == "preferred" and re.search(r"\brequired\b|\bmust\b", line, re.I):
-                ctx, src = MUST, "must"
-        yield ctx, line, src
+        parts = [(None, line)]
+        if section != "ignore" and NICE_MARKERS.search(line):
+            parts = _split_preferences(line, labelled) if _recognised(line) else [(NICE, line)]
+        for mark, text in parts:
+            ctx, src = section, source
+            if ctx != "ignore":
+                if mark == NICE or not mark and NICE_MARKERS.search(text) and not _recognised(text):
+                    ctx, src = NICE, "preferred"
+                elif src == "preferred" and (mark == MUST or _MUST_WORD.search(text)):
+                    ctx, src = MUST, "must"
+            yield ctx, text, src
 
 
 def _mask_certs(text: str) -> str:

@@ -201,7 +201,10 @@ text similarity.
    **Only qualification sections make must-haves.** If the job has a Basic /
    Required qualifications section, skills there are must-have. Skills under
    "Preferred" / "Nice to have", under Key Responsibilities, or in the intro
-   text are low weight (1), like nice-to-have. (A job with no such section
+   text are low weight (1), like nice-to-have. "Preferred", "a plus" and similar
+   words count for their own clause only: in "Python required; AWS preferred"
+   Python stays must-have, and "remote work optional" or "preferred start date"
+   changes no skill. A plain list ("SQL, Tableau preferred") is all preferred. (A job with no such section
    keeps the old behaviour: everything counts as must-have.) Computer-science
    fundamentals (data structures, algorithms, object-oriented design,
    distributed systems, databases, networking) are recognised as skills; a
