@@ -1,4 +1,4 @@
 -r requirements.txt
-pytest>=8,<9
+pytest>=9.0.3,<10
 reportlab>=4,<5
 pgserver>=0.1.4,<0.2; python_version < "3.13" and (sys_platform != "linux" or platform_machine == "x86_64")
