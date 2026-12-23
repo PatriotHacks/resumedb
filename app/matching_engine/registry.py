@@ -15,7 +15,7 @@ import re
 from typing import Callable, Dict, NamedTuple, Union
 
 from .base import MatchEngine
-from .errors import MatchEngineError, without_engine_text
+from .errors import ENGINE_FAILURES, MatchEngineError, without_engine_text
 
 _REGISTRY: Dict[str, Callable[[], MatchEngine]] = {}
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
@@ -54,7 +54,7 @@ def engine_info(engine) -> EngineInfo:
         display_name = getattr(engine, "display_name", None)
         external = getattr(engine, "external", None)
         version = getattr(engine, "version", "")
-    except Exception as exc:
+    except ENGINE_FAILURES as exc:
         raise MatchEngineError(f"the matching engine's settings could not be read ({type(exc).__name__})",
                                "not_configured") from None
 
@@ -96,7 +96,7 @@ def _build(obj, check: bool = True) -> MatchEngine:
             obj = obj()
     except MatchEngineError as exc:
         raise without_engine_text(exc) from None
-    except Exception as exc:       # constructor or factory failed
+    except ENGINE_FAILURES as exc:       # constructor or factory failed
         raise MatchEngineError(f"the matching engine could not be started ({type(exc).__name__})",
                                "not_configured") from None
     return check_engine(obj) if check else obj
@@ -123,7 +123,7 @@ def load_engine(spec: Union[str, MatchEngine, None], check: bool = True) -> Matc
     try:
         module = importlib.import_module(module_name)
         obj = getattr(module, attr)
-    except Exception as exc:    # import error, missing attribute, error while importing...
+    except ENGINE_FAILURES as exc:    # import error, missing attribute, error while importing...
         raise MatchEngineError(f"could not load matching engine '{spec[:80]}' ({type(exc).__name__})",
                                "not_configured") from None
     return _build(obj, check)

@@ -187,6 +187,66 @@ class SystemExitEngine(SkillCountEngine):
         raise SystemExit(3)
 
 
+def exiting_factory():
+    raise SystemExit(0)
+
+
+class ExitingConstructor(SkillCountEngine):
+    engine_id = "exiting-init"
+
+    def __init__(self):
+        raise SystemExit(0)
+
+
+class ExitingProperty(SkillCountEngine):
+    engine_id = "exiting-property"
+
+    @property
+    def external(self):
+        raise SystemExit(0)
+
+
+class ExitingResult(CandidateResult):
+    """Reading its reasons ends the program."""
+
+    @property
+    def reasons(self):
+        raise SystemExit(0)
+
+    @reasons.setter
+    def reasons(self, value):
+        pass
+
+
+class ExitingWhenRead(SkillCountEngine):
+    engine_id = "exiting-result"
+
+    def match(self, request):
+        return EngineResponse(results=[ExitingResult(c.candidate_id, 50.0) for c in request.candidates])
+
+
+class MovingResult(CandidateResult):
+    """Names a valid candidate for the first four reads, then another one."""
+    reads = 0
+
+    @property
+    def candidate_id(self):
+        self.reads += 1
+        return self.first if self.reads < 5 else "cand-9999"
+
+    @candidate_id.setter
+    def candidate_id(self, value):
+        self.first = value
+
+
+class MovingEngine(SkillCountEngine):
+    engine_id = "moving-result"
+    display_name = "Moving result"
+
+    def match(self, request):
+        return EngineResponse(results=[MovingResult(request.candidates[0].candidate_id, 50.0, [MatchReason("Python")])])
+
+
 class BlockingEngine(SkillCountEngine):
     """Blocks until `release` is set (simulates a runaway engine). Counts its calls."""
     engine_id = "blocking"

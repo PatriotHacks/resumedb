@@ -160,6 +160,11 @@ FAILING = {
     "non-bool external": lambda: engines.NonBoolExternal(),
     "unreadable result": lambda: engines.UnreadableEngine(),
     "SystemExit": lambda: engines.SystemExitEngine(),
+    "SystemExit in the constructor": lambda: "tests.engines:ExitingConstructor",
+    "SystemExit in the factory": lambda: "tests.engines:exiting_factory",
+    "SystemExit in a property": lambda: engines.ExitingProperty(),
+    "SystemExit on import": lambda: "tests.exits_on_import:Engine",
+    "SystemExit in a result": lambda: engines.ExitingWhenRead(),
     "wrong return type": lambda: engines.make("wrong_type"),
     "nan": lambda: engines.make("nan"),
     "inf": lambda: engines.make("inf"),
@@ -199,6 +204,19 @@ def test_engine_contract_violations_with_fallback_off_are_a_controlled_503(tmp_p
     assert resp.status_code == 503, case
     assert "could not produce results" in page and "Backend Engineer" in page   # the text is kept
     assert "PRIVATE-SENTINEL" not in page
+
+
+def test_only_ctrl_c_gets_past_the_engine_boundary():
+    def interrupted():
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        match_job(JD, people(), engine=interrupted)
+
+
+def test_a_result_that_changes_after_validation_cannot_change_the_page(tmp_path):
+    app, c = client_with(tmp_path, engines.MovingEngine())
+    resp, page = post(c)
+    assert resp.status_code == 200 and "Matched with Moving result" in page and page.count('class="card match-card"') == 1
 
 
 def test_a_registered_factory_that_raises_is_a_configuration_error(tmp_path):

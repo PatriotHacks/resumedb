@@ -55,6 +55,11 @@ def _number(value, what: str) -> float:
     return value
 
 
+def _own(value, allowed):
+    """The framework's own copy of a value already checked against `allowed`: an engine's object could change or raise later."""
+    return allowed[allowed.index(value)]
+
+
 def validate_request(request: MatchRequest) -> None:
     """Sanity-check a request (the website builds it; engine tests can use this too)."""
     if not isinstance(request, MatchRequest) or not isinstance(request.job, JobInput):
@@ -93,7 +98,8 @@ def _reasons(items, what: str) -> List[MatchReason]:
                 raise EngineOutputError(f"{what} credit must be between 0 and 1")
         if r.importance not in IMPORTANCES:
             raise EngineOutputError(f"{what} importance must be 'must', 'nice' or None")
-        out.append(MatchReason(requirement, clean_text(r.detail, MAX_DETAIL_CHARS, f"{what} detail"), credit, r.importance))
+        out.append(MatchReason(requirement, clean_text(r.detail, MAX_DETAIL_CHARS, f"{what} detail"), credit,
+                               _own(r.importance, IMPORTANCES)))
     return out
 
 
@@ -107,21 +113,23 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
         raise EngineOutputError("ranking must be 'by_score' or 'as_given'")
     if len(response.results) > len(request.candidates):
         raise EngineOutputError("more results than candidates")
-    allowed = {c.candidate_id for c in request.candidates}
+    allowed = {c.candidate_id: c.candidate_id for c in request.candidates}       # -> the request's own id
     seen, cleaned = set(), []
     for r in response.results:
         if not isinstance(r, CandidateResult):
             raise EngineOutputError("results entries must be CandidateResult objects")
-        if not isinstance(r.candidate_id, str) or r.candidate_id not in allowed:
+        candidate_id = r.candidate_id
+        candidate_id = allowed.get(candidate_id) if isinstance(candidate_id, str) else None
+        if candidate_id is None:
             raise EngineOutputError("a result names a candidate id that was not in the request")
-        if r.candidate_id in seen:
+        if candidate_id in seen:
             raise EngineOutputError("a candidate id appears more than once in the results")
-        seen.add(r.candidate_id)
+        seen.add(candidate_id)
         score = _number(r.score, "score")
         if not 0.0 <= score <= 100.0:
             raise EngineOutputError(f"score {score} is outside 0 to 100")
         cleaned.append(CandidateResult(
-            candidate_id=r.candidate_id, score=score,
+            candidate_id=candidate_id, score=score,
             reasons=_reasons(r.reasons, "reasons"), missing=_reasons(r.missing, "missing"),
             method=clean_text(r.method, 60, "method"), note=clean_text(r.note, MAX_NOTE_CHARS, "note")))
     if response.ranking == "by_score":
@@ -142,9 +150,10 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
         if c.importance not in IMPORTANCES:
             raise EngineOutputError("criterion importance must be 'must', 'nice' or None")
         weight = None if c.weight is None else _number(c.weight, "criterion weight")
-        clean_criteria.append(Criterion(clean_text(c.label, MAX_REQUIREMENT_CHARS, "criterion label"), c.importance, weight))
+        clean_criteria.append(Criterion(clean_text(c.label, MAX_REQUIREMENT_CHARS, "criterion label"),
+                                        _own(c.importance, IMPORTANCES), weight))
     return EngineResponse(
         results=cleaned, summary=clean_text(response.summary, MAX_NOTE_CHARS, "summary"),
         notes=[clean_text(n, MAX_NOTE_CHARS, "note") for n in notes if clean_text(n, MAX_NOTE_CHARS, "note")],
-        criteria=clean_criteria, ranking=response.ranking,
+        criteria=clean_criteria, ranking=_own(response.ranking, RANKINGS),
         extras=response.extras if isinstance(response.extras, dict) else {})

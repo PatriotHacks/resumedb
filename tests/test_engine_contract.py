@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from app.matching_engine import (EngineOutputError, MatchEngineError, MatchRequest, check_engine, load_engine,
+from app.matching_engine import (CandidateResult, Criterion, EngineOutputError, MatchEngineError, MatchReason, MatchRequest, check_engine, load_engine,
                                  register_engine, validate_request, validate_response)
 from app.matching_engine.check import main as check_main
 from app.matching_engine.sample_data import CANDIDATES, EXAMPLE_REQUEST, EXAMPLE_RESPONSE, JOB_TEXT
@@ -107,6 +107,70 @@ def test_the_checker_flags_engines_that_crash_on_edge_inputs():
             return super().match(request)
 
     assert any("no candidates" in p for p in run_contract_checks(Fragile()))
+
+
+EDGES = {"no candidates": lambda ids: not ids, "empty profiles": lambda ids: "e1" in ids, "very long resume": lambda ids: "big" in ids,
+         "unicode": lambda ids: "u1" in ids}
+
+
+def at_edge(edge, answer):
+    """Conforms, except on one edge input."""
+    class Edge(SkillCountEngine):
+        engine_id = "edge"
+
+        def match(self, request):
+            return answer() if EDGES[edge]([c.candidate_id for c in request.candidates]) else super().match(request)
+    return Edge()
+
+
+def refuse():
+    raise MatchEngineError("nothing to score", "invalid_input")
+
+
+@pytest.mark.parametrize("edge", sorted(EDGES))
+@pytest.mark.parametrize("answer", [lambda: EngineResponse(results=[CandidateResult("cand-9999", 50.0)]), lambda: {"results": []}, lambda: None,
+                                    lambda: EngineResponse(results=None), lambda: EngineResponse(notes="none")])
+def test_the_checker_does_not_take_an_invalid_answer_for_a_refusal(edge, answer):
+    problems = run_contract_checks(at_edge(edge, answer))
+    assert len(problems) == 1 and problems[0].startswith(edge + ": returned results the website would reject")
+    assert run_contract_checks(at_edge(edge, refuse)) == []                            # a refusal is still fine
+    assert run_contract_checks(at_edge(edge, lambda: EngineResponse(results=[]))) == []  # so is scoring nobody
+
+
+@pytest.mark.parametrize("spec, status, shown", [
+    ("tests.engines:SystemExitEngine", 1, "raised SystemExit"), ("tests.engines:ExitingWhenRead", 1, "raised SystemExit"),
+    ("tests.engines:ExitingConstructor", 2, "SystemExit"), ("tests.engines:exiting_factory", 2, "SystemExit"),
+    ("tests.engines:ExitingProperty", 2, "SystemExit"), ("tests.exits_on_import:Engine", 2, "SystemExit"),
+])
+def test_an_engine_that_exits_fails_the_checker(capsys, spec, status, shown):
+    assert check_main([spec]) == status
+    out = capsys.readouterr().out
+    assert out.startswith("FAIL") and shown in out
+
+
+@pytest.mark.parametrize("call", range(8))
+def test_an_exit_on_any_call_is_reported(call):
+    class Late(SkillCountEngine):
+        engine_id, calls = "late", 0
+
+        def match(self, request):
+            self.calls += 1
+            if self.calls == call + 1:
+                raise SystemExit(0)
+            return super().match(request)
+    engine = Late()
+    problems = run_contract_checks(engine)
+    assert len(problems) == 1 and "SystemExit" in problems[0] and engine.calls == (8 if call else 1)
+
+
+def test_validated_results_hold_no_objects_of_the_engine():
+    class Text(str):
+        pass
+    response = EngineResponse(results=[CandidateResult(Text("cand-0001"), 50.0, [MatchReason("Python", importance=Text("must"))])],
+                              criteria=[Criterion("Python", Text("must"))], ranking=Text("as_given"))
+    clean = validate_response(EXAMPLE_REQUEST, response)
+    kept = [clean.ranking, clean.results[0].candidate_id, clean.results[0].reasons[0].importance, clean.criteria[0].importance]
+    assert kept == ["as_given", "cand-0001", "must", "must"] and {type(v) for v in kept} == {str}
 
 
 @pytest.mark.parametrize("kind", ["unknown_id", "duplicate_id", "nan", "inf", "over_100", "negative", "string_score",

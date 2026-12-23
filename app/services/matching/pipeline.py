@@ -49,7 +49,7 @@ from app.data.models import Resume
 from app.matching_engine import validation
 from app.matching_engine import (CandidateInput, EngineResponse, JobInput, MatchEngine,
                                  MatchEngineError, MatchRequest, load_engine, validate_response)
-from app.matching_engine.errors import ERROR_TEXT, EngineOutputError, without_engine_text
+from app.matching_engine.errors import ENGINE_FAILURES, ERROR_TEXT, EngineOutputError, without_engine_text
 from app.matching_engine.registry import EngineInfo, engine_info, is_reserved_label
 from app.matching_engine.validation import MAX_JOB_CHARS, validate_request
 
@@ -222,7 +222,7 @@ def _run_engine(engine: MatchEngine, info: EngineInfo, request: MatchRequest, de
         if frame.f_globals is not vars(validation):        # raised by the engine's own object while it was read
             raise without_engine_text(exc) from None
         raise
-    except Exception:                                      # a malformed object validation couldn't even read
+    except ENGINE_FAILURES:                                # a malformed object validation couldn't even read
         raise EngineOutputError("the engine returned an object the website could not read") from None
 
 

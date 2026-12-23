@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from typing import List, Optional
 
-from .errors import MatchEngineError
+from .errors import ENGINE_FAILURES, MatchEngineError
 from .registry import check_engine
 from .sample_data import EXAMPLE_REQUEST
 from .types import CandidateInput, JobInput, MatchRequest
@@ -39,8 +39,8 @@ def run_contract_checks(engine, request: Optional[MatchRequest] = None) -> List[
         response, took = call(request)
         clean = validate_response(request, response)
     except MatchEngineError as exc:
-        return [f"match() failed on the sample request: {exc.message}"]
-    except Exception as exc:
+        return [f"match() failed on the sample request: {exc}"]
+    except ENGINE_FAILURES as exc:
         return [f"match() raised {type(exc).__name__} on the sample request: {exc}"]
     if took > SLOW_SECONDS:
         problems.append(f"match() took {took:.1f}s on {len(request.candidates)} candidates (limit for this check {SLOW_SECONDS:.0f}s)")
@@ -51,8 +51,8 @@ def run_contract_checks(engine, request: Optional[MatchRequest] = None) -> List[
         again = {r.candidate_id: r.score for r in validate_response(request, engine.match(request)).results}
         if again != scores:
             problems.append("the same request gave different scores on a second call (results must be deterministic)")
-    except Exception as exc:
-        problems.append(f"second call failed: {exc}")
+    except ENGINE_FAILURES as exc:
+        problems.append(f"second call failed: {type(exc).__name__}: {exc}")
 
     # Independent of the order candidates are listed in.
     try:
@@ -60,8 +60,8 @@ def run_contract_checks(engine, request: Optional[MatchRequest] = None) -> List[
         rev = {r.candidate_id: r.score for r in validate_response(shuffled, engine.match(shuffled)).results}
         if rev != scores:
             problems.append("scores changed when the candidates were listed in a different order")
-    except Exception as exc:
-        problems.append(f"reversed-order call failed: {exc}")
+    except ENGINE_FAILURES as exc:
+        problems.append(f"reversed-order call failed: {type(exc).__name__}: {exc}")
 
     # Independent of the candidate ids (they are opaque labels).
     try:
@@ -72,8 +72,8 @@ def run_contract_checks(engine, request: Optional[MatchRequest] = None) -> List[
         other = {r.candidate_id: r.score for r in validate_response(req2, engine.match(req2)).results}
         if other != {mapping[k]: v for k, v in scores.items()}:
             problems.append("scores depended on the candidate id values (ids must be treated as opaque labels)")
-    except Exception as exc:
-        problems.append(f"relabelled-ids call failed: {exc}")
+    except ENGINE_FAILURES as exc:
+        problems.append(f"relabelled-ids call failed: {type(exc).__name__}: {exc}")
 
     # Edge inputs must be handled without crashing: no candidates, empty profiles, huge text.
     edge_cases = {
@@ -85,11 +85,16 @@ def run_contract_checks(engine, request: Optional[MatchRequest] = None) -> List[
     }
     for label, req in edge_cases.items():
         try:
-            validate_response(req, engine.match(req))
+            response = engine.match(req)
         except MatchEngineError:
-            pass                        # refusing with a clear MatchEngineError is acceptable
-        except Exception as exc:
+            continue                    # refusing with a clear MatchEngineError is acceptable
+        except ENGINE_FAILURES as exc:
             problems.append(f"{label}: raised {type(exc).__name__} instead of returning results or MatchEngineError")
+            continue
+        try:
+            validate_response(req, response)        # its error is about a bad answer, not a refusal
+        except ENGINE_FAILURES as exc:
+            problems.append(f"{label}: returned results the website would reject: {type(exc).__name__}: {exc}")
     return problems
 
 

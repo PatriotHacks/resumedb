@@ -13,6 +13,10 @@ ERROR_TEXT = {
     "invalid_output": "the matching engine returned results that failed validation",
 }
 
+# What engine code can raise outside match(). SystemExit would otherwise end the request, or the checker with
+# "success". Not KeyboardInterrupt: Ctrl-C must still stop a development server.
+ENGINE_FAILURES = (Exception, SystemExit)
+
 
 class MatchEngineError(Exception):
     """Raise this from `MatchEngine.match()` when you cannot produce results.
