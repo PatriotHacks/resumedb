@@ -68,6 +68,9 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
   stored learns that the exact file is known, but not whether the details they typed match the record. Storing it again with corrected
   details is for admins only.
 
+- "The same email" has one rule everywhere (`email_key`): letter case and outer spaces are ignored, nothing else. `straße@…` and `strasse@…`,
+  or `é` and `e`, are different addresses, so unrelated people are not merged.
+
 **Limit.** A phone number is read from the resume text, so a shared or referee's number can cause a false warning, and a person with a new
 email and phone number is not recognised. A re-saved copy of the same document has different bytes and is stored as a new version.
 A batch runs inside one request, so it can occupy a worker for about 80 seconds.

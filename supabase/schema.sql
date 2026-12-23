@@ -5,7 +5,7 @@
 create table if not exists people (
   id          text primary key,
   name        text not null,
-  email       text not null unique,
+  email       text not null unique,      -- as typed; look people up by email_key(), see supabase_store.py
   role        text not null check (role in ('uploader', 'recruiter', 'admin')),
   created_at  timestamptz not null default now()
 );

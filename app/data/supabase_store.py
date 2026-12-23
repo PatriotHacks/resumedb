@@ -12,7 +12,8 @@ How to finish it:
   6. Set RESUMEDB_BACKEND=supabase.
 
 Suggested mapping:
-  people            -> table `people`
+  people            -> table `people`. "The same email" is email_key() in app/data/models.py, never SQL lower(), whose result
+                       depends on the database locale: before going live, add a unique email_key column and fill it from Python
   resumes           -> table `resumes`
   original files    -> storage bucket `resumes`, path `<resume_id>/<filename>`
   file hashes       -> column `resumes.file_sha256`, set with the file (drop it and `search` from a row before

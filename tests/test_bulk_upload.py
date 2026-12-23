@@ -12,7 +12,7 @@ import pytest
 from app import create_app
 from app.data import DuplicateFile
 from app.data.models import Resume, Role, StoredFile
-from app.services.duplicates import possible_duplicates
+from app.services.duplicates import is_version_of, possible_duplicates
 from tests.conftest import as_role
 from tests.fixtures_util import make_docx, make_pdf
 
@@ -384,6 +384,21 @@ def test_only_admins_are_pointed_to_the_correction_workflow(client, store):
 
 
 # ---- one identity rule for versions and warnings (6C-3) ---------------------------------
+@pytest.mark.parametrize("a,b,same", [
+    ("pat@example.com", " PAT@Example.com ", True),
+    ("élan@example.com", "ÉLAN@example.com", True),
+    ("strasse@example.com", "straße@example.com", False),          # equal under casefold()
+    ("elan@example.com", "élan@example.com", False),
+])
+def test_lookup_versions_and_warnings_agree_on_the_same_email(uploader, store, a, b, same):   # 6C-4
+    assert statuses(post(uploader, entry("Ann Fake", email=a), entry("Ann Fake", pdf("Ann Fake", extra="Kubernetes"), email=b),
+                         entry("Bo Fake", email=b))) == ["stored"] * 3
+    bo, new, old = uploaded(store)
+    assert (old.person_id == new.person_id) == same and is_version_of(new, old) == same
+    assert bool(possible_duplicates(bo, [old])) == same
+    assert (store.find_person_by_email(b).id == old.person_id) == same
+
+
 def test_conflicting_names_on_one_email_are_a_warning_not_a_version(client, store):
     as_role(client, "admin")
     html = post(client, entry("Ann Fake", email="shared@example.com"), entry("Bo Fake", email="shared@example.com")).get_data(as_text=True)

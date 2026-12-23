@@ -8,15 +8,11 @@ from __future__ import annotations
 import re
 from typing import List, Tuple
 
-from app.data.models import Resume
+from app.data.models import Resume, email_key
 
 
 def _name(resume: Resume) -> str:
     return " ".join(resume.candidate_name.casefold().split())
-
-
-def _email(resume: Resume) -> str:
-    return resume.email.strip().casefold()
 
 
 def _phone(resume: Resume) -> str:
@@ -28,7 +24,7 @@ def _phone(resume: Resume) -> str:
 
 def _same_contact(resume: Resume, other: Resume) -> bool:
     # Uploads are linked to a person by email, so a shared person means a shared email.
-    return (bool(_email(resume)) and _email(resume) == _email(other)
+    return (bool(email_key(resume.email)) and email_key(resume.email) == email_key(other.email)
             or bool(resume.person_id) and resume.person_id == other.person_id)
 
 
@@ -50,5 +46,5 @@ def possible_duplicates(resume: Resume, others: List[Resume]) -> List[Tuple[Resu
             reason = "same phone number, different email address"
         else:
             continue
-        found.setdefault((_email(other), _name(other)), (other, reason))
+        found.setdefault((email_key(other.email), _name(other)), (other, reason))
     return list(found.values())

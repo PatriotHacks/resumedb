@@ -34,6 +34,12 @@ class Role(str, Enum):
             raise ValueError(f"Unknown role: {value!r}") from exc
 
 
+def email_key(email: str) -> str:
+    """The one rule for "the same email address": letter case and outer spaces don't matter, everything else does.
+    Not casefold(), which also makes different addresses equal ("strasse@" and "straße@") and could merge two people."""
+    return email.strip().lower()
+
+
 @dataclass
 class Person:
     """Someone known to the system (candidate, recruiter or admin)."""

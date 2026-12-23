@@ -18,7 +18,7 @@ from app.validation import MAX_SHORTLIST, MAX_TAGS
 
 from .interface import DataStore, DuplicateFile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
 from .models import (ASSESSMENTS, Feedback, Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
-                     utc_now)
+                     utc_now, email_key)
 
 
 class MockStore(DataStore):
@@ -69,9 +69,9 @@ class MockStore(DataStore):
         raise NotFound(f"person {person_id}")
 
     def find_person_by_email(self, email: str) -> Optional[Person]:
-        email = email.strip().lower()
+        key = email_key(email)
         for p in self._read()["people"]:
-            if p["email"].lower() == email:
+            if email_key(p["email"]) == key:
                 return Person.from_dict(p)
         return None
 
