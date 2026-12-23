@@ -2,9 +2,9 @@
 
 ## Status
 
-A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management) and 6B (shortlists and
-comparisons) are complete. Phase 6C is implemented and awaits independent re-verification. The app is not ready for real candidate data; see
-"Before real resumes are used" in the [README](README.md).
+A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
+comparisons) and 6C (bulk uploads and duplicate detection) are complete, with two open CI failures listed under Maintenance. The next phase is not defined yet. The app is not ready for real
+candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
 
@@ -21,23 +21,22 @@ comparisons) are complete. Phase 6C is implemented and awaits independent re-ver
 | 5B follow-up | Privacy and requirement fixes, engine input isolation, CSRF rotation, redaction speed, engine error text, identity validation | `0cf076f`, `ef9d4ed`, `21421a3` |
 | 6A | Library filters and sorting, candidate tags, recruiter notes | `824f16e`, `d5b6f6b` |
 | 6B | Shared candidate shortlists, side-by-side comparison of up to four candidates | `16d4ee5`, `f00f982` |
+| 6C | Bulk resume uploads, identical-file detection, possible-duplicate warnings, atomic upload storage | `9a9cd76`, `e6126e5` |
 
 ## Upcoming
 
-**Phase 6C, bulk resume uploads and duplicate detection** (implemented on the mock store; audit findings 6C-1 to 6C-3 fixed, awaiting re-verification)
-
-- Up to 20 PDF or Word files in one batch, each with its candidate's name and email, with a result per file. 10 MB per file, 50 MB together.
-- Byte-identical files found by SHA-256, within a batch and against the library.
-- Warnings about records that may be the same candidate, by email or phone number. A name alone is never a reason.
-- Nothing is merged, overwritten or deleted automatically. A changed document is still stored as a newer version.
-
-Not part of 6C: merging records, near-identical documents, reading names or emails from the file, ZIP archives, background processing, the
-live Supabase backend.
-
-**Phase 7A:** not defined. It starts only after 6C has been verified.
+**Phase 7A:** not defined and not started.
 
 ### Maintenance
 
+- **Open: vulnerable PDF library.** `pypdf` 6.21.4 has CVE-2026-150312: a crafted PDF can use a lot of memory. It is fixed in 7.2.0, which
+  needs Python 3.10, so upgrading means dropping Python 3.9 or keeping the old version only there. The CI dependency audit fails until then.
+- **Open: narrow-screen check on Linux.** The bulk upload form or its results page is wider than 320 px in the CI browser check. It has not
+  been reproduced on macOS and the cause is not known.
+- Email comparison differs: people are looked up by lowercase email, versions and duplicate warnings by Unicode case folding. Two addresses
+  that differ only in a letter such as "ß" and "ss" are separate people but can be linked as versions (`app/data/mock_store.py`,
+  `app/services/duplicates.py`). Use one rule in both places.
+- Two identical single uploads by admins at the same moment can both be stored (`app/views/uploader.py`).
 - Contract checker: its edge checks treat invalid output as an acceptable refusal, for example an unknown id returned for zero
   candidates (`app/matching_engine/testing.py`). The website itself does validate.
 - `max_text_chars` is not applied to decoded TXT files, only four times that many bytes (`app/services/parsing.py`).
@@ -53,6 +52,7 @@ live Supabase backend.
 - Production infrastructure: hosting, HTTPS, secrets, backups, access audit log
 - Candidate consent, retention and deletion policy, including recruiter notes and shortlists; privacy review before external AI is enabled
 - Private or per-owner shortlists, sharing rules, change history, bulk adding, exporting and saved comparisons
+- Merging duplicate records, near-identical documents, reading names or emails from the file, ZIP archives
 - Background matching and batch uploads, and process isolation for replacement engines
 - Recruiter-reviewed evaluation set; screen-reader check
 
