@@ -115,10 +115,13 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   ownership, visibility and logging before real use. A shortlist's name can itself say something about its candidates.
 - **Matching history** is saved only on request. The results page carries the result as a token signed with `SECRET_KEY` and valid for 12 hours, so
   the server keeps nothing until it is saved and a changed score is refused. The token is not encrypted; it holds what the page shows, record
-  ids and the job text. Saving the same page twice stores one result.
+  ids and the job text. Saving the same page twice stores one result. After a delete, the store remembers the result's random id and nothing
+  else, and refuses that copy.
 - **Deletion wins over history.** Saved results hold record ids, not names. The store erases a deleted resume's id and explanations from all of
   them in the same write as the delete, and checks again when a result is saved, so a page opened earlier can't bring a resume back. The rank
-  and score stay. A deleted job only loses its link.
+  and score stay. A replacement engine can put resume text into labels, so what outlives a resume is limited to the app's own words and labels
+  made of words from the job; the same rule applies to labels repeated in other candidates' explanations. **Limit:** the free-text details an
+  engine writes about one candidate are erased with that candidate only, so an engine must not describe one candidate in another's. A deleted job only loses its link.
 - **Saved jobs and results** have no owner limits: any recruiter or admin can change or delete all of them, there is no change history or retention
   period, and preview mode records no author. Of two people editing a job at once, the last save wins.
 - **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the
@@ -128,11 +131,12 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 - Deleting a resume removes its record, tags, notes, shortlist memberships and explanations in saved results first, then its files, and repeated deletes are safe. The store itself enforces the last-admin rule.
 - The library is paged (50 per page) with exact totals and a stable order; rows and total come from one read of the
   store, so they agree while others make changes. A filter that is over a limit is refused, never shortened. Matching runs inside the request.
-- The Supabase adapter is a stub, and `supabase/schema.sql` has not been run against PostgreSQL. Contract tests cover the mock store only.
+- The Supabase adapter is a stub, and `supabase/schema.sql` has not been run on Supabase; `tests/test_schema.py` applies it to a
+  temporary PostgreSQL. Contract tests cover the mock store only.
 - Uploads are linked to a person by the typed email, not by a verified user id.
 
 Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_candidate_management.py`,
-`tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`.
+`tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`, `tests/test_schema.py`.
 
 ## Verification
 

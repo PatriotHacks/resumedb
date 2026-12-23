@@ -31,7 +31,7 @@
     <dt>Saved job</dt><dd>{% if job %}<a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>{% else %}<span class="muted">Not linked: the text was typed in or changed before matching, or the job was deleted.</span>{% endif %}</dd>
     <dt>Searched</dt><dd>{{ match.considered }} resume{{ "" if match.considered == 1 else "s" }}{% if match.held_back %}. {{ match.held_back }} held back by the privacy check {{ "is" if match.held_back == 1 else "are" }} not listed here{% endif %}</dd>
     {% if match.criteria %}<dt>Scored on</dt>
-    <dd>{% for c in match.criteria %}<span class="badge {{ 'match-badge-nice' if c.importance == 'nice' }}">{{ c.label }}{% if c.importance == "nice" %} (preferred){% endif %}</span> {% endfor %}</dd>{% endif %}
+    <dd>{% for c in match.criteria %}<span class="badge {{ 'match-badge-nice' if c.importance == 'nice' }}">{{ c.label }}{% if c.importance == "nice" %} (preferred){% endif %}{% if c.get("weight") is not none %} · weight {{ c.weight|weight }}{% endif %}</span> {% endfor %}</dd>{% endif %}
   </dl>
   {% for n in match.notes %}<p class="muted match-small">{{ n }}</p>{% endfor %}
 </section>

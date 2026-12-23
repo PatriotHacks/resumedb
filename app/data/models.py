@@ -171,7 +171,7 @@ class SavedCandidate:
     group_note: str = ""
     score_kind: str = ""
     source: str = ""
-    source_label: str = ""
+    source_label: str = ""                       # stays after a delete, so never an engine's own words
     note: str = ""
     met: List[dict] = field(default_factory=list)       # {requirement, detail, importance, partial}
     missing: List[dict] = field(default_factory=list)
@@ -192,7 +192,7 @@ class SavedMatch:
     engine_version: str = ""
     method: str = ""                             # e.g. "Rule-based"
     notes: List[str] = field(default_factory=list)      # how the run went, e.g. why AI wasn't used
-    criteria: List[dict] = field(default_factory=list)  # {label, importance}
+    criteria: List[dict] = field(default_factory=list)  # {label, importance, weight}
     considered: int = 0                          # resumes in the library then
     held_back: int = 0                           # resumes listed apart by the privacy check
     candidates: List[SavedCandidate] = field(default_factory=list)

@@ -97,7 +97,7 @@ Candidates are listed in a fixed order unrelated to quality, so list position te
 | `results` | list of `CandidateResult` | The candidates you scored, **best first**. Leave out candidates you did not score. |
 | `summary` | `str` (optional) | One line on how scoring worked, shown on the results page. |
 | `notes` | list of `str` (optional) | Warnings for the recruiter ("3 resumes had no text"), at most 10. |
-| `criteria` | list of `Criterion` (optional) | What you scored on: `Criterion(label, importance, weight)`. Shown as "What was scored". |
+| `criteria` | list of `Criterion` (optional) | What you scored on: `Criterion(label, importance, weight)`. Shown as "What was scored". Saved results keep only labels made of words from the job description, with their weight. |
 | `ranking` | `"by_score"` (default) or `"as_given"` | `"by_score"`: your list must be in non-increasing score order and the framework checks it. `"as_given"`: you order them yourself (tiers, tie-breaks); the page says so. |
 | `extras` | `dict` | Ignored by the website for every engine except the built-in one. |
 
@@ -109,7 +109,7 @@ Candidates are listed in a fixed order unrelated to quality, so list position te
 | `score` | `float` | **0 to 100** (finite). The page shows it rounded, with a bar. |
 | `reasons` | list of `MatchReason` | Why the candidate matches (met or partly met requirements). At most 50. |
 | `missing` | list of `MatchReason` | Qualifications the candidate lacks. At most 50. |
-| `method` | `str` (optional) | Shown on the card as "Scored by *method*"; defaults to your `display_name`. |
+| `method` | `str` (optional) | Shown on the card as "Scored by *method*"; defaults to your `display_name`. Saved results always show `display_name`. |
 | `note` | `str` (optional) | One line shown on the card. |
 
 `MatchReason(requirement, detail="", credit=None, importance=None)`: `requirement` is a short label

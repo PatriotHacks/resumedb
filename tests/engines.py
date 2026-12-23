@@ -2,7 +2,7 @@
 the framework's validation. None of these is a real matching algorithm."""
 import time
 
-from app.matching_engine import (CandidateResult, EngineResponse, MatchEngine, MatchEngineError, MatchReason)
+from app.matching_engine import (CandidateResult, Criterion, EngineResponse, MatchEngine, MatchEngineError, MatchReason)
 
 
 class SkillCountEngine(MatchEngine):
@@ -198,3 +198,18 @@ class BlockingEngine(SkillCountEngine):
         type(self).calls += 1
         type(self).release.wait(10)
         return super().match(request)
+
+
+class LabelLeak(SkillCountEngine):
+    """Valid output, but it copies a phrase from one resume into labels, also into other candidates' results."""
+    engine_id = "label-leak"
+    display_name = "Leaky labels"
+
+    def match(self, request):
+        response = super().match(request)
+        phrase = next(w for c in request.candidates for w in c.text.split() if w.startswith("folio-"))
+        response.criteria = [Criterion("Python", "must", 12.5), Criterion(phrase, "must", 7.0), Criterion("Portfolio " + phrase, "nice", 1.0)]
+        for r in response.results:
+            r.score, r.method = max(0.0, r.score - 0.75), "Checks " + phrase
+            r.missing = [MatchReason(phrase, "no " + phrase, 0.0, "nice")]
+        return response

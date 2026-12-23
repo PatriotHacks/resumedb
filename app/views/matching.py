@@ -15,9 +15,9 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from app import safelog
 from app.auth import current_author, require_role
-from app.data import NotFound, get_store
+from app.data import NotFound, ResultDeleted, get_store
 from app.data.models import Role, SavedCandidate, SavedJob, SavedMatch
-from app.services.matching import EngineFailure, match_job, normalise_job_text, sanitise_job_text
+from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
 from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, job_title_error
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 
@@ -231,7 +231,7 @@ def _snapshot(report, job_text: str, job) -> SavedMatch:
         title=job.title if job else (report.requirements.title if report.requirements else ""),
         job_text=job_text, job_id=job.id if job else "", method=method, notes=[n for n in notes if n],
         engine_id=report.engine_id, engine_label=report.engine_label, engine_version=report.engine_version,
-        criteria=[{"label": c.label, "importance": c.importance or ""}
+        criteria=[{"label": c.label, "importance": c.importance or "", "weight": c.weight}
                   for c in report.scored_requirements or report.engine_criteria],
         considered=report.candidates_considered, held_back=len(report.separate),
         candidates=[SavedCandidate(
@@ -266,7 +266,13 @@ def history_save():
     first_line = next((line.strip() for line in match.job_text.splitlines() if line.strip()), "")
     match.title = match.title or first_line[:MAX_JOB_TITLE] or "Untitled job"
     match.saved_by = current_author()
-    match = get_store().add_saved_match(match)
+    store = get_store()
+    keep_erasable(match, {r.id: r for r in store.get_resumes([c.resume_id for c in match.candidates])})
+    try:
+        match = store.add_saved_match(match)
+    except ResultDeleted:
+        flash("That result was saved and then deleted, so it can't be saved again. Run the match again for a new result.", "error")
+        return redirect(url_for("matching.history"))
     flash("Result saved to the matching history.", "success")
     return redirect(url_for("matching.saved_result", match_id=match.id))
 

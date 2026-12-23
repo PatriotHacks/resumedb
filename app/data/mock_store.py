@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Tuple
 
 from app.validation import MAX_SHORTLIST, MAX_TAGS
 
-from .interface import DataStore, DuplicateFile, LastAdminError, NotFound
+from .interface import DataStore, DuplicateFile, LastAdminError, NotFound, ResultDeleted
 from .models import (Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
                      utc_now)
 
@@ -45,6 +45,7 @@ class MockStore(DataStore):
         db.setdefault("shortlists", [])
         db.setdefault("saved_jobs", [])
         db.setdefault("saved_matches", [])
+        db.setdefault("deleted_matches", [])             # ids only
         db.setdefault("file_hashes", {})                 # resume id -> SHA-256; apart from the resume, like tags
         return db
 
@@ -567,7 +568,8 @@ class MockStore(DataStore):
             try:
                 return SavedMatch.from_dict(self._saved_match(db, match.id))
             except NotFound:
-                pass
+                if match.id in db["deleted_matches"]:
+                    raise ResultDeleted("This saved result was deleted.") from None
             row = {**match.to_dict(), "saved_at": utc_now("microseconds")}
             resumes = {r["id"] for r in db["resumes"]}
             self._forget(row, lambda i: i not in resumes)
@@ -581,4 +583,5 @@ class MockStore(DataStore):
         with self._lock:
             db = self._read()
             db["saved_matches"].remove(self._saved_match(db, match_id))
+            db["deleted_matches"].append(match_id)
             self._write(db)

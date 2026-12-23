@@ -98,8 +98,10 @@ corner to preview each role:
   title is only a label; matching reads the description.
 - **Results are kept only when someone presses "Save this result"**, within 12 hours of the match. A saved result records when it was
   matched and saved, the job title and text, the engine with its version, the scores and the explanations. It is never recalculated, and its
-  page says that it is a past result. A replacement engine's own summary and notes are not kept.
+  page says that it is a past result. A replacement engine's own summary and
+  notes are not kept, nor are labels of its own that aren't in the job description, because it may have taken them from a resume.
 - **Contact details are removed** from the job text kept with a result, as they are before matching. A saved job itself is stored as typed.
+- **Deleting a saved result** is final: a copy of it from a page that is still open can't be saved again.
 - **Deleting a resume** erases its link and explanations from every saved result; only "Deleted candidate" with the rank and score stays.
   **Deleting a job** keeps its results, which have their own copy of the text. Resumes held back by the privacy check are counted, not listed.
 - **Shared access:** every recruiter and admin can see, change and delete all saved jobs and results; uploaders can't see any. **In preview

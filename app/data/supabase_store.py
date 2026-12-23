@@ -25,9 +25,11 @@ Suggested mapping:
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
   notes             -> table `resume_notes`
   saved jobs        -> table `saved_jobs`
-  matching history  -> tables `saved_matches`, `saved_match_candidates` and `saved_match_evidence` (what quotes a
-                       resume, so that it goes with the resume). add_saved_match is one transaction, insert ... on
-                       conflict (id) do nothing; lock the resumes and the job it names (for key share) first
+  matching history  -> tables `saved_matches`, `saved_match_candidates` and `saved_match_evidence` (the link to a
+                       resume and what quotes it, deleted with it). add_saved_match is one transaction that starts with
+                       insert into `saved_match_ids` on conflict do nothing. If that inserted nothing, return the
+                       result with this id, or raise ResultDeleted if there is none. Otherwise lock the resumes and
+                       the job it names (for key share) and insert. Deleting a result leaves its id in that table
   shortlists        -> tables `shortlists` (set name_key to name.casefold()) and `shortlist_members`
 """
 from __future__ import annotations

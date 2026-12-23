@@ -12,8 +12,8 @@ create table if not exists people (
 
 -- A generated column may only use IMMUTABLE functions, and array_to_string() is only
 -- STABLE, so the generated expression goes through this immutable wrapper (the usual
--- workaround; it is safe here because the inputs are plain text). NOTE: this file has
--- not been run against a PostgreSQL instance yet; validate it on an empty staging database.
+-- workaround; it is safe here because the inputs are plain text). NOTE: tests/test_schema.py applies this
+-- file to a temporary PostgreSQL, but it has not been run on Supabase; validate it on an empty staging database.
 create or replace function resume_search_text(candidate_name text, headline text, skills text[], body text)
 returns text language sql immutable parallel safe as $$
   select coalesce(candidate_name, '') || ' ' || coalesce(headline, '') || ' ' ||
@@ -103,8 +103,15 @@ create index if not exists saved_jobs_recent_idx on saved_jobs ((coalesce(update
 
 -- Matching results a recruiter chose to keep. They are snapshots: job title and text are copied, so a result
 -- outlives its job, which only loses the link.
+-- Every id a result was ever saved under. Rows are never deleted: a save inserts its id here first, so a copy
+-- of a deleted result can't be saved again, and two saves of one result wait for each other.
+create table if not exists saved_match_ids (
+  id        text primary key,
+  saved_at  timestamptz not null default now()
+);
+
 create table if not exists saved_matches (
-  id              text primary key,
+  id              text primary key references saved_match_ids(id),
   title           text not null,
   job_text        text not null default '',  -- as matched, contact details removed; '' if it was not kept
   job_id          text references saved_jobs(id) on delete set null,
@@ -113,7 +120,7 @@ create table if not exists saved_matches (
   engine_version  text not null default '',
   method          text not null default '',
   notes           jsonb not null default '[]',
-  criteria        jsonb not null default '[]',
+  criteria        jsonb not null default '[]',  -- {label, importance, weight}; no label an engine may have taken from a resume
   considered      integer not null default 0,
   held_back       integer not null default 0,
   saved_by        text not null default '',
@@ -124,11 +131,11 @@ create table if not exists saved_matches (
 create index if not exists saved_matches_recent_idx on saved_matches (matched_at desc, id desc);
 create index if not exists saved_matches_job_idx on saved_matches (job_id);
 
--- What stays of a candidate after the resume is deleted: rank and score, with no link to the person.
+-- What stays of a candidate after the resume is deleted: rank and score, in the app's own words only. The link
+-- to the resume is in saved_match_evidence and nowhere else, so the two can't name different resumes.
 create table if not exists saved_match_candidates (
   match_id       text not null references saved_matches(id) on delete cascade,
   rank           integer not null,
-  resume_id      text references resumes(id) on delete set null,
   display_score  text not null,
   meter_value    numeric not null,
   "group"        text not null default '',
@@ -139,9 +146,8 @@ create table if not exists saved_match_candidates (
   primary key (match_id, rank)
 );
 
-create index if not exists saved_match_candidates_resume_idx on saved_match_candidates (resume_id);
-
--- Explanations quote the resume, so they are deleted with it.
+-- Which resume a candidate was, and the explanations that quote it: deleted with the resume. A candidate
+-- without a row here is a deleted one.
 create table if not exists saved_match_evidence (
   match_id   text not null,
   rank       integer not null,
@@ -150,6 +156,7 @@ create table if not exists saved_match_evidence (
   met        jsonb not null default '[]',
   missing    jsonb not null default '[]',
   primary key (match_id, rank),
+  unique (match_id, resume_id),
   foreign key (match_id, rank) references saved_match_candidates (match_id, rank) on delete cascade
 );
 
@@ -169,6 +176,7 @@ alter table resume_notes enable row level security;
 alter table shortlists   enable row level security;
 alter table shortlist_members enable row level security;
 alter table saved_jobs    enable row level security;
+alter table saved_match_ids enable row level security;
 alter table saved_matches enable row level security;
 alter table saved_match_candidates enable row level security;
 alter table saved_match_evidence   enable row level security;

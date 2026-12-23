@@ -20,6 +20,10 @@ class DuplicateFile(ValueError):
     """The same file, byte for byte, is already stored."""
 
 
+class ResultDeleted(ValueError):
+    """This matching result was saved and then deleted, so it can't be saved again."""
+
+
 class NotFound(LookupError):
     """Raised when a requested record does not exist."""
 
@@ -228,9 +232,10 @@ class DataStore(ABC):
     @abstractmethod
     def add_saved_match(self, match: SavedMatch) -> SavedMatch:
         """Store a result and set saved_at. One with an id that is already stored is left as it is and
-        returned, so saving twice is harmless. In the same step, candidates whose resume is gone are
+        returned, so saving twice is harmless; one that was deleted raises ResultDeleted. In the same step, candidates whose resume is gone are
         forgotten and a link to a job that is gone is dropped: a delete always wins."""
 
     @abstractmethod
     def delete_saved_match(self, match_id: str) -> None:
-        """Raises NotFound."""
+        """Delete the result for good: only its random id is remembered, so that add_saved_match can refuse a
+        copy from a page that is still open. Atomic with add_saved_match. Raises NotFound."""

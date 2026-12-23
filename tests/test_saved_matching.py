@@ -2,18 +2,20 @@
 import html
 import json
 import re
+import threading
 
 import pytest
 from itsdangerous import URLSafeTimedSerializer
 
 from app import create_app
-from app.data import NotFound
+from app.data import NotFound, ResultDeleted
 from app.data.mock_store import MockStore
 from app.data.models import Resume, SavedCandidate, SavedJob, SavedMatch
+from app.services.matching import keep_erasable
 from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE
 from app.views import matching
 from tests.conftest import as_role
-from tests.engines import Recorder, SkillCountEngine
+from tests.engines import LabelLeak, Recorder, SkillCountEngine
 
 MATCH, JOBS, HISTORY = "/recruiter/match/", "/recruiter/match/jobs", "/recruiter/match/history"
 JOB_TEXT = "Backend Engineer\nMust have: Python, Docker"
@@ -146,7 +148,7 @@ def test_a_saved_result_records_what_was_shown(c, store):
     ada, bo = saved.candidates
     assert (ada.resume_id, ada.rank, bo.resume_id, bo.rank) == ("ada", 1, "bo", 2)
     assert "Docker" in [m["requirement"] for m in bo.missing] and "Python" in [m["requirement"] for m in bo.met]
-    assert {"label": "Docker", "importance": "must"} in saved.criteria
+    assert {"label": "Docker", "importance": "must", "weight": 3.0} in saved.criteria
     past = text(c.get(f"{HISTORY}/{saved.id}"))
     for shown in (f"{ada.display_score}%", f"{bo.display_score}%", *(m["detail"] for m in ada.met)):
         assert shown in page and shown in past
@@ -275,6 +277,95 @@ def test_saved_results_can_be_deleted(c, store):
     assert "Deleted the saved result" in text(c.post(path + "/delete", follow_redirects=True))
     assert c.get(path).status_code == 404 and c.post(path + "/delete").status_code == 404
     assert c.get(kept).status_code == 200 and store.get_job(job.id) == job and len(store.list_resumes()) == 2
+
+
+def test_a_deleted_result_cannot_be_saved_again(c, store, tmp_path):
+    page = run(c)
+    path = save(c, page)
+    assert save(c, page) == path                               # still harmless before the delete
+    c.post(path + "/delete")
+    for _ in range(2):
+        r = c.post(HISTORY, data={"result": token(page)}, follow_redirects=True)
+        assert "saved and then deleted" in text(r) and 'role="alert"' in text(r)
+    assert c.get(path).status_code == 404 and store.saved_match_page("", 1, 9)[1] == 0
+    match_id = path.rsplit("/", 1)[1]
+    assert json.loads(raw(store))["deleted_matches"] == [match_id] and "quokka" not in raw(store).split('"saved_matches"')[1]
+    with pytest.raises(ResultDeleted):                          # also after a restart
+        MockStore(str(tmp_path), seed=False).add_saved_match(SavedMatch("x", id=match_id))
+    assert save(c, run(c)) != path                              # a new run is a new result
+
+
+def test_saves_racing_a_delete_never_bring_the_result_back(store):
+    for i in range(15):
+        match = store.add_saved_match(SavedMatch("Role", id=f"m{i}"))
+        start, returned = threading.Barrier(5), []
+
+        def save_again():
+            start.wait()
+            try:
+                returned.append(store.add_saved_match(match).id)
+            except ResultDeleted:
+                pass
+
+        def delete():
+            start.wait()
+            store.delete_saved_match(match.id)
+        threads = [threading.Thread(target=t) for t in (save_again, save_again, delete, save_again, save_again)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert set(returned) <= {match.id} and store.saved_match_page("", 1, 9)[1] == 0
+
+
+@pytest.mark.parametrize("delete_first", [True, False])
+@pytest.mark.parametrize("ranked", [True, False])
+def test_labels_an_engine_took_from_a_resume_do_not_outlive_it(app, c, store, delete_first, ranked):
+    """The phrase is in the criteria, the score badge and every candidate's explanation, whoever's resume it was."""
+    store.add_resume(Resume(candidate_name="Cy Synth", id="cy", text="Python folio-heron", skills=["Python", "Docker"] if ranked else []))
+    app.config["MATCH_ENGINE"] = LabelLeak()
+    page = run(c)
+    assert "folio-heron" in page and "Checks folio-heron" in page                    # the current result shows the engine's words
+    if delete_first:
+        store.delete_resume("cy")
+    path = save(c, page)
+    if not delete_first:
+        store.delete_resume("cy")
+    past = text(c.get(path))
+    assert "folio-heron" not in raw(store) and "folio-heron" not in past
+    saved = store.get_saved_match(path.rsplit("/", 1)[1])
+    assert {x.source_label for x in saved.candidates} == {"Scored by Leaky labels"} and "Scored by Leaky labels" in past
+    assert [x.resume_id for x in saved.candidates] == ["ada", "", "bo"] if ranked else ["ada", "bo"]
+    bo = saved.candidates[-1]
+    assert [m["requirement"] for m in bo.met] == ["Python"] and [(m["requirement"], m["importance"]) for m in bo.missing] == [("Other requirement", "nice")]
+    assert "are not kept" in past
+
+
+def test_a_candidates_own_words_stay_in_their_own_explanation(app, c, store):
+    store.add_resume(Resume(candidate_name="Cy Synth", id="cy", text="Python folio-heron", skills=["Python", "Docker"]))
+    app.config["MATCH_ENGINE"] = LabelLeak()
+    path = save(c, run(c))
+    of = {x.resume_id: x for x in store.get_saved_match(path.rsplit("/", 1)[1]).candidates}
+    assert [m["requirement"] for m in of["cy"].missing] == ["folio-heron"] and "folio" not in repr((of["ada"], of["bo"]))
+
+
+def test_weights_and_fractional_scores_are_kept_as_shown(app, c, store):
+    store.add_resume(Resume(candidate_name="Cy Synth", id="cy", text="Python folio-heron", skills=["Python", "Docker"]))
+    app.config["MATCH_ENGINE"] = LabelLeak()
+    page = run(c)
+    path = save(c, page)
+    app.config["MATCH_ENGINE"] = "builtin"                      # reopening asks no engine
+    saved, past = store.get_saved_match(path.rsplit("/", 1)[1]), text(c.get(path))
+    assert saved.criteria == [{"label": "Python", "importance": "must", "weight": 12.5}] and saved.candidates[0].display_score == "39.25"
+    for shown in ("weight 12.5", "39.25%"):
+        assert shown in page and shown in past
+    rules = store.get_saved_match(save(c, run(c)).rsplit("/", 1)[1])
+    assert {"label": "Docker", "importance": "must", "weight": 3.0} in rules.criteria
+
+
+def test_labels_in_the_apps_own_spelling_are_kept():
+    m = SavedMatch("x", "Must have: postgres, C++. 5+ years of experience", engine_id="other", engine_label="Other",
+                   criteria=[{"label": label, "importance": "", "weight": None} for label in ("PostgreSQL", "C++ (must)", "5+ years", "Heron", "")])
+    keep_erasable(m, {})
+    assert [x["label"] for x in m.criteria] == ["PostgreSQL", "C++ (must)", "5+ years", ""]
 
 
 # ---- search, pages, access, storage ----------------------------------------------------------------------------
