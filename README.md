@@ -17,7 +17,7 @@ deliberately *not* wired up yet. See [What's mocked](#whats-mocked) and
 
 ## Run it
 
-Needs Python 3.9 or newer.
+Needs Python 3.11 or newer (`python3 --version`; the `python3` that comes with macOS is older).
 
 ```bash
 python3 -m venv .venv
@@ -275,8 +275,7 @@ The API key is never shown on a page, put in an error message or written to a
 log. Only Claude through the Anthropic API is used; no other AI provider.
 
 The AI client uses only the Python standard library. The official `anthropic`
-SDK needs Python 3.10+, and this project supports 3.9. If you move to 3.10+,
-consider switching `app/services/matching/ai.py` to the SDK.
+SDK would be an alternative for `app/services/matching/ai.py`.
 
 ### Turning on AI matching (for non-technical readers)
 
@@ -468,10 +467,8 @@ python scripts/browser_smoke.py              # needs: pip install playwright && 
 pip install pip-audit && pip-audit -r requirements.txt
 python scripts/check_vendor_advisories.py    # PDF.js, docx-preview, JSZip versions vs GitHub advisories
 ```
-`.github/workflows/ci.yml` runs the same steps (Python 3.9 and 3.12). Python 3.9 is past
-end of life and is supported only for development; use 3.10 or newer in production
-(`pypdf` is pinned to `>=6.21.4,<7`, the newest line that supports 3.9; 7.x needs 3.10+ and has
-not been tested here).
+`.github/workflows/ci.yml` runs the same steps (Python 3.11 and 3.12). Older versions are not
+supported: `pypdf` 7 needs at least 3.10, and 3.10 no longer gets security fixes.
 
 The rule-based matcher also has a small labelled evaluation (`tests/test_eval_rules.py`). Its
 labels are stand-ins, not a recruiter-reviewed benchmark; see

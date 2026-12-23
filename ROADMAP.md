@@ -3,7 +3,7 @@
 ## Status
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
-comparisons) and 6C (bulk uploads and duplicate detection) are complete, with two open CI failures listed under Maintenance. The next phase is not defined yet. The app is not ready for real
+comparisons) and 6C (bulk uploads and duplicate detection) are complete. The next phase is not defined yet. The app is not ready for real
 candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
@@ -29,10 +29,6 @@ candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ### Maintenance
 
-- **Open: vulnerable PDF library.** `pypdf` 6.21.4 has CVE-2026-150312: a crafted PDF can use a lot of memory. It is fixed in 7.2.0, which
-  needs Python 3.10, so upgrading means dropping Python 3.9 or keeping the old version only there. The CI dependency audit fails until then.
-- **Open: narrow-screen check on Linux.** The bulk upload form or its results page is wider than 320 px in the CI browser check. It has not
-  been reproduced on macOS and the cause is not known.
 - Email comparison differs: people are looked up by lowercase email, versions and duplicate warnings by Unicode case folding. Two addresses
   that differ only in a letter such as "ß" and "ss" are separate people but can be linked as versions (`app/data/mock_store.py`,
   `app/services/duplicates.py`). Use one rule in both places.

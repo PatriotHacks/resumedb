@@ -86,13 +86,14 @@ def main():
         for i, who in enumerate(("Bea", "Broken", "Vera")):
             page.locator(".up-file").nth(i).get_by_label("Full name").fill(who + " Viewer")
             page.locator(".up-file").nth(i).get_by_label("Email").fill(who.lower() + "@example.com")
-        form_fits = page.evaluate("document.documentElement.scrollWidth <= 320")
+        form_width = page.evaluate("document.documentElement.scrollWidth")
         page.click("button[type=submit]")
         page.wait_for_selector(".up-results")
         statuses = page.locator(".up-status").all_inner_texts()
         check(statuses == ["Stored", "Rejected", "Duplicate"], f"a mixed batch reports each file {statuses}")
-        check(form_fits and page.evaluate("document.documentElement.scrollWidth <= 320") and not bulk_errors,
-              f"bulk form and results fit a 320 px screen, no page errors {bulk_errors[:2]}")
+        result_width = page.evaluate("document.documentElement.scrollWidth")
+        check(form_width <= 320 and result_width <= 320 and not bulk_errors,
+              f"bulk form and results fit a 320 px screen (page widths {form_width}, {result_width}), no page errors {bulk_errors[:2]}")
 
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         switch_role(ctx, base, "recruiter")

@@ -136,7 +136,7 @@ Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_
 | Python dependencies | `pip-audit -r requirements.txt` |
 | Vendored browser libraries | `python scripts/check_vendor_advisories.py` |
 
-`.github/workflows/ci.yml` runs all of these on every push to `main` and `first-build` and on pull requests, with the suite on Python 3.9
+`.github/workflows/ci.yml` runs all of these on every push to `main` and `first-build` and on pull requests, with the suite on Python 3.11
 and 3.12.
 
 **Not covered:** screen readers, sustained load, a live AI provider, a live identity provider, and PostgreSQL.
@@ -147,4 +147,4 @@ and 3.12.
 - Before growing a redaction word list, check that real job requirements still survive (`tests/test_phase5b_remediation.py`).
 - Vendored libraries live in versioned folders under `app/static/vendor/`. When upgrading one, rename its folder, update the templates and
   rerun the advisory check and the browser test.
-- `pypdf` is pinned below 7, the last line that supports Python 3.9. Use Python 3.10 or newer in production.
+- `pypdf` is held at 7.4.2 or newer: 6.x has CVE-2026-150312 (a crafted PDF can use a lot of memory). Python 3.11 is the oldest supported version.

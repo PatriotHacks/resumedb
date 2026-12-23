@@ -12,6 +12,7 @@
 @keyframes pop-in { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .up-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.up-grid input { width: 100%; }  /* lets the boxes shrink: their default width depends on the font and can widen a phone screen */
 .up-email-hint { display: block; margin-top: .35rem !important; }
 .up-submit { display: flex; justify-content: center; margin-bottom: 0; }
 .up-submit .btn { min-width: 12rem; }
