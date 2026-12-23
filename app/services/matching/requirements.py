@@ -485,7 +485,15 @@ _WAIVER = re.compile(
 # "No Docker, Kubernetes or Terraform required", "neither Docker, Kubernetes nor Terraform": one waiver, so its commas don't end it.
 _LIST_ITEMS = r"\s(?:(?!\b(?:required|needed|necessary|mandatory|essential|expected|preferred|optional|but)\b)[^;.\n]){0,200}?\s"
 _WAIVED_LIST = re.compile(rf"\bneither{_LIST_ITEMS}nor\b|\bno{_LIST_ITEMS}or\s(?:(?!\b(?:preferred|optional|but)\b)[^,;.\n]){{0,80}}?"
-                          r"\b(?:required|needed|necessary|(?:is|are)\s+(?:mandatory|essential|expected))\b", re.I)
+                          r"\b(?:required|needed|necessary|mandatory|essential|expected)\b", re.I)
+
+
+def _join_waived(m) -> str:
+    """One waived list as one item, except where "No travel, Python or SQL is essential" may start a new thought."""
+    unclear = re.search(r"(?:mandatory|essential|expected)$", m[0], re.I) and not _recognised(m[0].split(",")[0])
+    return m[0] if unclear else m[0].replace(",", " or ")
+
+
 # "no degree required" names what it waives, so it is not about the item before it, as "Docker, not required" is.
 _NAMES_ITS_OWN = re.compile(rf"(?:no|neither)\s+(?!need\b|(?:(?:is|are|longer|of|these|those|them)\s+)*{_ASKED})", re.I)
 _MUST_WORD = re.compile(r"\b(?:required|must|mandatory|essential)\b", re.I)
@@ -613,7 +621,7 @@ def _split_contexts(job_text: str):
             line = rest
             if not line:
                 continue
-        parts, line = [(None, line)], _WAIVED_LIST.sub(lambda m: m[0].replace(",", " or "), line)
+        parts, line = [(None, line)], _WAIVED_LIST.sub(_join_waived, line)
         line = _WAIVER.sub(lambda m: _LINK_MARK.sub(" or ", m[0]), line)              # these don't end an item
         wording = _MUST_WORD if source == WAIVED else _WAIVER
         if (section != "ignore" or source == WAIVED) and (NICE_MARKERS.search(line) or wording.search(line)):

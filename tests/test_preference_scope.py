@@ -141,6 +141,7 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
 @pytest.mark.parametrize("line, must", [
     ("Python required; no Docker, Kubernetes or Terraform is mandatory or preferred", ["Python"]),
     ("Python required; no Docker or Kubernetes mandatory", ["Python"]),
+    ("Python required; no Docker, Kubernetes or Terraform mandatory", ["Python"]),
     ("Python required; Docker or Kubernetes, neither is mandatory", ["Python"]),
     # a waiver that names its own subject says nothing about the items around it
     ("Python, no degree required", ["Python"]),
@@ -163,6 +164,7 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
     ("No sponsorship: Python is essential", ["Python"]),
     ("There is no dress code here so Python is essential", ["Python"]),
     ("No travel, Python or SQL essential", ["Python or SQL"]),
+    ("No travel, Python or SQL is essential", ["Python or SQL"]),
 ])
 def test_a_waiver_covers_only_what_it_names(line, must):
     assert read(line) == (must, [])
