@@ -420,6 +420,12 @@ def _merge_choice_lists(raw_lines):
     return out
 
 
+# "Must have: Django. Nice to have: Kubernetes." on one line: a label later in the line starts a new section.
+_INLINE_LABEL = re.compile(
+    r"(?<=[.;,|!?)])[^\S\n]+(?=(?:must[ -]have|nice[ -]to[ -]have|good[ -]to[ -]have|required|preferred|minimum|basic|"
+    r"essential|mandatory|desirable|optional|bonus)s?(?:[ -](?:skills?|qualifications?|requirements?|experience|points?))?[ ]?:)", re.I)
+
+
 def _split_contexts(job_text: str):
     """Yield (context, line, source) for each line of the job text.
 
@@ -435,7 +441,7 @@ def _split_contexts(job_text: str):
     description still works. A line that itself says "preferred" / "a plus" is
     nice-to-have wherever it is.
     """
-    lines = _merge_choice_lists(job_text.splitlines())
+    lines = _merge_choice_lists(_INLINE_LABEL.sub("\n", job_text).splitlines())
     has_must_section = any((h := _heading(l)) and h[0] == MUST for l in lines if l)
     default = NICE if has_must_section else MUST
     section, source = default, "default"

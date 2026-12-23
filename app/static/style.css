@@ -290,7 +290,7 @@ tbody tr:hover { background: #F6FAFB; }
 .flash {
   padding: .8rem 1rem .8rem 1.1rem; border-radius: var(--radius-sm); margin-bottom: var(--gap);
   border: 1px solid var(--border); border-left: 4px solid var(--teal); background: var(--surface);
-  box-shadow: var(--shadow-sm); animation: rise-in var(--med) var(--ease) backwards;
+  box-shadow: var(--shadow-sm); animation: rise-in var(--med) var(--ease) backwards; overflow-wrap: anywhere;
 }
 .flash-success { border-left-color: var(--ok); background: var(--ok-soft); }
 .flash-error { border-left-color: var(--danger); background: var(--danger-soft); }

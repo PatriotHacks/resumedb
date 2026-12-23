@@ -244,3 +244,32 @@ def test_ai_gets_the_same_section_and_degree_rules(monkeypatch):
     system = seen[0]["system"]
     assert "responsibilities" in system and "education_equivalent" in system
     assert "equivalent experience" in next(p for p in seen if "Candidates" in p["messages"][0]["content"])["system"]
+
+
+ONE_LINE = "Senior Python backend engineer. Must have: Django, PostgreSQL, AWS. 5+ years of experience. Nice to have: Kubernetes."
+
+
+def test_labels_on_one_line_are_read_like_separate_sections():
+    one = extract_requirements(ONE_LINE)
+    split = extract_requirements(ONE_LINE.replace(" Must", "\nMust").replace(" Nice", "\nNice"))
+    assert one == split
+    assert one.must_have_skills == ["Django", "PostgreSQL", "AWS"] and "Kubernetes" in one.nice_to_have_skills
+    assert one.min_years == 5 and one.years_required
+
+
+@pytest.mark.parametrize("text, must, nice", [
+    ("Nice to have: Kubernetes. Must have: Django", ["Django"], ["Kubernetes"]),
+    ("Required skills: Django, Docker; preferred skills: Kubernetes", ["Django", "Docker"], ["Kubernetes"]),
+    ("Must-have: Django, nice-to-have: Kubernetes", ["Django"], ["Kubernetes"]),
+    # Without a label and a colon the words are part of the sentence, as before.
+    ("Must have: Django", ["Django"], []),
+    ("Django, preferred", [], ["Django"]),
+])
+def test_inline_label_boundaries(text, must, nice):
+    req = extract_requirements(text)
+    assert (req.must_have_skills, req.nice_to_have_skills) == (must, nice)
+
+
+def test_the_example_in_the_job_box_is_the_one_line_form(client):
+    as_role(client, "recruiter")
+    assert ONE_LINE in client.get("/recruiter/match/").get_data(as_text=True)

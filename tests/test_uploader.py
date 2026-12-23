@@ -161,3 +161,10 @@ def test_admin_is_allowed(client, store):
     assert client.get("/upload/").status_code == 200
     assert post_upload(client).status_code == 302
     assert uploads_for(store, "casey@example.com")
+
+
+def test_error_messages_are_announced_as_alerts_and_others_politely(uploader):
+    page = post_upload(uploader, email="not-an-email").get_data(as_text=True)
+    assert '<div class="flash flash-error" role="alert">' in page
+    page = uploader.get(post_upload(uploader).location).get_data(as_text=True)
+    assert '<div class="flash flash-success" role="status">' in page

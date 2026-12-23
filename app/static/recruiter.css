@@ -19,6 +19,7 @@
 }
 .resume-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
 .resume-row { position: relative; padding: 1rem 1.5rem; }
+.rr-who { min-width: 0; overflow-wrap: anywhere; }
 .rec-name { font-weight: 700; font-size: 1.02rem; color: var(--navy); text-decoration: none; }
 .rec-name:hover { color: var(--teal-ink); text-decoration: underline; }
 /* Stretched link: makes the whole card clickable (touch-friendly). */
@@ -62,7 +63,7 @@
   background: linear-gradient(135deg, var(--teal-light), var(--teal) 60%, var(--navy)); color: #fff;
   box-shadow: var(--shadow-sm);
 }
-.rec-profile-title { flex: 1 1 14rem; min-width: 0; }
+.rec-profile-title { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .rec-profile-title h1 { margin: 0; }
 .rec-headline { margin: .2rem 0 0; color: var(--muted); font-weight: 500; }
 .rec-profile h2 { margin-top: 0; }

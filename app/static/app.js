@@ -251,7 +251,8 @@
       total += f.size;
       if (f.size > input.dataset.maxFileMb * MB) problem = f.name + " is over " + input.dataset.maxFileMb + " MB.";
     });
-    if (total >= input.dataset.maxBatchMb * MB) problem = "These files are over " + input.dataset.maxBatchMb + " MB together.";
+    // Not ">": the server's limit also counts the rest of the form, so a full 50 MB of files never fits.
+    if (total >= input.dataset.maxBatchMb * MB) problem = "These files must be under " + input.dataset.maxBatchMb + " MB together.";
     if (files.length > input.dataset.maxFiles) problem = "Please choose at most " + input.dataset.maxFiles + " files.";
     input.setCustomValidity(problem);
     out.textContent = problem || (files.length ? files.length + (files.length === 1 ? " file" : " files") + " selected (" + formatSize(total) + ")" : "");

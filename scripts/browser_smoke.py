@@ -95,6 +95,27 @@ def main():
         check(form_width <= 320 and result_width <= 320 and not bulk_errors,
               f"bulk form and results fit a 320 px screen (page widths {form_width}, {result_width}), no page errors {bulk_errors[:2]}")
 
+        # A real file on disk: browsers send its contents again on reload, but not those of the in-memory files above.
+        page.goto(base + "/upload/bulk")
+        on_disk = os.path.join(data_dir, "dana.pdf")
+        with open(on_disk, "wb") as f:
+            f.write(make_pdf(TEXT.replace("Vera", "Dana").replace("9999", "6666")))
+        page.set_input_files("#resumes", on_disk)
+        page.get_by_label("Full name").fill("Dana Viewer")
+        page.get_by_label("Email").fill("dana@example.com")
+        page.click("button[type=submit]")
+        page.wait_for_selector(".up-results")
+        first = page.locator(".up-status").all_inner_texts()
+        page.reload()
+        again = page.locator(".up-status").all_inner_texts()
+        check(first == ["Stored"] and again == ["Duplicate"], f"reloading bulk results stores nothing twice {first} {again}")
+        page.goto(base + "/upload/bulk")
+        page.evaluate("""() => { const d = new DataTransfer(), i = document.getElementById("resumes");
+          for (let n = 0; n < 5; n++) d.items.add(new File([new Uint8Array(10 * 1024 * 1024)], n + ".pdf"));
+          i.files = d.files; i.dispatchEvent(new Event("change")); }""")
+        check("must be under 50 MB together" in page.inner_text("#resumes-chosen")
+              and not page.evaluate("document.getElementById('resumes').checkValidity()"), "exactly 50 MB is stopped with a correct message")
+
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         switch_role(ctx, base, "recruiter")
         pg = ctx.new_page()
@@ -251,6 +272,33 @@ def main():
         width = npg.evaluate("document.documentElement.scrollWidth")
         cards = npg.locator(".match-card").count()
         check(cards > 0 and width <= 320, f"job match results ({cards} cards) fit a 320 px screen (page width {width})")
+
+        # Long unbroken names, emails, headlines and file names wrap instead of widening the page.
+        def overflows(tab):
+            over = []
+            for w in (320, 375, 768, 1024):
+                tab.set_viewport_size({"width": w, "height": 700})
+                over += [w] if tab.evaluate("document.documentElement.scrollWidth") > w else []
+            return over
+        page.goto(base + "/upload/")
+        page.set_input_files("#resume", files={"name": "f" * 120 + ".pdf", "mimeType": octet,
+                                               "buffer": make_pdf(TEXT.replace("Vera", "Lena").replace("9999", "5555"))})
+        page.fill("#name", "Longname" * 10)
+        page.fill("#email", "longmail" * 7 + "@" + "example" * 5 + ".com")
+        page.fill("#headline", "Headline" * 12)
+        page.click("button[type=submit]")
+        page.wait_for_url("**/upload/done")
+        wide = {"confirmation": overflows(page)}
+        npg.goto(base + "/recruiter/")
+        wide["library"] = overflows(npg)
+        npg.locator(".rec-name", has_text="Longname").click()
+        npg.wait_for_url("**/recruiter/resumes/**")
+        wide["profile"] = overflows(npg)
+        npg.locator(".rec-delete summary").click()
+        npg.locator(".rec-delete button[type=submit]").click()
+        npg.locator(".flash-success", has_text="Longname").wait_for()
+        wide["deleted message"] = overflows(npg)
+        check(not any(wide.values()), f"long names and file names fit at 320 to 1024 px (too wide at: {wide})")
         browser.close()
     server.shutdown()
     return 1 if failures else 0

@@ -163,7 +163,7 @@ def create_app(test_config: dict = None) -> Flask:
         limit = request.max_content_length // (1024 * 1024)
         if request.endpoint == "uploader.bulk":
             return _error_page(413, "That batch is too large",
-                               f"The files in one batch can be at most {limit} MB together. Nothing was stored. "
+                               f"The files in one batch must be under {limit} MB together. Nothing was stored. "
                                "Please upload them in smaller batches.")
         return _error_page(413, "That file is too large",
                            f"Files can be at most {limit} MB. Please choose a smaller file, or save it as a "

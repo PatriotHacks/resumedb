@@ -495,7 +495,7 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Input | Limit |
 |---|---|
 | Any request body (uploads) | 10 MB (413 page), except a bulk upload |
-| Bulk upload | 20 files, 10 MB each, 50 MB together; no new file is started after 60 seconds (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
+| Bulk upload | 20 files, 10 MB each, under 50 MB together; no new file is started after 60 seconds (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
 | Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
 | Uploaded files | type, pages, text and unpacked-size limits above; file name 255 characters |
 | Names / emails / headline | 120 / 254 / 120 characters |
