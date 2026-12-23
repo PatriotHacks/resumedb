@@ -127,6 +127,47 @@ def test_a_waived_skill_is_not_a_requirement(line, must, nice):
     assert (sorted(found[0]), sorted(found[1])) == (must, nice)
 
 
+ASKED = ["required", "needed", "necessary", "mandatory", "essential", "expected", "strictly mandatory", "a must", "preferred"]
+
+
+@pytest.mark.parametrize("asked", ASKED)
+@pytest.mark.parametrize("linked", ["", " or preferred", ", nor is it preferred"])
+@pytest.mark.parametrize("names", ["neither Docker nor Kubernetes", "no Docker or Kubernetes", "neither Docker, Kubernetes nor Terraform"])
+def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
+    assert read(f"Python required; {names} is {asked}{linked}") == (["Python"], [])
+    assert read(f"{names} is {asked}{linked}, but Python is essential") == (["Python"], [])
+
+
+@pytest.mark.parametrize("line, must", [
+    ("Python required; no Docker, Kubernetes or Terraform is mandatory or preferred", ["Python"]),
+    ("Python required; no Docker or Kubernetes mandatory", ["Python"]),
+    ("Python required; Docker or Kubernetes, neither is mandatory", ["Python"]),
+    # a waiver that names its own subject says nothing about the items around it
+    ("Python, no degree required", ["Python"]),
+    ("Python, no degree essential", ["Python"]),
+    ("Python and SQL skills. No degree required.", ["Python", "SQL"]),
+    ("Python (no degree required), SQL", ["Python", "SQL"]),
+    ("Python, neither Docker nor Kubernetes is mandatory", ["Python"]),
+    ("No Docker needed, Python, SQL", ["Python", "SQL"]),
+    ("Python, no need for Docker", ["Python"]),
+    # without one of its own it is still about the items before it
+    ("Python, SQL, neither required", []),
+    ("Python, SQL, no longer required", []),
+    ("Python, Docker not required", []),
+    # "no" that waives nothing
+    ("Ability to write Python with no supervision is essential", ["Python"]),
+    ("Ability to write Python with little to no supervision is mandatory", ["Python"]),
+    ("There is no doubt that Python is essential", ["Python"]),
+    ("There are no other mandatory skills beyond Python", ["Python"]),
+    ("There is no substitute for essential Python skills", ["Python"]),
+    ("No sponsorship: Python is essential", ["Python"]),
+    ("There is no dress code here so Python is essential", ["Python"]),
+    ("No travel, Python or SQL essential", ["Python or SQL"]),
+])
+def test_a_waiver_covers_only_what_it_names(line, must):
+    assert read(line) == (must, [])
+
+
 def test_waivers_reach_only_their_own_lines():
     text = "Engineer\nRequirements\n- Excel\n{}\n- Python"
     for label in ("Not required: Docker", "Cover letter not required", "- Docker is not required"):
@@ -190,7 +231,8 @@ def ranked(job, *skills):
 
 
 def test_only_the_actual_requirement_decides_the_order():
-    assert [n for n, _ in ranked(WAIVER_JOB, "Docker, Kubernetes", "Python")] == ["Python"]
+    for job in (WAIVER_JOB, "Python required; neither Docker nor Kubernetes is mandatory or preferred", "Python, no Docker or Kubernetes essential"):
+        assert [n for n, _ in ranked(job, "Docker, Kubernetes", "Python")] == ["Python"]
     for sep in (";", ",", "\u2014"):
         assert ranked(f"Python required{sep}Docker preferred", "Docker", "Python") == [("Python", 75.0), ("Docker", 25.0)]
 
@@ -246,6 +288,9 @@ def test_ai_groups_lose_their_waived_options(groups, kept):
     ("Python required; Docker is not required", ["Python or Docker"]),                    # F5d
     ("Python required; Docker is neither mandatory nor preferred", ["Python", "Docker"]),  # F5a
     ("Not required: Docker; Python required", ["Python", "Docker"]),                       # F5c
+    ("Python required; neither Docker nor Kubernetes is mandatory or preferred", ["Python", "Docker", "Kubernetes"]),
+    ("Python required; no Docker or Kubernetes is essential or preferred", ["Python", "Docker or Kubernetes"]),
+    ("Python, no Docker mandatory", ["Python", "Docker"]),
 ])
 def test_ai_gives_no_credit_for_a_waived_skill(monkeypatch, job, returned):
     simulate_ai(monkeypatch, returned)
@@ -274,7 +319,8 @@ def test_ai_does_not_bring_back_a_waived_certification_or_degree():
                                   "Python preferred; " * 11_000, "not " * 45_000 + "required Python optional", "(" * 190_000 + "Python optional",
                                   "Docker not required," * 9_000, "no Docker, " * 18_000 + "or Python", "no " * 60_000 + "required", "not " * 45_000,
                                   "preferred work " * 13_000, "Python required\u2014" * 12_000, "required-" * 20_000 + "Python",
-                                  "not required" + ", required" * 18_000, "neither required or " * 10_000, "Not required: " + "Docker, but " * 16_000])
+                                  "not required" + ", required" * 18_000, "neither required or " * 10_000, "Not required: " + "Docker, but " * 16_000,
+                                  "neither Docker, " * 12_000 + "nor Python is mandatory", "no Docker is " * 14_000 + "essential", "neither " * 24_000])
 def test_long_lines_stay_fast(line):
     start = time.perf_counter()
     extract_requirements("Requirements\n" + line[:200_000])
