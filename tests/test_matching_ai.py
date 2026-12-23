@@ -139,6 +139,19 @@ def test_requirement_extraction_failure_falls_back(fake_api, resumes, failure):
     assert len(calls) == 1
 
 
+def test_a_matching_warning_is_announced_as_an_alert(client, monkeypatch):
+    from app.views import matching
+
+    def warned(*args, **kw):
+        report = match_job(*args, **kw)
+        report.warning, report.fallback_code = "Something went wrong.", ""
+        return report
+    monkeypatch.setattr(matching, "match_job", warned)
+    client.post("/preview-role", data={"role": "recruiter"})
+    page = client.post("/recruiter/match/", data={"job_text": JD}).get_data(as_text=True)
+    assert '<div class="flash flash-error" role="alert">Something went wrong.</div>' in page
+
+
 def test_assessment_failure_falls_back(fake_api, resumes):
     calls, responses = fake_api
     responses += [text_reply(AI_REQUIREMENTS), text_reply("{not json")]

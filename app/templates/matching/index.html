@@ -102,7 +102,7 @@
   {% if report.job_withheld %}<div class="flash flash-info" role="status"><strong>The job description was not sent anywhere.</strong>
     It still looked like it contained personal details after contact details were removed, so no matching engine or AI saw it. Every candidate was scored by the built-in rules on this computer.</div>
   {% elif report.job_redacted %}<p class="muted match-small">Contact details in the job description (such as emails, phone numbers or addresses) were removed before matching.</p>{% endif %}
-  {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="status">{{ report.warning }}</div>{% endif %}
+  {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="alert">{{ report.warning }}</div>{% endif %}
   {% if report.engine_id == "builtin" and report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
   {% if report.engine_id == "builtin" and report.mode != "ai" and report.requirements and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
 

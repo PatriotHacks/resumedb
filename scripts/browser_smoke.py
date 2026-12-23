@@ -208,6 +208,12 @@ def main():
         pg.locator(".cmp-links a", has_text="View resume").first.click()
         pg.wait_for_selector("#resume-heading")
         check("/recruiter/resumes/" in pg.url and not errors, f"the comparison opens the resume viewer {errors[:2]}")
+        plain = browser.new_context(java_script_enabled=False)
+        switch_role(plain, base, "recruiter")
+        ppg = plain.new_page()
+        ppg.goto(pg.url)
+        check(not ppg.locator(".rec-tabs").is_visible() and ppg.locator("#panel-text").is_visible()
+              and pg.locator(".rec-tabs").is_visible(), "profile tabs show only with JavaScript; without it the resume text is still there")
         # Picks keep the order they were ticked in, across pages, shortlists, profiles and back; filters stay too.
         for i in range(60):
             store.add_resume(Resume(candidate_name=f"Fixture {i:03}", headline="Engineer", location="Port", id=f"fx{i:03}",
