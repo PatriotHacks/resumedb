@@ -172,10 +172,10 @@ create table if not exists saved_match_feedback (
   assessment  text not null check (assessment in ('', 'appropriate', 'overrated', 'underrated', 'uncertain')),
   revision    integer not null check (revision > 0),
   updated_by  text not null default '',  -- verified user id; '' = preview mode
-  updated_at  timestamptz,
+  updated_at  timestamptz,               -- null only when removed
   primary key (match_id, rank),
   foreign key (match_id, rank) references saved_match_evidence (match_id, rank) on delete cascade,
-  check (assessment <> '' or (updated_by = '' and updated_at is null))
+  check (case when assessment = '' then updated_by = '' and updated_at is null else updated_at is not null end)
 );
 
 -- Original files: create a PRIVATE storage bucket named "resumes".

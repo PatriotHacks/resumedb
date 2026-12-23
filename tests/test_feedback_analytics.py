@@ -12,8 +12,9 @@ from app.data import FeedbackChanged, NotFound
 from app.data.mock_store import MockStore
 from app.data.models import ASSESSMENTS, Feedback, Resume, SavedCandidate, SavedJob, SavedMatch
 from app.services.analytics import share, summarise
+from app.services.matching import ai
 from tests.conftest import as_role, without_save_token
-from tests.engines import Recorder
+from tests.engines import Recorder, SkillCountEngine
 
 MATCH, HISTORY, ANALYTICS = "/recruiter/match/", "/recruiter/match/history", "/recruiter/match/analytics"
 JOB_TEXT = "Backend Engineer\nMust have: Python, Docker"
@@ -310,14 +311,14 @@ def test_shares_are_honest_at_the_ends():
 
 
 def test_the_figures_add_up():
-    def cand(rank, score, resume="r", label="Scored by rules"):
-        return SavedCandidate(rank=rank, display_score=str(score), meter_value=score, resume_id=resume, source="rules", source_label=label)
+    def cand(rank, score, resume="r", source="rules"):
+        return SavedCandidate(rank=rank, display_score=str(score), meter_value=score, resume_id=resume, source=source)
     jobs = [SavedJob("Alpha", "x", id="a"), SavedJob("Beta", "x", id="b"), SavedJob("Unused", "x", id="u")]
     base = {"engine_label": "Built-in matcher", "engine_version": "1"}
     matches = [
         SavedMatch("t", id="1", job_id="a", matched_at="2026-03-01T00:00:00.000000+00:00", candidates=[cand(1, 100), cand(2, 80), cand(3, 79.99)], **base),
         SavedMatch("t", id="2", job_id="a", matched_at="2025-04-01T00:00:00.000000+00:00", candidates=[cand(1, 0), cand(2, 19.9, resume="")], **base),
-        SavedMatch("t", id="3", job_id="b", matched_at="2025-03-31T23:59:59.999999+00:00", candidates=[cand(1, 20, label="Scored by AI")], **base),
+        SavedMatch("t", id="3", job_id="b", matched_at="2025-03-31T23:59:59.999999+00:00", candidates=[cand(1, 20, source="ai")], **base),
         SavedMatch("t", id="4", job_id="gone", matched_at="2026-03-02T00:00:00.000000+00:00", candidates=[], **base)]
     feedback = [Feedback("1", 1, "overrated", 1), Feedback("1", 2, "overrated", 4), Feedback("1", 3, "", 2), Feedback("3", 1, "appropriate", 1)]
     s = summarise(jobs, matches, feedback, NOW)
@@ -335,9 +336,94 @@ def test_the_figures_add_up():
 
 
 def test_scores_of_different_versions_are_not_mixed():
-    one = [SavedCandidate(rank=1, display_score="50", meter_value=50, source_label="Scored by X")]
-    s = summarise([], [SavedMatch("t", engine_label="X", engine_version=v, candidates=one) for v in "121"], [], NOW)
-    assert [(x["version"], x["total"]) for x in s["scales"]] == [("1", 2), ("2", 1)]
+    one = [SavedCandidate(rank=1, display_score="50", meter_value=50, source="engine")]
+    s = summarise([], [SavedMatch("t", engine_id="x", engine_label="X", engine_version=v, candidates=one) for v in "121"], [], NOW)
+    assert [(x["details"], x["total"]) for x in s["scales"]] == [("X, ID x, version 1", 2), ("X, ID x, version 2", 1)]
+
+
+def tables(c):
+    """heading -> counts per score range, for each score table on the analytics page"""
+    page = text(c.get(ANALYTICS)).split('id="scores-heading"')[1].split('id="by-job"')[0]
+    found = {}
+    for part in page.split('<section class="card"')[1:]:
+        heading = " ".join(re.sub(r"<[^>]+>", " ", re.search(r"<h3.*?</h3>", part, re.S)[0]).split())
+        assert heading not in found                                       # no two tables look the same
+        found[heading] = [int(n) for n in re.findall(r'match-count"><span>(\d+)', part)]
+    return found
+
+
+def save_run(app, c):
+    r = c.post(MATCH, data={"job_text": JOB_TEXT})
+    return c.post(HISTORY, data={"result": re.search(r'name="result" value="([^"]+)"', text(r))[1]}).location.rsplit("/", 1)[1]
+
+
+def test_engines_with_the_same_name_and_version_have_separate_score_tables(app, c, store):
+    class High(SkillCountEngine):
+        engine_id, display_name, version, scores = "acme-high", "Acme", "1", (100.0, 80.0)
+
+        def match(self, request):
+            response = super().match(request)
+            for r, score in zip(response.results, self.scores):
+                r.score = score
+            return response
+
+    class Low(High):
+        engine_id, scores = "acme-low", (35.0, 20.0)
+    shown = {}
+    for engine in (High(), Low()):
+        app.config["MATCH_ENGINE"] = engine
+        match = store.get_saved_match(save_run(app, c))
+        shown[match.engine_id] = [x.display_score for x in match.candidates]
+    assert shown == {"acme-high": ["100", "80"], "acme-low": ["35", "20"]}
+    assert tables(c) == {"Scored by Acme Acme, ID acme-high, version 1": [0, 0, 0, 0, 2], "Scored by Acme Acme, ID acme-low, version 1": [0, 2, 0, 0, 0]}
+
+
+def test_ai_models_have_separate_score_tables(app, c, store, monkeypatch):
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+    credit = {"model-a": 1.0, "model-b": 0.25}
+
+    def answer(system, user, schema, **kw):                               # no network
+        if schema is ai.ASSESS_SCHEMA:
+            ids = re.findall(r'"id": "([^"]+)"', user)
+            return {"candidates": [{"label": label, "assessments": [{"id": i, "credit": credit[ai.model_name()], "evidence": "x"} for i in ids]}
+                                   for label in ("C1", "C2")]}
+        return {"title": "", "must_have_skills": ["Python", "Docker"], "nice_to_have_skills": [], "min_years": 0, "years_required": False,
+                "education_level": "none", "education_required": False, "certifications": [], "other_must_have": [], "other_nice_to_have": []}
+    monkeypatch.setattr(ai, "call_json", answer)
+    for model in credit:
+        monkeypatch.setenv("ANTHROPIC_MODEL", model)
+        assert store.get_saved_match(save_run(app, c)).method == f"AI-assisted ({model})"
+    version = store.history_snapshot()[1][0].engine_version
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "false")
+    save_run(app, c)
+    found = tables(c)
+    name = f"Built-in matcher, ID builtin, version {version}"
+    assert found.pop(f"Scored by rules {name}") and found == {
+        f"Scored by AI {name}, AI model model-a": [0, 0, 0, 0, 2], f"Scored by AI {name}, AI model model-b": [0, 2, 0, 0, 0]}
+
+
+def test_missing_provenance_is_named_not_guessed(c, store):
+    def old(source, method="", **fields):
+        store.add_saved_match(SavedMatch("t", method=method, candidates=[SavedCandidate(1, "50", 50, source=source, source_label="Scored by X")], **fields))
+    built_in = {"engine_id": "builtin", "engine_label": "Built-in matcher", "engine_version": "1"}
+    old("ai", "AI-assisted", **built_in)
+    old("ai", "AI-assisted (model-a)", **built_in)
+    old("rules", "AI-assisted (model-a)", **built_in)                      # scored by the rules in an AI run: no model
+    old("engine", engine_label="X")
+    old("")
+    assert set(tables(c)) == {
+        "Scored by AI Built-in matcher, ID builtin, version 1, AI model not recorded", "Scored by AI Built-in matcher, ID builtin, version 1, AI model model-a",
+        "Scored by rules Built-in matcher, ID builtin, version 1", "Scored by X X, ID not recorded, version not recorded",
+        "Scorer not recorded Engine not recorded, ID not recorded, version not recorded"}
+
+
+def test_a_renamed_engine_stays_one_table_under_its_latest_name():
+    def run(label, day):
+        return SavedMatch("t", engine_id="e", engine_label=label, engine_version="1", matched_at=f"2026-03-{day}T00:00:00+00:00",
+                          candidates=[SavedCandidate(1, "50", 50, source="engine")])
+    s = summarise([], [run("New", "02"), run("Old", "01")], [], NOW)
+    assert [(x["scorer"], x["total"]) for x in s["scales"]] == [("Scored by New", 2)]
 
 
 def test_the_analytics_page_shows_figures_with_their_denominators(c, store):

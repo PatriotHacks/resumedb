@@ -1,6 +1,7 @@
 """Descriptive figures about saved jobs, saved results and recruiter feedback. Nothing here is read by matching."""
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import datetime
 from typing import List
@@ -28,21 +29,37 @@ def bars(counts) -> List[dict]:
     return [{"label": label, "count": n, "share": share(n, total), "width": 100 * n / longest if longest else 0} for label, n in counts]
 
 
+def scale_of(m: SavedMatch, source: str) -> tuple:
+    """Whose scale a score is on, from what the result recorded. Names don't count: two engines can share one."""
+    model = re.fullmatch(r"AI-assisted \((.+)\)", m.method) if source == "ai" else None      # set by matching._snapshot
+    return source, m.engine_id, m.engine_version, model[1] if model else ""
+
+
+def describe_scale(scale: tuple, engine: str) -> dict:
+    """The heading of a score table. What a result didn't record is called that, never guessed."""
+    source, engine_id, version, model = scale
+    details = [engine or "Engine not recorded", f"ID {engine_id or 'not recorded'}", f"version {version or 'not recorded'}"]
+    if source == "ai":
+        details.append(f"AI model {model or 'not recorded'}")
+    scorer = {"ai": "Scored by AI", "rules": "Scored by rules", "engine": f"Scored by {engine or 'an engine'}"}.get(source, "Scorer not recorded")
+    return {"scorer": scorer, "details": ", ".join(details)}
+
+
 def summarise(jobs: List[SavedJob], matches: List[SavedMatch], feedback: List[Feedback], now: datetime) -> dict:
     """The unit is a candidate in one saved result: a resume in two results counts twice. Candidates whose resume
     was deleted can't be reviewed, so they are in the scores (which history keeps) but not in the coverage."""
     given = {(f.match_id, f.rank): f.assessment for f in feedback if f.assessment}
     titles = {j.id: j.title for j in jobs}
-    by_job, scales, months, reviews = {}, {}, Counter(), Counter()
+    by_job, scales, names, months, reviews = {}, {}, {}, Counter(), Counter()
     deleted = 0
-    for m in matches:
+    for m in sorted(matches, key=lambda m: m.matched_at):            # so that the latest name of an engine is shown
         job_id = m.job_id if m.job_id in titles else ""
         row = by_job.setdefault(job_id, {"id": job_id, "title": titles.get(job_id, ""), "results": 0, "candidates": 0, "reviews": Counter()})
         row["results"] += 1
         months[m.matched_at[:7]] += 1
         for c in m.candidates:
-            # Scores are comparable at most within one scorer and version.
-            scale = (c.source_label or ("Scored by AI" if c.source == "ai" else "Scored by rules"), m.engine_label, m.engine_version)
+            scale = scale_of(m, c.source)
+            names[scale] = m.engine_label
             scales.setdefault(scale, [0] * len(SCORE_RANGES))[min(4, max(0, int(c.meter_value // 20)))] += 1
             if not c.resume_id:
                 deleted += 1
@@ -61,7 +78,7 @@ def summarise(jobs: List[SavedJob], matches: List[SavedMatch], feedback: List[Fe
         "coverage": share(reviewed, candidates),
         "feedback": bars((label, reviews[key]) for key, label in ASSESSMENTS.items()),
         "activity": bars(activity), "outside": len(matches) - sum(n for _, n in activity),
-        "scales": [{"scorer": k[0], "engine": k[1], "version": k[2], "total": sum(v), "ranges": bars(zip(SCORE_RANGES, v))}
+        "scales": [{**describe_scale(k, names[k]), "total": sum(v), "ranges": bars(zip(SCORE_RANGES, v))}
                    for k, v in sorted(scales.items())],
         "jobs_used": sum(1 for i in by_job if i),
         # Most reviewed first; results without a saved job come last.

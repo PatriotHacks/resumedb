@@ -49,14 +49,15 @@
 
 <section class="match-gap" aria-labelledby="scores-heading">
   <h2 id="scores-heading">Scores in saved results</h2>
-  <p class="muted match-small match-feedback-hint">Scores as they were at the time of each match, one table per scorer and version because their scales differ. Even within a table, each job
+  <p class="muted match-small match-feedback-hint">Scores as they were at the time of each match, one table per scorer, engine ID, version and AI model because their scales differ. A table marked “not recorded” can mix
+    several. Even within a table, each job
     scores different requirements. A result keeps only its best candidates (at most {{ top_n }}), so this is not the spread across the library. Deleted candidates are included, since their scores stay.</p>
   {% if s.scales %}
   <div class="match-panels">
     {% for scale in s.scales %}
     <section class="card" aria-labelledby="scale-{{ loop.index }}">
-      <h3 id="scale-{{ loop.index }}" class="rec-long">{{ scale.scorer }}</h3>
-      {{ bar_table(scale.ranges, scale.engine ~ (" (version " ~ scale.version ~ ")" if scale.version else "") ~ ". Shares of " ~ scale.total ~ " scored " ~ ("candidate." if scale.total == 1 else "candidates."), "Score (%)", "Candidates") }}
+      <h3 id="scale-{{ loop.index }}" class="rec-long">{{ scale.scorer }} <span class="muted match-small">{{ scale.details }}</span></h3>
+      {{ bar_table(scale.ranges, "Shares of " ~ scale.total ~ " scored " ~ ("candidate." if scale.total == 1 else "candidates."), "Score (%)", "Candidates") }}
     </section>
     {% endfor %}
   </div>

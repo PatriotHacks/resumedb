@@ -31,11 +31,18 @@ Suggested mapping:
                        result with this id, or raise ResultDeleted if there is none. Otherwise lock the resumes and
                        the job it names (for key share) and insert. Deleting a result leaves its id in that table
   feedback          -> table `saved_match_feedback`, tied to `saved_match_evidence` so that it goes with the resume or
-                       the result. set_feedback is one transaction: lock the evidence row (for key share; none means
-                       NotFound), then insert with revision 1 on conflict do nothing, or update where revision = the
-                       one given. If no row changed, compare the stored assessment: the same is success, another is
-                       FeedbackChanged. A removal is an update to '' and never a delete, so the revision survives.
-                       The current row comes first in every case: removing what was never given stores nothing
+                       the result. The table can't check revisions, so every write goes through set_feedback, one
+                       transaction:
+                       1. Lock the evidence row (for key share). None: NotFound.
+                       2. Read the feedback row (for update). No row counts as assessment '' at revision 0.
+                       3. Stored assessment = the one asked for: change nothing and return it, whatever revision was
+                          sent. So a repeated form is harmless, and removing what was never given stores nothing.
+                       4. The revision sent is not the stored one (a missing or invalid one never is): FeedbackChanged.
+                          So a first row needs revision 0 to be sent.
+                       5. No row: insert at revision 1, on conflict do nothing; if nothing was inserted, another first
+                          answer won, so go back to 2. A row: update it to exactly the stored revision + 1.
+                       An answer sets updated_at = now() and updated_by. A removal is an update, never a delete:
+                       assessment '', updated_by '' and updated_at null, and the revision still goes up
   history_snapshot  -> one repeatable-read transaction; the analytics page needs no job or resume text, so leave
                        `description`, `job_text`, `met` and `missing` empty
   shortlists        -> tables `shortlists` (set name_key to name.casefold()) and `shortlist_members`

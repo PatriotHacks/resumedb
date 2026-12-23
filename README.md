@@ -122,7 +122,7 @@ corner to preview each role:
 - **Deleting the resume or the saved result erases the feedback.** Deleting a job keeps it. With an integrated identity, the verified
   `subject` of whoever gave it last is stored and shown until it is removed.
 - **Analytics** (Job match → Analytics) counts saved jobs, saved matching runs, reviewed candidates, coverage, feedback by type and by job,
-  saved scores by scorer and version, and saved runs by month. It counts what is saved now, so deleting something changes it. Matches that
+  saved scores by scorer, engine ID, version and AI model, and saved runs by month. It counts what is saved now, so deleting something changes it. Matches that
   nobody saved leave no record and can't be counted.
 - **These are opinions and counts, not accuracy.** People choose what to save and review, so the figures can't show how often matching is
   right. Feedback never changes a score, a saved result or future matching, and is never given to an engine or AI.

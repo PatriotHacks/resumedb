@@ -77,7 +77,10 @@ def test_feedback_goes_with_the_resume_or_the_result(db):
 def test_feedback_rules(db):
     db(FEEDBACK.format(1, "overrated", 1))
     for sql in (FEEDBACK.format(1, "underrated", 1), FEEDBACK.format(2, "great", 1), FEEDBACK.format(2, "uncertain", 0), FEEDBACK.format(9, "uncertain", 1),
-                "update saved_match_feedback set assessment = '', revision = 2, updated_by = 'user'"):
+                FEEDBACK.format(2, "uncertain", 1).replace("now()", "null"),                 # active feedback has a time
+                "update saved_match_feedback set updated_at = null",
+                "update saved_match_feedback set assessment = '', revision = 2",             # a removal keeps no time or user
+                "update saved_match_feedback set assessment = '', revision = 2, updated_at = null, updated_by = 'user'"):
         with pytest.raises(subprocess.CalledProcessError) as error:
             db(sql)
         assert "violates" in error.value.stderr

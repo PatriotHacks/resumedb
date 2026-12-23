@@ -4,7 +4,7 @@
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection) and 7A (saved jobs and matching history) are complete. Phase 7B (recruiter feedback
-and descriptive analytics) is implemented and awaiting independent review. The app is not ready for real candidate data; see "Before real
+and descriptive analytics) is implemented but not released yet. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
 ## Completed
@@ -27,11 +27,11 @@ resumes are used" in the [README](README.md).
 
 ## Upcoming
 
-**Phase 7B, recruiter feedback and descriptive analytics:** implemented, awaiting independent review. Scope:
+**Phase 7B, recruiter feedback and descriptive analytics:** implemented, not released yet. Scope:
 
 - One shared, structured assessment per candidate in a saved result: appropriate match, overrated, underrated or uncertain. No free text.
 - Feedback is erased with its resume or result; stale and simultaneous changes are refused.
-- Analytics page: totals, coverage, feedback by type and by job, saved scores by scorer, saved runs by month. Opinions, not accuracy.
+- Analytics page: totals, coverage, feedback by type and by job, saved scores by scorer, engine, version and AI model, saved runs by month. Opinions, not accuracy.
 - No change to matching, scores or engine input. Mock backend and proposed Supabase table.
 
 Later phases are not defined.
