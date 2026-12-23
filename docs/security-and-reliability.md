@@ -90,8 +90,11 @@ Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploa
 - Scores from different methods are shown in separate groups, and decimals are kept.
 - External AI needs `RESUMEDB_AI_ENABLED=true`. The fallback also needs `RESUMEDB_MATCH_FALLBACK_AI=true`.
 
-**Limits.** Python cannot stop a thread, so an engine that overruns keeps its CPU and slot until it returns. `SystemExit` raised while an
-engine is constructed, or while its result is read, is not contained. The `external` flag is a declaration. Run
+- `SystemExit` counts as an engine failure wherever engine code raises it. The validated copy of a result holds only the framework's own
+  values, so an engine's objects can't change or fail after the check.
+
+**Limits.** Python cannot stop a thread, so an engine that overruns keeps its CPU and slot until it returns. Importing and constructing
+an engine happen in the request, outside that time limit. The `external` flag is a declaration. Run
 untrusted engines in a separate process or service and enforce outbound network rules (integration guide, 6.1 and 6.2).
 
 Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tests/test_audit75_findings.py`,

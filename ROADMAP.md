@@ -28,16 +28,22 @@ resumes are used" in the [README](README.md).
 
 ## Upcoming
 
-Later phases are not defined.
+### In review
+
+| Phase | Scope | Commits |
+|---|---|---|
+| 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d` |
+
+The custom scoring algorithm itself is not part of 8A. Later phases are not defined.
 
 ### Maintenance
 
 - `Pillow` 13.0.0 has an advisory (CVE-2026-137940) and no fixed release yet. Only ReportLab uses it, to make test files; it is not part of the
   production requirements.
 - Two identical single uploads by admins at the same moment can both be stored (`app/views/uploader.py`).
-- Contract checker: its edge checks treat invalid output as an acceptable refusal, for example an unknown id returned for zero
-  candidates (`app/matching_engine/testing.py`). The website itself does validate.
-- `SystemExit` raised while an engine is constructed, or while its result is read, is not contained.
+- Importing and constructing a replacement engine has no time limit (`app/matching_engine/registry.py`).
+- A waiver in the middle of an item covers the whole item: "write Python with no supervision is required" does not count Python
+  (`app/services/matching/requirements.py`).
 - Redaction misses some formats and removes some real requirements. Prefer structural fixes to longer word lists.
 - Redaction and parsing have no hard time limit; an engine that overruns is abandoned, not stopped.
 

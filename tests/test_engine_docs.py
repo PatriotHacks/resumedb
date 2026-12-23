@@ -41,3 +41,21 @@ def test_the_quick_start_template_copy_works(tmp_path):
     finally:
         os.remove(path)
         sys.modules.pop("matchers._doc_test_engine", None)
+
+
+def test_a_class_is_built_for_every_search_and_an_instance_only_once():
+    from app.data.models import Resume
+    from app.services.matching import match_job
+    from tests.engines import SkillCountEngine
+
+    class Counted(SkillCountEngine):
+        built = 0
+
+        def __init__(self):
+            type(self).built += 1
+    people = [Resume("Avery Fake", "Avery Fake\nSKILLS\nPython\n", id="a", skills=["Python"])]
+    for engine, built in ((Counted, 2), (Counted(), 0)):                 # section 7.1
+        Counted.built = 0
+        for _ in range(2):
+            assert match_job("Python", people, engine=engine).engine_error is None
+        assert Counted.built == built

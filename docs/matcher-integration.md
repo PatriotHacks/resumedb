@@ -52,6 +52,8 @@ RESUMEDB_MATCH_ENGINE=matchers.my_engine:MyEngine flask --app app run --port 505
 python -m pytest -q
 ```
 
+Run these from the repository root. Point the setting at a class while you develop; section 7.1 says when to use an instance instead.
+
 To go back to the original matcher, unset `RESUMEDB_MATCH_ENGINE` (or set it to `builtin`).
 
 ## 3. The interface
@@ -89,6 +91,9 @@ class MyEngine(MatchEngine):
 | `text` | `str` | The resume text with personal details removed (`[redacted]` marks removals). May be empty. |
 
 Candidates are listed in a fixed order unrelated to quality, so list position tells you nothing.
+
+You get the job as text, not as the built-in matcher's list of requirements. Telling "required" from "preferred" and from "not
+required" is part of your algorithm.
 
 ### 3.2 What you return: `EngineResponse`
 
@@ -263,7 +268,7 @@ Required of you:
 - **No side effects**: do not read or write the database or files, and do not call Flask.
 - **Do not keep or log candidate text.** Logs and error messages may reach people who must not see resumes.
 - **Never crash on awkward input**: no candidates, an empty profile, very long text, non-English text. Either return
-  results or raise `MatchEngineError`.
+  results or raise `MatchEngineError`. An invalid answer is not a refusal: with no candidates, return an empty list or raise.
 - **Score only on the job's requirements.** The profiles are already redacted; do not try to infer names, gender, age,
   nationality or location from the text.
 - **Say whether you are external.** If `match()` sends job or candidate text to anything outside this Python process
@@ -291,8 +296,8 @@ unknown code becomes `engine_failed`. Still keep candidate text and secrets out 
 displayed or logged (only its class name is, see section 6.3). The framework itself may also report `invalid_output` (your answer failed validation), `ai_disabled`,
 `not_configured`, `timeout` and `busy`. **Engine failures do not produce an HTTP 500**: a class or factory that raises,
 a property that raises when read, an unreadable or wrongly typed response, `SystemExit` inside `match()`, an out-of-range
-or overflowing number: all become one of these codes, then a fallback (or a 503 page with `...FALLBACK=none`). The one
-exception is `SystemExit` raised outside `match()`, in your constructor, factory or result objects: never do that.
+or overflowing number: all become one of these codes, then a fallback (or a 503 page with `...FALLBACK=none`). `SystemExit` is
+treated the same way wherever your code raises it: on import, in a constructor, factory or property, in `match()`, or while your result is read.
 
 When an engine fails, the default behaviour is to **fall back to the built-in matcher** and show a clear panel on the
 results page ("*Your engine* could not be used: the built-in matcher was used instead. Why: ..., Reason code: ...").
@@ -417,8 +422,21 @@ Input limits the website enforces before your engine runs: the job description i
 (pasted and uploaded text together; a longer one is a 400 error on the form), and `validate_request` (at most 5,000
 candidates) is checked before every replacement-engine call.
 
+### 7.1 When your engine is created
+
+| The setting names | Created | Consequence |
+|---|---|---|
+| a class or a factory function | anew for **every search** | Nothing carries over between searches. Keep the constructor cheap |
+| an instance (`matchers.my_engine:ENGINE`, with `ENGINE = MyEngine()` in the module) | once per server process, when its module is first imported | Use this when loading data is slow. Searches share it and may call `match()` at the same time, so do not change its state there |
+
+Importing the module and creating the engine happen in the recruiter's request, **outside** the time limit and the concurrency limit of
+section 6.1, which cover `match()` only. Do no slow or blocking work there that could hang.
+
+### 7.2 Selecting it
+
 `app.config[...]` wins over the environment variable. For an engine in your own package, put the package where Python can import it
-(the repository root works: that is why `matchers/` is there). `register_engine("name", factory)` lets you select an engine by a short name.
+(the repository root works: that is why `matchers/` is there). `register_engine("name", factory)` lets you select an engine by a short name, but only if your code has called it before
+the search; nothing imports `matchers/` for you. The `package.module:Name` form needs no registration.
 A wrong setting does not crash the site: the page shows "could not be used: the built-in matcher was used instead (not_configured)".
 
 ## 8. Testing your engine
@@ -427,6 +445,11 @@ A wrong setting does not crash the site: the page shows "could not be used: the 
    `python -m app.matching_engine.check matchers.my_engine:MyEngine` runs the sample request and checks validation,
    determinism, independence from candidate order and from id values, and the edge inputs (no candidates, empty profiles,
    a very long resume, non-English text), and flags an engine that needs more than 10 seconds for the sample.
+   - It exits with 0 for PASS, 1 for a broken rule and 2 for an engine that could not be loaded, so it can run in CI.
+   - On an edge input, raising `MatchEngineError` passes. An answer the website would reject (an unknown id, a wrong type) fails.
+   - It calls `match()` eight times, with synthetic data only. It does **not** look at `RESUMEDB_AI_ENABLED`, so an external engine really
+     calls its service.
+   - PASS says nothing about quality: an engine that scores nobody passes. Your own tests must check the ranking.
 2. **In your own tests**:
    ```python
    from app.matching_engine.testing import assert_engine_conforms
