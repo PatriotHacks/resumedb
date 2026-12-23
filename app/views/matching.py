@@ -267,7 +267,7 @@ def history_save():
     match.title = match.title or first_line[:MAX_JOB_TITLE] or "Untitled job"
     match.saved_by = current_author()
     store = get_store()
-    keep_erasable(match, {r.id: r for r in store.get_resumes([c.resume_id for c in match.candidates])})
+    keep_erasable(match)
     try:
         match = store.add_saved_match(match)
     except ResultDeleted:

@@ -51,7 +51,8 @@
   {% if save_token %}
   <form class="card match-save" method="post" action="{{ url_for('matching.history_save') }}">{{ csrf_field() }}
     <input type="hidden" name="result" value="{{ save_token }}">
-    <p id="save-hint"><strong>Current result, not saved.</strong> Saving keeps a copy that every recruiter and admin can see and delete.</p>
+    <p id="save-hint"><strong>Current result, not saved.</strong> Saving keeps a copy that every recruiter and admin can see and delete.
+      {% if report.engine_id != "builtin" or report.mode == "ai" %}The written explanations are not kept, only which requirements were met.{% endif %}</p>
     <button class="btn btn-secondary" type="submit" aria-describedby="save-hint">Save this result</button>
   </form>
   {% endif %}

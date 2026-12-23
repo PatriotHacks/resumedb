@@ -119,9 +119,11 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   else, and refuses that copy.
 - **Deletion wins over history.** Saved results hold record ids, not names. The store erases a deleted resume's id and explanations from all of
   them in the same write as the delete, and checks again when a result is saved, so a page opened earlier can't bring a resume back. The rank
-  and score stay. A replacement engine can put resume text into labels, so what outlives a resume is limited to the app's own words and labels
-  made of words from the job; the same rule applies to labels repeated in other candidates' explanations. **Limit:** the free-text details an
-  engine writes about one candidate are erased with that candidate only, so an engine must not describe one candidate in another's. A deleted job only loses its link.
+  and score stay. A replacement engine or an AI sees many resumes at once and can put text from one into another's
+  explanation, which no check can detect. So nothing they write about candidates is saved: only which requirements were met, the scores and the
+  weights. A replacement engine's labels are saved only if they quote the job (or the app's own name for something in it), and its score
+  badge is "Scored by" and the engine's configured name. The built-in rules explain each candidate from that resume alone, so their explanations are
+  saved and erased with it. Code: `app/services/matching/history.py`. A deleted job only loses its link.
 - **Saved jobs and results** have no owner limits: any recruiter or admin can change or delete all of them, there is no change history or retention
   period, and preview mode records no author. Of two people editing a job at once, the last save wins.
 - **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the

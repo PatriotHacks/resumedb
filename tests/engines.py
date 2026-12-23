@@ -201,7 +201,7 @@ class BlockingEngine(SkillCountEngine):
 
 
 class LabelLeak(SkillCountEngine):
-    """Valid output, but it copies a phrase from one resume into labels, also into other candidates' results."""
+    """Valid output, but it copies a phrase from one resume into every free-text field, for every candidate."""
     engine_id = "label-leak"
     display_name = "Leaky labels"
 
@@ -210,6 +210,7 @@ class LabelLeak(SkillCountEngine):
         phrase = next(w for c in request.candidates for w in c.text.split() if w.startswith("folio-"))
         response.criteria = [Criterion("Python", "must", 12.5), Criterion(phrase, "must", 7.0), Criterion("Portfolio " + phrase, "nice", 1.0)]
         for r in response.results:
-            r.score, r.method = max(0.0, r.score - 0.75), "Checks " + phrase
-            r.missing = [MatchReason(phrase, "no " + phrase, 0.0, "nice")]
+            r.score, r.method, r.note = max(0.0, r.score - 0.75), "Checks " + phrase, "Behind the owner of " + phrase
+            r.reasons = [MatchReason("Python", "stronger than " + phrase, 0.5, "must")]        # a valid label, someone else's detail
+            r.missing = [MatchReason(phrase, "no " + phrase, 0.0, "nice"), MatchReason("Docker", "unlike " + phrase, 0.0, "must")]
         return response

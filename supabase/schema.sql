@@ -120,7 +120,7 @@ create table if not exists saved_matches (
   engine_version  text not null default '',
   method          text not null default '',
   notes           jsonb not null default '[]',
-  criteria        jsonb not null default '[]',  -- {label, importance, weight}; no label an engine may have taken from a resume
+  criteria        jsonb not null default '[]',  -- {label, importance, weight}; an engine's labels only if they quote the job
   considered      integer not null default 0,
   held_back       integer not null default 0,
   saved_by        text not null default '',
@@ -146,7 +146,8 @@ create table if not exists saved_match_candidates (
   primary key (match_id, rank)
 );
 
--- Which resume a candidate was, and the explanations that quote it: deleted with the resume. A candidate
+-- Which resume a candidate was, and the explanations that quote it: deleted with the resume. Text written by an
+-- engine or AI is never stored, because it could quote another resume (app/services/matching/history.py). A candidate
 -- without a row here is a deleted one.
 create table if not exists saved_match_evidence (
   match_id   text not null,

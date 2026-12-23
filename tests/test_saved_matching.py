@@ -11,7 +11,7 @@ from app import create_app
 from app.data import NotFound, ResultDeleted
 from app.data.mock_store import MockStore
 from app.data.models import Resume, SavedCandidate, SavedJob, SavedMatch
-from app.services.matching import keep_erasable
+from app.services.matching import ai, keep_erasable
 from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE
 from app.views import matching
 from tests.conftest import as_role
@@ -334,17 +334,48 @@ def test_labels_an_engine_took_from_a_resume_do_not_outlive_it(app, c, store, de
     saved = store.get_saved_match(path.rsplit("/", 1)[1])
     assert {x.source_label for x in saved.candidates} == {"Scored by Leaky labels"} and "Scored by Leaky labels" in past
     assert [x.resume_id for x in saved.candidates] == ["ada", "", "bo"] if ranked else ["ada", "bo"]
+    # What stays of the explanations: the verdicts, on requirements the job names.
     bo = saved.candidates[-1]
-    assert [m["requirement"] for m in bo.met] == ["Python"] and [(m["requirement"], m["importance"]) for m in bo.missing] == [("Other requirement", "nice")]
-    assert "are not kept" in past
+    assert bo.met == [{"requirement": "Python", "detail": "", "importance": "must", "partial": True}] and bo.note == ""
+    assert [(m["requirement"], m["detail"], m["importance"]) for m in bo.missing] == [("Other requirement", "", "nice"), ("Docker", "", "must")]
+    assert "not what Leaky labels wrote" in past and "don't quote the job description" in past and "(partly)" in past
 
 
-def test_a_candidates_own_words_stay_in_their_own_explanation(app, c, store):
+def test_words_from_a_candidates_own_resume_cannot_carry_a_label(app, c, store):
+    """The phrase is also in Bo's resume, so it can't be told whose it is."""
     store.add_resume(Resume(candidate_name="Cy Synth", id="cy", text="Python folio-heron", skills=["Python", "Docker"]))
+    store.add_resume(Resume(candidate_name="Di Synth", id="di", text="Python folio-heron", skills=["Python"]))
     app.config["MATCH_ENGINE"] = LabelLeak()
     path = save(c, run(c))
-    of = {x.resume_id: x for x in store.get_saved_match(path.rsplit("/", 1)[1]).candidates}
-    assert [m["requirement"] for m in of["cy"].missing] == ["folio-heron"] and "folio" not in repr((of["ada"], of["bo"]))
+    store.delete_resume("cy")
+    assert "folio-heron" not in raw(store).split('"saved_matches"')[1] and "folio-heron" not in text(c.get(path))
+
+
+@pytest.mark.parametrize("delete_first", [True, False])
+def test_what_the_ai_wrote_about_one_candidate_is_not_kept_under_another(c, store, monkeypatch, delete_first):
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+
+    def answer(system, user, schema, **kw):                     # both resumes are in one request; no network
+        if schema is ai.ASSESS_SCHEMA:
+            ids = re.findall(r'"id": "([^"]+)"', user)
+            return {"candidates": [{"label": label, "assessments": [
+                {"id": i, "credit": 0.5, "evidence": "less than the quokka builder"} for i in ids]} for label in ("C1", "C2")]}
+        return {"title": "", "must_have_skills": ["Python", "Docker"], "nice_to_have_skills": [], "min_years": 0, "years_required": False,
+                "education_level": "none", "education_required": False, "certifications": [], "other_must_have": [], "other_nice_to_have": []}
+    monkeypatch.setattr(ai, "call_json", answer)
+    page = run(c)
+    assert "less than the quokka builder" in page and "written explanations are not kept" in page
+    if delete_first:
+        store.delete_resume("ada")
+    path = save(c, page)
+    if not delete_first:
+        store.delete_resume("ada")
+    assert "quokka" not in raw(store) and "quokka" not in text(c.get(path)) and "not what the AI wrote" in text(c.get(path))
+    saved = store.get_saved_match(path.rsplit("/", 1)[1])
+    bo = next(x for x in saved.candidates if x.resume_id == "bo")
+    assert saved.method.startswith("AI-assisted") and bo.source_label == "Scored by AI" and bo.display_score == "50"
+    assert {(m["requirement"], m["partial"]) for m in bo.met} == {("Python", True), ("Docker", True)}
 
 
 def test_weights_and_fractional_scores_are_kept_as_shown(app, c, store):
@@ -361,11 +392,13 @@ def test_weights_and_fractional_scores_are_kept_as_shown(app, c, store):
     assert {"label": "Docker", "importance": "must", "weight": 3.0} in rules.criteria
 
 
-def test_labels_in_the_apps_own_spelling_are_kept():
-    m = SavedMatch("x", "Must have: postgres, C++. 5+ years of experience", engine_id="other", engine_label="Other",
-                   criteria=[{"label": label, "importance": "", "weight": None} for label in ("PostgreSQL", "C++ (must)", "5+ years", "Heron", "")])
-    keep_erasable(m, {})
-    assert [x["label"] for x in m.criteria] == ["PostgreSQL", "C++ (must)", "5+ years", ""]
+def test_only_labels_that_quote_the_job_are_kept():
+    labels = {"PostgreSQL": True, "(C++)": True, "5+ years of experience": True, "REST APIs": True,           # as written, or the app's name for it
+              "Heron": False, "": False, "()": False, "C++ APIs": False, "apis lisbon": False, "Rest": True, "isbon": False}
+    m = SavedMatch("x", "Must have: postgres, C++, REST APIs.\nLisbon office. 5+ years of experience", engine_id="other", engine_label="Other",
+                   criteria=[{"label": label, "importance": "", "weight": None} for label in labels])
+    keep_erasable(m)
+    assert [x["label"] for x in m.criteria] == [label for label, kept in labels.items() if kept]
 
 
 # ---- search, pages, access, storage ----------------------------------------------------------------------------

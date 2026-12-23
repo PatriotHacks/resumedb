@@ -49,8 +49,8 @@
         <ul class="match-met" aria-label="Requirements met">
           {% for r in m.met %}
           <li><span class="match-icon {{ 'match-partial' if r.partial else 'match-ok' }}" aria-hidden="true">{{ "◐" if r.partial else "✓" }}</span>
-            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.partial %} <span class="muted">(partly)</span>{% endif %}
-            — <span class="muted">{{ r.detail }}</span></li>
+            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.partial %} <span class="muted">(partly)</span>{% endif %}{% if r.detail %}
+            — <span class="muted">{{ r.detail }}</span>{% endif %}</li>
           {% endfor %}
         </ul>
         {% endif %}
@@ -58,8 +58,8 @@
         <ul class="match-missing" aria-label="Requirements missing">
           {% for r in m.missing %}
           <li><span class="match-icon match-no" aria-hidden="true">✗</span>
-            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}
-            — <span class="muted">{{ r.detail }}</span></li>
+            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.detail %}
+            — <span class="muted">{{ r.detail }}</span>{% endif %}</li>
           {% endfor %}
         </ul>
         {% endif %}

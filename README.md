@@ -97,9 +97,12 @@ corner to preview each role:
 - **Saved jobs** (Job match → Saved jobs): a title and a description that can be edited, deleted and matched again without pasting. The
   title is only a label; matching reads the description.
 - **Results are kept only when someone presses "Save this result"**, within 12 hours of the match. A saved result records when it was
-  matched and saved, the job title and text, the engine with its version, the scores and the explanations. It is never recalculated, and its
-  page says that it is a past result. A replacement engine's own summary and
-  notes are not kept, nor are labels of its own that aren't in the job description, because it may have taken them from a resume.
+  matched and saved, the job title and text, the engine with its version, the scores, the weights and which requirements each candidate
+  met. It is never recalculated, and its page says that it is a past result.
+- **Left out of saved results on purpose:** what an AI or a replacement engine wrote about a candidate. These see many resumes at once, so
+  that text could mention someone else and stay after their resume is deleted. The current results page shows it; the saved result doesn't.
+  Explanations by the built-in rules are kept in full. A replacement engine's summary and notes are left out too, and so
+  are its requirement labels unless they quote the job description.
 - **Contact details are removed** from the job text kept with a result, as they are before matching. A saved job itself is stored as typed.
 - **Deleting a saved result** is final: a copy of it from a page that is still open can't be saved again.
 - **Deleting a resume** erases its link and explanations from every saved result; only "Deleted candidate" with the rank and score stays.

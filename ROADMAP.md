@@ -29,7 +29,7 @@ candidate data; see "Before real resumes are used" in the [README](README.md).
 **Phase 7A, saved jobs and matching history:** implemented, awaiting independent review. Scope:
 
 - Saved job descriptions: create, view, edit, delete, search, and reuse for matching.
-- Matching history: results saved on request with times, engine, scores and explanations, marked as past results; view, search, delete.
+- Matching history: results saved on request with times, engine, scores and requirements met, marked as past results; view, search, delete.
 - Deleted resumes are erased from saved results; results outlive deleted jobs.
 - Storage in the mock backend and proposed Supabase tables. Shared by all recruiters and admins until identity is integrated.
 

@@ -173,7 +173,7 @@ class SavedCandidate:
     source: str = ""
     source_label: str = ""                       # stays after a delete, so never an engine's own words
     note: str = ""
-    met: List[dict] = field(default_factory=list)       # {requirement, detail, importance, partial}
+    met: List[dict] = field(default_factory=list)       # {requirement, detail, importance, partial}; detail is "" unless scored by the rules
     missing: List[dict] = field(default_factory=list)
 
     def forget(self) -> None:
