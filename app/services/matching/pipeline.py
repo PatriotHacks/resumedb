@@ -131,7 +131,7 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5, engine: Opti
         engine_error = None
     except MatchEngineError as exc:                       # misconfigured: treat like any engine failure
         engine, engine_error = None, exc
-    except Exception:                                      # defensive: only the above should be raised
+    except ENGINE_FAILURES:                                # such as an engine object that can't even be compared with a setting
         engine, engine_error = None, MatchEngineError(ERROR_TEXT["not_configured"], "not_configured")
     if engine_error is not None:
         _log_failure("unconfigured", None, engine_error, None, 0)

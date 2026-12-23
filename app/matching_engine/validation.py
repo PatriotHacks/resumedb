@@ -55,8 +55,11 @@ def _number(value, what: str) -> float:
     return value
 
 
-def _own(value, allowed):
-    """The framework's own copy of a value already checked against `allowed`: an engine's object could change or raise later."""
+def _own(value, allowed, message: str):
+    """The framework's own copy of a value that must be one of `allowed`: an engine's object could change or raise later.
+    For the same reason every attribute of a response is read only once below."""
+    if value not in allowed:
+        raise EngineOutputError(message)
     return allowed[allowed.index(value)]
 
 
@@ -91,15 +94,13 @@ def _reasons(items, what: str) -> List[MatchReason]:
         requirement = clean_text(r.requirement, MAX_REQUIREMENT_CHARS, f"{what} requirement")
         if not requirement:
             raise EngineOutputError(f"{what} requirement can't be empty")
-        credit: Optional[float] = None
-        if r.credit is not None:
-            credit = _number(r.credit, f"{what} credit")
+        credit: Optional[float] = r.credit
+        if credit is not None:
+            credit = _number(credit, f"{what} credit")
             if not 0.0 <= credit <= 1.0:
                 raise EngineOutputError(f"{what} credit must be between 0 and 1")
-        if r.importance not in IMPORTANCES:
-            raise EngineOutputError(f"{what} importance must be 'must', 'nice' or None")
-        out.append(MatchReason(requirement, clean_text(r.detail, MAX_DETAIL_CHARS, f"{what} detail"), credit,
-                               _own(r.importance, IMPORTANCES)))
+        importance = _own(r.importance, IMPORTANCES, f"{what} importance must be 'must', 'nice' or None")
+        out.append(MatchReason(requirement, clean_text(r.detail, MAX_DETAIL_CHARS, f"{what} detail"), credit, importance))
     return out
 
 
@@ -107,15 +108,15 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
     """Return a cleaned copy of `response`, or raise EngineOutputError."""
     if not isinstance(response, EngineResponse):
         raise EngineOutputError("match() must return an EngineResponse")
-    if not isinstance(response.results, (list, tuple)):
+    results = response.results
+    if not isinstance(results, (list, tuple)):
         raise EngineOutputError("results must be a list")
-    if response.ranking not in RANKINGS:
-        raise EngineOutputError("ranking must be 'by_score' or 'as_given'")
-    if len(response.results) > len(request.candidates):
+    ranking = _own(response.ranking, RANKINGS, "ranking must be 'by_score' or 'as_given'")
+    if len(results) > len(request.candidates):
         raise EngineOutputError("more results than candidates")
     allowed = {c.candidate_id: c.candidate_id for c in request.candidates}       # -> the request's own id
     seen, cleaned = set(), []
-    for r in response.results:
+    for r in results:
         if not isinstance(r, CandidateResult):
             raise EngineOutputError("results entries must be CandidateResult objects")
         candidate_id = r.candidate_id
@@ -132,28 +133,27 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
             candidate_id=candidate_id, score=score,
             reasons=_reasons(r.reasons, "reasons"), missing=_reasons(r.missing, "missing"),
             method=clean_text(r.method, 60, "method"), note=clean_text(r.note, MAX_NOTE_CHARS, "note")))
-    if response.ranking == "by_score":
+    if ranking == "by_score":
         for a, b in zip(cleaned, cleaned[1:]):
             if b.score > a.score + SCORE_TOLERANCE:
                 raise EngineOutputError("results are not in best-first order by score "
                                         "(sort them, or return ranking='as_given')")
-    notes = response.notes if isinstance(response.notes, (list, tuple)) else None
-    if notes is None or len(notes) > MAX_NOTES:
+    notes = response.notes
+    if not isinstance(notes, (list, tuple)) or len(notes) > MAX_NOTES:
         raise EngineOutputError(f"notes must be a list of at most {MAX_NOTES} items")
-    criteria = response.criteria if isinstance(response.criteria, (list, tuple)) else None
-    if criteria is None or len(criteria) > MAX_CRITERIA:
+    criteria = response.criteria
+    if not isinstance(criteria, (list, tuple)) or len(criteria) > MAX_CRITERIA:
         raise EngineOutputError(f"criteria must be a list of at most {MAX_CRITERIA} items")
     clean_criteria = []
     for c in criteria:
         if not isinstance(c, Criterion):
             raise EngineOutputError("criteria entries must be Criterion objects")
-        if c.importance not in IMPORTANCES:
-            raise EngineOutputError("criterion importance must be 'must', 'nice' or None")
-        weight = None if c.weight is None else _number(c.weight, "criterion weight")
-        clean_criteria.append(Criterion(clean_text(c.label, MAX_REQUIREMENT_CHARS, "criterion label"),
-                                        _own(c.importance, IMPORTANCES), weight))
+        importance = _own(c.importance, IMPORTANCES, "criterion importance must be 'must', 'nice' or None")
+        weight = c.weight
+        weight = None if weight is None else _number(weight, "criterion weight")
+        clean_criteria.append(Criterion(clean_text(c.label, MAX_REQUIREMENT_CHARS, "criterion label"), importance, weight))
+    extras = response.extras
     return EngineResponse(
         results=cleaned, summary=clean_text(response.summary, MAX_NOTE_CHARS, "summary"),
-        notes=[clean_text(n, MAX_NOTE_CHARS, "note") for n in notes if clean_text(n, MAX_NOTE_CHARS, "note")],
-        criteria=clean_criteria, ranking=_own(response.ranking, RANKINGS),
-        extras=response.extras if isinstance(response.extras, dict) else {})
+        notes=[note for note in (clean_text(n, MAX_NOTE_CHARS, "note") for n in notes) if note],
+        criteria=clean_criteria, ranking=ranking, extras=extras if isinstance(extras, dict) else {})

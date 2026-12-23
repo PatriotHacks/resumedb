@@ -45,34 +45,40 @@ def is_reserved_label(text: str) -> bool:
     return re.sub(r"[^a-z]", "", str(text).casefold()) in _RESERVED_LABELS
 
 
+def _plain(value):
+    """`value` as an exact str, or None if it isn't text. str() may run an engine's own code and return its own type."""
+    return str.__str__(str(value)) if isinstance(value, str) else None
+
+
 def engine_info(engine) -> EngineInfo:
     """Read and validate an engine's attributes, or raise MatchEngineError('not_configured').
-    An attribute that raises when read (a broken property) is a configuration error, never a crash."""
-    try:
-        match = getattr(engine, "match", None)
-        engine_id = getattr(engine, "engine_id", None)
-        display_name = getattr(engine, "display_name", None)
+    An attribute that raises when read or converted (a broken property or text type) is a configuration error, never a crash."""
+    try:                                     # everything that can run the engine's own code; below are only plain values
+        match = callable(getattr(engine, "match", None))
+        engine_id = _plain(getattr(engine, "engine_id", None))
+        display_name = _plain(getattr(engine, "display_name", None))
         external = getattr(engine, "external", None)
-        version = getattr(engine, "version", "")
+        external = external if external is True or external is False else None
+        version = _plain(getattr(engine, "version", ""))
     except ENGINE_FAILURES as exc:
         raise MatchEngineError(f"the matching engine's settings could not be read ({type(exc).__name__})",
                                "not_configured") from None
 
     def bad(message):
         raise MatchEngineError(message, "not_configured")
-    if not callable(match):
+    if not match:
         bad("the configured matching engine has no match() method")
-    if not isinstance(engine_id, str) or not _SLUG.match(engine_id):
+    if engine_id is None or not _SLUG.match(engine_id):
         bad("engine_id must be a short lowercase slug such as 'skills-v2'")
-    if not isinstance(display_name, str) or not display_name.strip():
+    if not display_name or not display_name.strip():
         bad("the engine needs a display_name")
-    if not isinstance(external, bool):
+    if external is None:
         bad("the engine must set external to True or False")
-    if not isinstance(version, str):
+    if version is None:
         bad("the engine's version must be text, such as '1.0'")
     if not _is_builtin(engine) and (engine_id in RESERVED_IDS or is_reserved_label(display_name)):
         bad("this engine_id or display_name is reserved for the built-in matcher")
-    return EngineInfo(str(engine_id), str(display_name)[:80], str(version)[:40], external)
+    return EngineInfo(engine_id, display_name[:80], version[:40], external)
 
 
 def _is_builtin(engine) -> bool:

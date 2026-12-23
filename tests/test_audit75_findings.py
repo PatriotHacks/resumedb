@@ -163,6 +163,8 @@ FAILING = {
     "SystemExit in the constructor": lambda: "tests.engines:ExitingConstructor",
     "SystemExit in the factory": lambda: "tests.engines:exiting_factory",
     "SystemExit in a property": lambda: engines.ExitingProperty(),
+    "SystemExit in a label": lambda: engines.ExitingLabel(),
+    "SystemExit in a comparison": lambda: engines.ExitingComparison(),
     "SystemExit on import": lambda: "tests.exits_on_import:Engine",
     "SystemExit in a result": lambda: engines.ExitingWhenRead(),
     "wrong return type": lambda: engines.make("wrong_type"),
@@ -217,6 +219,13 @@ def test_a_result_that_changes_after_validation_cannot_change_the_page(tmp_path)
     app, c = client_with(tmp_path, engines.MovingEngine())
     resp, page = post(c)
     assert resp.status_code == 200 and "Matched with Moving result" in page and page.count('class="card match-card"') == 1
+
+
+def test_the_order_that_was_checked_is_the_one_the_page_names(tmp_path):
+    app, c = client_with(tmp_path, engines.ChangingRankingEngine())
+    resp, page = post(c)
+    assert resp.status_code == 200 and "in the engine&#39;s own order" in page
+    assert page.index("20%") < page.index("90%")
 
 
 def test_a_registered_factory_that_raises_is_a_configuration_error(tmp_path):

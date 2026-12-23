@@ -8,12 +8,13 @@ import pytest
 from app.matching_engine import (CandidateResult, Criterion, EngineOutputError, MatchEngineError, MatchReason, MatchRequest, check_engine, load_engine,
                                  register_engine, validate_request, validate_response)
 from app.matching_engine.check import main as check_main
+from app.matching_engine.registry import engine_info
 from app.matching_engine.sample_data import CANDIDATES, EXAMPLE_REQUEST, EXAMPLE_RESPONSE, JOB_TEXT
 from app.matching_engine.template_engine import TemplateMatchEngine
 from app.matching_engine.testing import assert_engine_conforms, run_contract_checks
 from app.matching_engine.types import EngineResponse
 from app.services.matching.builtin_engine import BuiltinEngine
-from tests.engines import ExternalEngine, SkillCountEngine, make
+from tests.engines import ChangingRankingEngine, ExternalEngine, SkillCountEngine, make
 
 
 @pytest.fixture(autouse=True)
@@ -140,12 +141,46 @@ def test_the_checker_does_not_take_an_invalid_answer_for_a_refusal(edge, answer)
 @pytest.mark.parametrize("spec, status, shown", [
     ("tests.engines:SystemExitEngine", 1, "raised SystemExit"), ("tests.engines:ExitingWhenRead", 1, "raised SystemExit"),
     ("tests.engines:ExitingConstructor", 2, "SystemExit"), ("tests.engines:exiting_factory", 2, "SystemExit"),
-    ("tests.engines:ExitingProperty", 2, "SystemExit"), ("tests.exits_on_import:Engine", 2, "SystemExit"),
+    ("tests.engines:ExitingProperty", 2, "SystemExit"), ("tests.engines:ExitingLabel", 2, "SystemExit"),
+    ("tests.exits_on_import:Engine", 2, "SystemExit"),
 ])
 def test_an_engine_that_exits_fails_the_checker(capsys, spec, status, shown):
     assert check_main([spec]) == status
     out = capsys.readouterr().out
     assert out.startswith("FAIL") and shown in out
+
+
+def labelled(attribute, convert, raw="text"):
+    class Label(str):
+        def __str__(self):
+            return convert()
+    return type("Labelled", (SkillCountEngine,), {attribute: Label(raw)})()
+
+
+@pytest.mark.parametrize("attribute", ["engine_id", "display_name", "version"])
+def test_an_engine_text_that_fails_when_converted_is_a_configuration_error(attribute):
+    def raising(error):
+        def convert():
+            raise error
+        return convert
+    for error in (SystemExit(0), RuntimeError("private")):
+        engine = labelled(attribute, raising(error))
+        with pytest.raises(MatchEngineError) as err:
+            engine_info(engine)
+        assert err.value.code == "not_configured" and "private" not in err.value.message
+        assert run_contract_checks(engine)[0].startswith("not a usable engine")
+    with pytest.raises(KeyboardInterrupt):
+        engine_info(labelled(attribute, raising(KeyboardInterrupt())))
+
+
+def test_engine_attributes_are_checked_as_they_are_used():
+    class Sneaky(str):
+        def __getitem__(self, key):
+            raise SystemExit(0)
+    info = engine_info(labelled("display_name", lambda: Sneaky("Plain label")))
+    assert info.display_name == "Plain label" and type(info.display_name) is str
+    with pytest.raises(MatchEngineError):                              # looks harmless, but would be used as "builtin"
+        engine_info(labelled("engine_id", lambda: "builtin", raw="harmless"))
 
 
 @pytest.mark.parametrize("call", range(8))
@@ -161,6 +196,31 @@ def test_an_exit_on_any_call_is_reported(call):
     engine = Late()
     problems = run_contract_checks(engine)
     assert len(problems) == 1 and "SystemExit" in problems[0] and engine.calls == (8 if call else 1)
+
+
+def test_every_attribute_of_a_response_is_read_once():
+    reads = {}
+
+    def counted(cls):
+        def read(self, name):
+            if name in cls.__dataclass_fields__:
+                reads[id(self), cls.__name__, name] = reads.get((id(self), cls.__name__, name), 0) + 1
+            return object.__getattribute__(self, name)
+        return type(cls.__name__, (cls,), {"__getattribute__": read})
+    reason, result, criterion, response = map(counted, (MatchReason, CandidateResult, Criterion, EngineResponse))
+    answer = response([result("cand-0001", 50.0, [reason("Python", "listed", 1.0, "must")], [reason("SQL", "no", 0.0, "nice")])],
+                      "Summary", ["Note"], [criterion("Python", "must", 1.0)])
+    validate_response(EXAMPLE_REQUEST, answer)
+    fields = {(c.__name__, f) for c in (MatchReason, CandidateResult, Criterion, EngineResponse) for f in c.__dataclass_fields__}
+    assert {key[1:] for key in reads} == fields and set(reads.values()) == {1}
+
+
+def test_a_ranking_that_changes_is_checked_as_it_is_returned():
+    response = ChangingRankingEngine().match(EXAMPLE_REQUEST)
+    clean = validate_response(EXAMPLE_REQUEST, response)
+    assert (clean.ranking, [r.score for r in clean.results]) == ("as_given", [20.0, 90.0])
+    with pytest.raises(EngineOutputError):                             # it now says "by_score", so the order is wrong
+        validate_response(EXAMPLE_REQUEST, response)
 
 
 def test_validated_results_hold_no_objects_of_the_engine():

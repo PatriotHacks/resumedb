@@ -206,6 +206,26 @@ class ExitingProperty(SkillCountEngine):
         raise SystemExit(0)
 
 
+class ExitingText(str):
+    """Text that can be read, but ends the program when it is converted."""
+
+    def __str__(self):
+        raise SystemExit(0)
+
+
+class ExitingLabel(SkillCountEngine):
+    engine_id = "exiting-label"
+    display_name = ExitingText("Exiting label")
+
+
+class ExitingComparison(SkillCountEngine):
+    engine_id = "exiting-comparison"
+    __hash__ = None
+
+    def __eq__(self, other):
+        raise SystemExit(0)
+
+
 class ExitingResult(CandidateResult):
     """Reading its reasons ends the program."""
 
@@ -245,6 +265,27 @@ class MovingEngine(SkillCountEngine):
 
     def match(self, request):
         return EngineResponse(results=[MovingResult(request.candidates[0].candidate_id, 50.0, [MatchReason("Python")])])
+
+
+class ChangingRanking(EngineResponse):
+    """Says "as_given" once and "by_score" ever after."""
+    reads = 0
+
+    @property
+    def ranking(self):
+        self.reads += 1
+        return "as_given" if self.reads == 1 else "by_score"
+
+    @ranking.setter
+    def ranking(self, value):
+        pass
+
+
+class ChangingRankingEngine(SkillCountEngine):
+    engine_id = "changing-ranking"
+
+    def match(self, request):
+        return ChangingRanking([CandidateResult(c.candidate_id, s) for c, s in zip(request.candidates, (20.0, 90.0))])
 
 
 class BlockingEngine(SkillCountEngine):
