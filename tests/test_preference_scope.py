@@ -141,6 +141,18 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
 @pytest.mark.parametrize("line, must", [
     ("Python required; no Docker, Kubernetes or Terraform is mandatory or preferred", ["Python"]),
     ("Python required; no Docker or Kubernetes mandatory", ["Python"]),
+    ("Python required; no Docker, Kubernetes nor Terraform is required", ["Python"]),
+    ("Python required; neither Docker, Kubernetes or Terraform is mandatory", ["Python"]),
+    # names with a full stop
+    ("Python required; no Node.js required", ["Python"]),
+    ("Python required; no .NET or ASP.NET required", ["Python"]),
+    ("Python required; no Node.js, Vue.js or Docker is essential", ["Python"]),
+    ("Python required; neither Docker, Node.js nor Vue.js is a must", ["Python"]),
+    ("No Python 3.12 required, SQL essential", ["SQL"]),
+    ("No travel. Python is essential", ["Python"]),
+    ("No travel.Python is essential", ["Python"]),
+    ("No travel. Python or SQL is a must", ["Python or SQL"]),
+    ("No travel, Python or SQL is a must", ["Python or SQL"]),
     ("Python required; no Docker, Kubernetes or Terraform mandatory", ["Python"]),
     ("Python required; Docker or Kubernetes, neither is mandatory", ["Python"]),
     # a waiver that names its own subject says nothing about the items around it
@@ -151,7 +163,23 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
     ("Python, neither Docker nor Kubernetes is mandatory", ["Python"]),
     ("No Docker needed, Python, SQL", ["Python", "SQL"]),
     ("Python, no need for Docker", ["Python"]),
+    ("Python, no experience required", ["Python"]),
+    ("Python and SQL, no qualifications required", ["Python", "SQL"]),
+    ("Python, neither relocation nor travel is required", ["Python"]),
+    ("Python, neither of these Docker or Kubernetes skills is required", ["Python"]),
+    ("Python, SQL, PMP, AWS Certified, neither of these certifications is required", ["Python", "SQL"]),
+    ("Python, no such degree required", ["Python"]),
     # without one of its own it is still about the items before it
+    ("Python, SQL, neither is required", []),
+    ("Python, SQL (neither of these skills is required)", []),
+    ("Python and SQL. Neither of these skills is required.", []),
+    ("Python and SQL (neither of these skills is required)", []),
+    ("Python and SQL, but neither of these skills is required", []),
+    ("Python and SQL, neither of these skills is required to apply", []),
+    ("Python and SQL, neither of these skills is required, Docker essential", ["Docker"]),
+    ("Docker required; Python and SQL, neither of these skills is required", ["Docker"]),
+    ("Python, Docker or Kubernetes, neither is required", ["Python"]),
+    ("Python, Docker, which is neither required nor preferred", ["Python"]),
     ("Python, SQL, neither required", []),
     ("Python, SQL, no longer required", []),
     ("Python, Docker not required", []),
@@ -159,6 +187,11 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
     ("Ability to write Python with no supervision is essential", ["Python"]),
     ("Ability to write Python with little to no supervision is mandatory", ["Python"]),
     ("There is no doubt that Python is essential", ["Python"]),
+    ("No less than 3 years of Python is mandatory", ["Python"]),
+    ("No fewer than 3 years of Python, Java or SQL is a must", ["Python", "Java or SQL"]),
+    ("No matter the team Python is a must", ["Python"]),
+    ("Python, SQL and Docker (in no particular order) are essential", ["Python", "SQL", "Docker"]),
+    ("Working under no supervision in Python is essential", ["Python"]),
     ("There are no other mandatory skills beyond Python", ["Python"]),
     ("There is no substitute for essential Python skills", ["Python"]),
     ("No sponsorship: Python is essential", ["Python"]),
@@ -168,6 +201,34 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
 ])
 def test_a_waiver_covers_only_what_it_names(line, must):
     assert read(line) == (must, [])
+
+
+def test_no_problem_is_not_a_waiver():
+    assert read("Python required, no problem if Docker or SQL is a plus") == (["Python"], ["Docker or SQL"])
+
+
+BACK = ["neither", "neither one", "neither skill", "neither language", "neither of them", "neither of these", "neither of these skills",
+        "neither of the two", "neither of the above", "neither of those programming languages", "neither the former nor the latter"]
+
+
+@pytest.mark.parametrize("asked", ["required", "mandatory", "a must", "preferred"])
+@pytest.mark.parametrize("subject", BACK)
+def test_a_waiver_that_refers_back_covers_the_skills_before_it(subject, asked):
+    assert read(f"Python and SQL, {subject} is {asked}") == ([], [])
+    assert read(f"Docker required; Python, SQL, {subject} is {asked}") == (["Docker"], [])
+
+
+@pytest.mark.parametrize("asked", ["required", "mandatory", "a must", "a requirement", "preferred", "desirable", "a plus", "nice to have"])
+@pytest.mark.parametrize("names", ["no Docker, Kubernetes or Terraform", "no Docker or Node.js", "neither Node.js nor Docker", "neither Docker, Node.js nor .NET"])
+def test_a_waived_list_never_earns_credit(names, asked):
+    assert read(f"Python required; {names} is {asked}") == (["Python"], [])
+
+
+def test_nobody_is_ranked_on_skills_that_a_later_reference_waives(monkeypatch):
+    job = "Python and SQL, neither of these skills is required"
+    assert ranked(job, "Python", "SQL") == []
+    fixed = ai._apply_rule_structure(ai.JobRequirements(must_have_skills=["Python", "SQL"]), job)
+    assert (fixed.must_have_skills, fixed.nice_to_have_skills) == ([], [])
 
 
 def test_waivers_reach_only_their_own_lines():
@@ -233,8 +294,10 @@ def ranked(job, *skills):
 
 
 def test_only_the_actual_requirement_decides_the_order():
-    for job in (WAIVER_JOB, "Python required; neither Docker nor Kubernetes is mandatory or preferred", "Python, no Docker or Kubernetes essential"):
+    for job in (WAIVER_JOB, "Python required; neither Docker nor Kubernetes is mandatory or preferred", "Python, no Docker or Kubernetes essential",
+                "Python required; no Docker, Kubernetes or Terraform is a must", "Python required; no Docker, Kubernetes or Terraform is preferred"):
         assert [n for n, _ in ranked(job, "Docker, Kubernetes", "Python")] == ["Python"]
+    assert [n for n, _ in ranked("Python required; neither Node.js nor Docker is mandatory", "Node.js, Docker", "Python")] == ["Python"]
     for sep in (";", ",", "\u2014"):
         assert ranked(f"Python required{sep}Docker preferred", "Docker", "Python") == [("Python", 75.0), ("Docker", 25.0)]
 
@@ -322,7 +385,9 @@ def test_ai_does_not_bring_back_a_waived_certification_or_degree():
                                   "Docker not required," * 9_000, "no Docker, " * 18_000 + "or Python", "no " * 60_000 + "required", "not " * 45_000,
                                   "preferred work " * 13_000, "Python required\u2014" * 12_000, "required-" * 20_000 + "Python",
                                   "not required" + ", required" * 18_000, "neither required or " * 10_000, "Not required: " + "Docker, but " * 16_000,
-                                  "neither Docker, " * 12_000 + "nor Python is mandatory", "no Docker is " * 14_000 + "essential", "neither " * 24_000])
+                                  "neither Docker, " * 12_000 + "nor Python is mandatory", "no Docker is " * 14_000 + "essential", "neither " * 24_000,
+                                  "no Node.js, " * 16_000 + "or Docker is a must", "neither Node.js or " * 10_000 + "nor .NET is required",
+                                  "Python, " * 20_000 + "neither of these skills is required", "neither of these " * 11_000])
 def test_long_lines_stay_fast(line):
     start = time.perf_counter()
     extract_requirements("Requirements\n" + line[:200_000])

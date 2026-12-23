@@ -473,29 +473,41 @@ _ASKED = (r"(?:(?:strictly|absolutely|necessarily|currently|really|even)\s+)?(?:
 # One "not" or "neither" covers the markers linked to it: "not required, expected or preferred", "nor is it preferred".
 _LINKED = rf"(?:(?:\s*,\s*{_ASKED})*\s*(?:/|,?\s*\b(?:or|nor)\s+(?:(?:is|are)\s+(?:it|they)\s+)?){_ASKED})*"
 _LINK_MARK = re.compile(rf"\s*(?:,|/(?=\s*{_ASKED}))\s*(?:n?or\b\s*)?", re.I)
-_LISTED = r"(?:(?!(?:but|and|while|so)\b)[^\s,;.:]+\s+)"
+_DOT = r"\.(?=(?:js|net)\b|\d)"                      # "Node.js", ".NET", "Python 3.12": not the end of a sentence
+_LISTED = rf"(?:(?!(?:but|and|while|so)\b)(?:[^\s,;.:]|{_DOT})+\s+)"
+# "no" that waives nothing: "no less than 3 years of Python is a must", "no doubt Python is essential".
+_NOT_A_WAIVER = r"(?:(?:doubt|question|matter|problem|limit)\b|(?:less|fewer|more)\s+than\b)"
 _WAIVER = re.compile(
     rf"(?:\bnot|n['’]t)\s+{_ASKED}{_LINKED}|\bneither\s+{_LISTED}{{0,20}}?{_ASKED}{_LINKED}|\bunnecessary\b|"
     rf"\bno\s+{_LISTED}{{1,20}}?(?:required|needed|necessary)\b{_LINKED}|"
-    # Not "Python with no supervision is essential", "no doubt Python is essential" or "no other essential skills".
-    rf"(?<!\bwith )(?<!\bto )\bno\s+(?!doubt\b){_LISTED}{{1,20}}?"
+    # Not "Python with no supervision is essential", "(in no particular order) are essential" or "no other essential skills".
+    rf"(?<!\bwith )(?<!\bto )(?<!\bin )(?<!\bunder )\bno\s+(?!{_NOT_A_WAIVER}){_LISTED}{{1,20}}?"
     rf"(?:(?:is|are)\s+{_ASKED}|(?:mandatory|essential)(?=\s*(?:n?or\b|[,;.)]|$))){_LINKED}|"
     r"\b(?:do(?:es)?\s+not|don['’]t|doesn['’]t|no)\s+need(?:\s+(?:for|to))?\b|"
     r"\b(?:is|are)(?:\s+not|n['’]t)(?:\s+either)?(?=\s*(?:[,.;)—]|$))", re.I)
 # "No Docker, Kubernetes or Terraform required", "neither Docker, Kubernetes nor Terraform": one waiver, so its commas don't end it.
-_LIST_ITEMS = r"\s(?:(?!\b(?:required|needed|necessary|mandatory|essential|expected|preferred|optional|but)\b)[^;.\n]){0,200}?\s"
-_WAIVED_LIST = re.compile(rf"\bneither{_LIST_ITEMS}nor\b|\bno{_LIST_ITEMS}or\s(?:(?!\b(?:preferred|optional|but)\b)[^,;.\n]){{0,80}}?"
-                          r"\b(?:required|needed|necessary|mandatory|essential|expected)\b", re.I)
+_LIST_ITEMS = (r"\s(?:(?!\b(?:required|needed|necessary|mandatory|essential|expected|preferred|optional|but)\b)"
+               rf"(?:[^;.\n]|{_DOT})){{0,200}}?\s")
+_WAIVED_LIST = re.compile(
+    rf"\b(?:no|neither){_LIST_ITEMS}n?or\s(?:(?!\b(?:preferred|optional|but)\b)(?:[^,;.\n]|{_DOT})){{0,80}}?"
+    rf"\b(?:required|needed|necessary|mandatory|essential|expected|(?:is|are)\s+{_ASKED})\b|\bneither{_LIST_ITEMS}nor\b", re.I)
 
 
 def _join_waived(m) -> str:
     """One waived list as one item, except where "No travel, Python or SQL is essential" may start a new thought."""
-    unclear = re.search(r"(?:mandatory|essential|expected)$", m[0], re.I) and not _recognised(m[0].split(",")[0])
-    return m[0] if unclear else m[0].replace(",", " or ")
+    clear = re.search(r"^neither|(?:required|needed|necessary)$", m[0], re.I) or (
+        _recognised(m[0].split(",")[0]) and not re.match(rf"no\s+{_NOT_A_WAIVER}", m[0], re.I))
+    return m[0].replace(",", " or ") if clear else m[0]
 
 
-# "no degree required" names what it waives, so it is not about the item before it, as "Docker, not required" is.
-_NAMES_ITS_OWN = re.compile(rf"(?:no|neither)\s+(?!need\b|(?:(?:is|are|longer|of|these|those|them)\s+)*{_ASKED})", re.I)
+# "no degree required" names what it waives. These have no subject of their own, so they are about the items before them, as
+# "Docker, not required" is: "neither is required", "neither of these skills", "neither language", "no such tools".
+_KIND = r"(?:skill|tool|language|framework|platform|certification|qualification|requirement)s?|technolog(?:y|ies)"
+_REFERS_BACK = re.compile(
+    rf"no\s+(?:need\b|such\s+(?:{_KIND})\b|(?:(?:is|are|longer)\s+)*{_ASKED})|neither\s+(?:of\s+(?:these|those|them|which)\b|"
+    rf"(?:(?:is|are|of|the|two|above|former|latter|first|second|one|nor|degree|{_KIND})\s+)*{_ASKED})", re.I)
+# "neither" about two items, unlike "Docker, which is neither required nor preferred".
+_NEITHER_ITEM = re.compile(rf"\bneither\s+(?!{_ASKED})", re.I)
 _MUST_WORD = re.compile(r"\b(?:required|must|mandatory|essential)\b", re.I)
 # Words that leave a clause without content of its own: "(strongly preferred)", "This is a plus."
 _FILLER = re.compile(
@@ -514,6 +526,10 @@ _PIECE_END = re.compile(
     r"(?<!would)\s+(?:(?:and|but|or)\s+)?(?=(?:preferably|ideally)\s+\w)", re.I)
 
 
+def _names_skill(text: str) -> bool:
+    return bool(_skill_spans(text, with_go=True) or find_terms(text, CERTIFICATIONS))
+
+
 def _own_mark(piece: str):
     """(NICE, MUST, WAIVED or None, position) from the words of this piece. position is "before" when the marker comes before what
     it is about ("must have Django"), "whole" when it includes it ("no Docker needed"), "alone" when there is nothing else
@@ -528,9 +544,28 @@ def _own_mark(piece: str):
     if not m:
         return None, ""
     before, after = (_FILLER.sub("", NICE_MARKERS.sub(" ", part)) for part in (piece[:m.start()], piece[m.end():]))
-    if mark == WAIVED and not before and _NAMES_ITS_OWN.match(m[0]):
-        return mark, "whole"
+    if mark == WAIVED and not before and re.match(r"(?:no|neither)\b", m[0], re.I):
+        if not _REFERS_BACK.match(m[0]) or _names_skill(m[0]):
+            return mark, "whole"
+        if _NEITHER_ITEM.match(m[0]) and not _names_skill(piece[m.end():]):
+            return mark, "alone"                                      # "neither of these skills is required to apply"
     return mark, "after" if before else "before" if after else "alone"
+
+
+def _about_two(text: str, pieces) -> bool:
+    """True for "Python, SQL, neither is required": it is about both. After "Python, Docker or Kubernetes" the last item already
+    holds both, and "neither certification" says nothing about the skills listed before."""
+    return bool(_NEITHER_ITEM.search(text)) and not re.search(r"\b(?:degree|certification)", text, re.I) and not (
+        len(_skill_spans(pieces[-1][1], with_go=True)) > 1 or find_terms(pieces[-1][1], CERTIFICATIONS))
+
+
+def _mark_before(pieces, mark, undecided):
+    """Give `mark` to the last of `pieces` and to the listed items before it, up to one that is decided or not just an item."""
+    for piece in reversed(pieces):
+        if piece[0] not in undecided and piece is not pieces[-1] or piece[2] or \
+                mark == WAIVED and not (_is_skill_item(piece[1], 0) or find_terms(piece[1], CERTIFICATIONS)):
+            break
+        piece[0] = mark if piece[0] in undecided else piece[0]
 
 
 def _split_preferences(line: str, labelled: bool, optional: bool):
@@ -548,6 +583,8 @@ def _split_preferences(line: str, labelled: bool, optional: bool):
             continue
         mark, position = _own_mark(text)
         if clauses and mark in (NICE, WAIVED) and position == "alone":    # "Kubernetes (preferred)", "Kubernetes. A plus."
+            if mark == WAIVED and not optional and _about_two(text, clauses[-1]):
+                _mark_before(clauses[-1], WAIVED, (None, WAIVED))
             for piece in clauses[-1][-1:] if raw.startswith("(") else clauses[-1]:
                 if piece[0] is None and not (mark == WAIVED and optional) or piece[0] == WAIVED:
                     piece[0] = mark
@@ -563,14 +600,10 @@ def _split_preferences(line: str, labelled: bool, optional: bool):
                 continue                                              # "Docker preferred, not required"
             if position == "alone" and pieces:
                 pieces[-1][0] = mark
-            one = mark == WAIVED and re.search(r"\bis\b|\bisn", part, re.I)              # "Python, Docker is not required"
+            one = mark == WAIVED and re.search(r"\bis\b|\bisn", part, re.I) and not (        # "Python, Docker is not required"
+                position == "alone" and pieces and _about_two(part, pieces))
             if position not in ("before", "whole") and not one:           # also about the items listed before it
-                undecided = (None, WAIVED) if position == "alone" else (None,)      # "Docker, not required but preferred"
-                for piece in reversed(pieces):
-                    if piece[0] not in undecided and piece is not pieces[-1] or piece[2] or \
-                            mark == WAIVED and not (_is_skill_item(piece[1], 0) or find_terms(piece[1], CERTIFICATIONS)):
-                        break
-                    piece[0] = mark if piece[0] in undecided else piece[0]
+                _mark_before(pieces, mark, (None, WAIVED) if position == "alone" else (None,))   # "Docker, not required but preferred"
             if position != "alone" or not pieces:
                 pieces.append([mark, part, separate])
             carried = mark if position == "before" or mark == NICE else None
