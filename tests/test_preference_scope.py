@@ -1,10 +1,12 @@
 """Preference wording ("preferred", "a plus", "optional") makes optional only what it is about, not its whole line."""
+import json
+import re
 import time
 
 import pytest
 
 from app.data.models import Resume
-from app.services.matching import match_job
+from app.services.matching import ai, match_job
 from app.services.matching.requirements import extract_requirements
 
 
@@ -77,8 +79,134 @@ def test_ranking_puts_the_candidate_with_the_mandatory_skills_first():
     assert (first.candidate_name, second.candidate_name) == ("Ada", "Bea") and first.raw_score > 60 > second.raw_score
 
 
+# ---- skills the job doesn't need (F5a) -------------------------------------------------
+WAIVER_JOB = "Python required; Docker and Kubernetes are not required; Terraform is a plus"
+
+
+@pytest.mark.parametrize("line, must, nice", [
+    (WAIVER_JOB, ["Python"], ["Terraform"]),
+    ("Python required; Docker is not preferred", ["Python"], []),
+    ("Python required; Docker is neither required nor preferred", ["Python"], []),
+    ("Docker is not required", [], []),
+    ("Python required, Docker not required", ["Python"], []),
+    ("Python is required but Kubernetes is not", ["Python"], []),
+    ("Python required, Docker isn't needed and Terraform preferred", ["Python"], ["Terraform"]),
+    ("Docker, Kubernetes, and Terraform are not required", [], []),
+    ("No Docker, Kubernetes or Terraform required; Python required", ["Python"], []),
+    ("You don't need Docker or Kubernetes; Python is a must", ["Python"], []),
+    ("Not required: Docker, Kubernetes", [], []),
+    ("Docker (not required), Python", ["Python"], []),
+    # the waiver stays with its own skill
+    ("5+ years of Python, Docker is not required", ["Python"], []),
+    ("Must have: Python, Docker not required", ["Python"], []),
+    ("At least two of AWS, Docker, Kubernetes; Terraform not required", ["At least 2 of: AWS, Docker, Kubernetes"], []),
+    # still a preference, or still required
+    ("Docker preferred, not required", [], ["Docker"]),
+    ("Docker, Kubernetes, not required but preferred", [], ["Docker", "Kubernetes"]),
+    ("Docker isn't required but would be a plus", [], ["Docker"]),
+    ("Python required, not preferred", ["Python"], []),
+])
+def test_a_waived_skill_is_not_a_requirement(line, must, nice):
+    found = read(line)
+    assert (sorted(found[0]), sorted(found[1])) == (must, nice)
+
+
+def test_waivers_reach_only_their_own_lines():
+    text = "Engineer\nRequirements\n- Excel\n{}\n- Python"
+    for label in ("Not required: Docker", "Cover letter not required", "- Docker is not required"):
+        assert sorted(extract_requirements(text.format(label)).must_have_skills) == ["Excel", "Python"]
+    assert extract_requirements("Engineer\nRequirements\n- Excel\nNot required:\n- Docker\n- Python").must_have_skills == ["Excel"]
+    # In a preferred section "(not required)" only repeats the heading.
+    r = extract_requirements("Engineer\nRequirements\n- Excel\nPreferred\n- Python (not required)\n- Kubernetes, not required\n- Docker is not required")
+    assert (r.must_have_skills, sorted(r.nice_to_have_skills)) == (["Excel"], ["Kubernetes", "Python"])
+
+
+def test_waived_certifications_and_degrees_are_not_requirements():
+    r = extract_requirements("Engineer\nRequirements\n- PMP and a degree are not required; Python required")
+    assert (r.must_have_skills, r.certifications, r.education_level) == (["Python"], [], 0)
+    assert extract_requirements("Requirements\n- Master's degree not required; Bachelor's degree required").education_level == 1
+
+
+# ---- separators and headings (F5b) ------------------------------------------------------
+@pytest.mark.parametrize("sep", ["; ", ";", ", ", ",", " \u2014 ", "\u2014", "\u2013", " - ", "-", ". ", ".", "/", " | ", "|", ":", "\u2026", "&", "+"])
+def test_any_separator_keeps_required_and_preferred_apart(sep):
+    assert read(f"Python required{sep}Docker preferred") == (["Python"], ["Docker"])
+    assert read(f"Docker preferred{sep}Python required")[0] == ["Python"] or sep == ":"
+    assert read(f"Docker not required{sep}Python required") == (["Python"], []) or sep == ":"
+
+
+def test_punctuation_inside_words_and_numbers_is_not_a_separator():
+    assert read("Node.js required,Vue.js preferred") == (["Node.js"], ["Vue"])
+    assert read("CI/CD,Python preferred")[0] == [] and read("Python,SQL preferred") == ([], ["Python", "SQL"])
+    r = extract_requirements("Engineer\nRequirements\n- 3\u20135 years of Python,Docker preferred")
+    assert (r.min_years, r.years_required, r.must_have_skills, r.nice_to_have_skills) == (3, True, ["Python"], ["Docker"])
+
+
+@pytest.mark.parametrize("condition", ["work arrangement: hybrid", "work model: hybrid", "office location: north", "start date: June", "schedule",
+                                       "employment type: contract", "working hours: 9 to 5", "city: Austin", "work arrangement:\n- Hybrid"])
+def test_condition_headings_never_change_importance(condition):
+    text = "Requirements\n- Excel\n{}\n- Python"
+    for marker in ("Preferred", "Optional", "Required"):
+        r = extract_requirements(f"Engineer\n{text.format(f'{marker} {condition}')}")
+        assert (sorted(r.must_have_skills), r.nice_to_have_skills) == (["Excel", "Python"], [])
+        r = extract_requirements(f"Engineer\nRequirements\n- Excel\nPreferred\n{marker} {condition}\n- Python")
+        assert (r.must_have_skills, r.nice_to_have_skills) == (["Excel"], ["Python"])
+        assert extract_requirements(f"{marker} {condition}\nRequirements\n- Python").title == ""
+    for heading in ("Preferred work experience", "Preferred Technical Skills", "Optional tools"):
+        assert extract_requirements(f"Engineer\n{text.format(heading)}").nice_to_have_skills == ["Python"]
+
+
+# ---- the resulting order, with rules and with a simulated AI -----------------------------
+def ranked(job, *skills):
+    return [(m.candidate_name, round(m.raw_score, 2)) for m in match_job(
+        job, [Resume(s, f"Synthetic Person\nSKILLS\n{s}\n", id=f"r{i}", skills=s.split(", ")) for i, s in enumerate(skills)]).matches]
+
+
+def test_only_the_actual_requirement_decides_the_order():
+    assert [n for n, _ in ranked(WAIVER_JOB, "Docker, Kubernetes", "Python")] == ["Python"]
+    for sep in (";", ",", "\u2014"):
+        assert ranked(f"Python required{sep}Docker preferred", "Docker", "Python") == [("Python", 75.0), ("Docker", 25.0)]
+
+
+@pytest.mark.parametrize("job, must, nice, order", [
+    (WAIVER_JOB, ["Python"], ["Terraform"], ["Python"]),
+    ("Python required; Docker preferred", ["Python"], ["Docker"], ["Python", "Docker, Kubernetes"]),
+    ("Python required,Docker preferred", ["Python"], ["Docker"], ["Python", "Docker, Kubernetes"]),
+    ("Python required\u2014Docker preferred", ["Python"], ["Docker"], ["Python", "Docker, Kubernetes"]),
+    ("Requirements\n- Docker is not preferred\nPreferred work model: hybrid\n- Python", ["Python"], [], ["Python"]),
+])
+def test_ai_requirements_are_corrected_the_same_way(monkeypatch, job, must, nice, order):
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+
+    def answer(system, user, schema, **kw):                               # no network
+        if schema is ai.ASSESS_SCHEMA:
+            asked, people = (json.loads(part) for part in re.search(r"Requirements:\n(.*)\n\nCandidates \(anonymised\):\n(.*)", user, re.S).groups())
+            return {"candidates": [{"label": p["label"], "assessments": [
+                {"id": q["id"], "credit": float(q["requirement"] in p["resume_text"]), "evidence": "x"} for q in asked]} for p in people]}
+        return {"title": "", "must_have_skills": [s for s in ("Python", "Docker", "Kubernetes", "Terraform") if s in job], "nice_to_have_skills": [],
+                "min_years": 0, "years_required": False, "education_level": "none", "education_required": False, "certifications": [],
+                "other_must_have": [], "other_nice_to_have": []}
+    monkeypatch.setattr(ai, "call_json", answer)
+    people = [Resume(name, f"{name}\nSKILLS\n{s}\n", id=s, skills=s.split(", "))
+              for name, s in (("Avery Fake", "Docker, Kubernetes"), ("Blake Fake", "Python"))]
+    report = match_job(job, people)
+    assert report.mode == "ai", report.fallback_reason
+    assert all(m.source == "ai" for m in report.matches)
+    assert (report.requirements.must_have_skills, report.requirements.nice_to_have_skills) == (must, nice)
+    assert [m.resume_id for m in report.matches] == order
+
+
+def test_ai_does_not_bring_back_a_waived_certification_or_degree():
+    req = ai.JobRequirements(must_have_skills=["Python", "Docker or Kubernetes"], education_level=1, certifications=[ai.Certification("PMP")])
+    fixed = ai._apply_rule_structure(req, "Requirements\n- Python\n- PMP, Docker, Kubernetes and a degree are not required")
+    assert (fixed.must_have_skills, fixed.nice_to_have_skills, fixed.certifications, fixed.education_level) == (["Python"], [], [], 0)
+
+
 @pytest.mark.parametrize("line", ["Python preferred, " * 11_000, "Python (a plus) " * 12_000, "remote is " * 20_000 + "Python preferred",
-                                  "Python preferred; " * 11_000, "not " * 45_000 + "required Python optional", "(" * 190_000 + "Python optional"])
+                                  "Python preferred; " * 11_000, "not " * 45_000 + "required Python optional", "(" * 190_000 + "Python optional",
+                                  "Docker not required," * 9_000, "no Docker, " * 18_000 + "or Python", "no " * 60_000 + "required", "not " * 45_000,
+                                  "preferred work " * 13_000, "Python required\u2014" * 12_000, "required-" * 20_000 + "Python"])
 def test_long_lines_stay_fast(line):
     start = time.perf_counter()
     extract_requirements("Requirements\n" + line[:200_000])

@@ -252,14 +252,21 @@ NICE_MARKERS = re.compile(
 MUST_MARKERS = re.compile(
     r"must[\s-]+have|\bmust\b|required|requirements?|essential|mandatory|qualifications|"
     r"what you(?:'ll| will)? need|you have|you bring", re.I)
-# Preference wording that is about working conditions or pay, not about a skill: "remote work optional",
-# "preferred start date", "signing bonus". "Not optional" isn't a preference at all.
-_CONDITION = (r"(?:remote(?:ly)?|hybrid|on-?site|in-office|relocation|travel|locations?|start(?:ing)?(?:\s+dates?)?(?![\w-])|"
-              r"schedules?|shifts?|working\s+hours|weekends?|time\s?zones?)")
+# Wording about working conditions or pay, not about a skill: "remote work optional", "preferred start date", "required
+# travel", "signing bonus". "Not optional" isn't a preference at all.
+_CONDITION = (r"(?:remote(?:ly)?|hybrid|on-?site|in-office|relocation|travel|locations?|start(?:ing)?(?:\s+dates?)?|"
+              r"schedules?|shifts?|working\s+hours|weekends?|time\s?zones?|"
+              r"(?:work(?:ing|place)?|employment|contract|job|office|shift)\s+(?:arrangements?|models?|patterns?|modes?|styles?|"
+              r"set-?ups?|types?|hours|days|weeks?|environments?|polic(?:y|ies)|lengths?|durations?|terms|status|eligibility|"
+              r"authori[sz]ation|sites?))(?![\w-])")
+# These only count right after the marker: "preferred city", but not "payroll in one city preferred".
+_CONDITION_AFTER = (rf"(?:{_CONDITION}|(?:hours|days|availability|notice\s+periods?|commut(?:e|ing)|cit(?:y|ies)|countr(?:y|ies)|"
+                    r"salary|pay|compensation|pronouns|interview\s+(?:times?|dates?|slots?|formats?)|contact\s+(?:methods?|times?))(?![\w-]))")
 _UNRELATED = re.compile(
-    rf"\b(?:preferred|optional)\s+(?:work(?:ing)?\s+)?{_CONDITION}(?!\s+(?:qualif|skill|experience))|"
+    r"\b(?:preferred|optional|required|mandatory|essential)\s+(?:(?:work(?:ing)?|office|job|primary|main|base)\s+){0,2}"
+    rf"{_CONDITION_AFTER}(?!\s+(?:qualif|skill|experience))|"
     rf"\b{_CONDITION}(?:\s+(?:work(?:ing)?|is|are|days?|options?|in\s+\w+)){{0,3}}\s+"
-    r"(?:preferred|optional|desirable|a\s+plus|a\s+bonus)\b|"
+    r"(?:preferred|optional|desirable|a\s+plus|a\s+bonus|required|mandatory|essential|requirements?)\b|"
     r"\b(?:signing|sign-on|annual|yearly|quarterly|year-end|performance|referral|retention|relocation|cash)\s+bonus(?:es)?\b|"
     r"\bbonus(?:es)?\s+(?:plan|scheme|program|eligib|pay)\w*|\b(?:not|non)[\s-]optional\b", re.I)
 # Sections whose content isn't a requirement (company blurb, perks...).
@@ -287,15 +294,21 @@ RESPONSIBILITY_MARKERS = re.compile(
 
 def _classify_heading(text: str) -> Optional[str]:
     """"ignore", NICE, MUST, "resp" (responsibilities) or None."""
+    text = _WAIVER.sub(" ", _UNRELATED.sub(" ", text))
     if IGNORE_MARKERS.search(text):
         return "ignore"
-    if NICE_MARKERS.search(_UNRELATED.sub(" ", text)):
+    if NICE_MARKERS.search(text):
         return NICE
     if MUST_MARKERS.search(text):
         return MUST
     if RESPONSIBILITY_MARKERS.search(text):
         return "resp"
     return None
+
+
+def _is_condition(text: str) -> bool:
+    """True for "Preferred location", "Relocation bonus": not a title, and not a heading for skills."""
+    return bool(_UNRELATED.search(text)) and _classify_heading(text) is None
 
 
 def _has_requirement_content(line: str) -> bool:
@@ -310,6 +323,12 @@ def _heading(line: str):
     "ignore", "must", "nice", "resp" or "other" (a heading we don't classify,
     which returns to the default section)."""
     head, sep, rest = line.partition(":")
+    if _own_mark(head) == (WAIVED, "alone"):
+        return (WAIVED, rest.strip()) if sep else None                 # "Not required: Docker"
+    if _is_condition(head):
+        return None                                                    # "Preferred work arrangement: hybrid"
+    if rest[:1].strip() and _recognised(head) and _own_mark(head)[1] == "after":
+        return None                                                    # "Python required:Docker preferred"
     if sep and len(head) <= 50:
         kind = _classify_heading(head)
         if kind:
@@ -365,7 +384,7 @@ def _guess_title(job_text: str) -> str:
         first = re.split(r"[,.;:|(–—]| - ", line, maxsplit=1)[0]
         first = _TITLE_PREFIX.sub("", first).strip()
         if (first and not is_section_heading(first) and not is_section_heading(line)
-                and not _classify_heading(first)
+                and not _classify_heading(first) and not _is_condition(first)
                 and len(first.split()) <= 8 and not _NOT_TITLE_WORDS.search(first)):
             return first[:80]
         if not is_section_heading(line):
@@ -382,7 +401,7 @@ def _is_choice_intro(line: str) -> bool:
     return bool(quants) and not _skill_spans(line[quants[-1][0]:], with_go=True)
 
 
-def _is_skill_item(line: str) -> bool:
+def _is_skill_item(line: str, extra_words: int = 2) -> bool:
     """A bullet that is just a skill ("Docker", "Terraform;", "Amazon Web Services (AWS)")."""
     if not line or len(line) > 60:
         return False
@@ -394,7 +413,7 @@ def _is_skill_item(line: str) -> bool:
         rest = rest[:start] + " " + rest[end:]
     rest = re.sub(r"\([^)]*\)", " ", rest)
     rest = _LIST_WORDS.sub(" ", rest)
-    return len(re.findall(r"[A-Za-z0-9]+", rest)) <= 2
+    return len(re.findall(r"[A-Za-z0-9]+", rest)) <= extra_words
 
 
 def _merge_choice_lists(raw_lines):
@@ -432,70 +451,95 @@ def _merge_choice_lists(raw_lines):
 
 # "Must have: Django. Nice to have: Kubernetes." on one line: a label later in the line starts a new section.
 _INLINE_LABEL = re.compile(
-    r"(?<=[.;,|!?)])[^\S\n]+(?=(?:must[ -]have|nice[ -]to[ -]have|good[ -]to[ -]have|required|preferred|minimum|basic|"
+    r"(?<=[.;,|!?)—])[^\S\n]*(?=(?:must[ -]have|nice[ -]to[ -]have|good[ -]to[ -]have|required|preferred|minimum|basic|"
     r"essential|mandatory|desirable|optional|bonus)s?(?:[ -](?:skills?|qualifications?|requirements?|experience|points?))?[ ]?:)", re.I)
 
 
-_NOT_REQUIRED = r"\bnot\s+(?:strictly\s+|absolutely\s+)?(?:required|mandatory|essential|necessary|a\s+must)\b"
-_MUST_WORD = re.compile(r"(?<!not )(?<!not strictly )(?<!not absolutely )(?<!not a )\b(?:required|must|mandatory|essential)\b", re.I)
+# "Docker is not required", "no Docker or Kubernetes needed", "you don't need Docker", "Python is required but Docker is not".
+WAIVED = "waived"
+_WAIVER = re.compile(
+    r"(?:\bnot|n['’]t)\s+(?:(?:strictly|absolutely|necessarily|currently|really)\s+)?(?:required?|mandatory|essential|necessary|needed|"
+    r"expected|a\s+must(?:[\s-]have)?|a\s+requirement|preferred|desirable|a\s+plus|a\s+bonus|nice\s+to\s+have)\b|\bunnecessary\b|"
+    r"\b(?:no|neither)\s+(?:(?!(?:but|and|while)\b)[^\s,;.]+\s+){1,20}?(?:required|needed|necessary)\b|"
+    r"\b(?:do(?:es)?\s+not|don['’]t|doesn['’]t|no)\s+need(?:\s+(?:for|to))?\b|"
+    r"\bneither\s+(?:required|preferred|needed|necessary)(?:\s+nor\s+\w+)?|\b(?:is|are)(?:\s+not|n['’]t)(?:\s+either)?(?=\s*(?:[,.;)—]|$))", re.I)
+# "No Docker, Kubernetes or Terraform required": one waiver, so its commas don't end it.
+_WAIVED_LIST = re.compile(r"\bno\s(?:(?!\b(?:required|needed|necessary|preferred|optional|but)\b)[^;.\n]){0,200}?\sor\s"
+                          r"(?:(?!\b(?:preferred|optional|but)\b)[^,;.\n]){0,80}?\b(?:required|needed|necessary)\b", re.I)
+_MUST_WORD = re.compile(r"\b(?:required|must|mandatory|essential)\b", re.I)
 # Words that leave a clause without content of its own: "(strongly preferred)", "This is a plus."
 _FILLER = re.compile(
-    rf"{_NOT_REQUIRED}|\b(?:a|an|is|are|be|would|will|have|this|that|these|it|which|also|but|and|very|highly|strongly|big|huge|strong|"
+    rf"{_WAIVER.pattern}|\b(?:a|an|is|are|be|would|will|have|this|that|these|it|which|also|but|and|very|highly|strongly|big|huge|strong|"
     r"you|we|the|candidates?|should|experience|knowledge|skills?|with|of|in|if|has|having|for|role|points?)\b|\W+", re.I)
-_CLAUSE_END = re.compile(r"\n|;\s*|(?<!\be\.g)(?<!\bi\.e)(?<!\bincl)(?<!\betc)[.!?]\s+", re.I)
-# Commas and dashes; "and" after a marker ("Python required and Docker preferred"); and before "preferably", which
-# is about what follows it.
+_AFTER_MARKER = (r"(?:(?<=required)|(?<=mandatory)|(?<=essential)|(?<=needed)|(?<=necessary)|(?<=preferred)|(?<=desirable)|"
+                 r"(?<=optional)|(?<=a plus))")
+# A full stop without a space only counts next to a marker: "Node.js" and "ASP.NET" are single words.
+_CLAUSE_END = re.compile(rf"\n|;\s*|(?<!\be\.g)(?<!\bi\.e)(?<!\bincl)(?<!\betc)[.!?]\s+|{_AFTER_MARKER}[.!?]+(?=\w)|"
+                         r"[.!?](?=(?:preferred|optional|nice\s+to\s+have|bonus|preferably|ideally|not\s+required)\b)", re.I)
+# Commas and dashes, with or without spaces but not inside numbers; "and" after a marker ("Python required and Docker
+# preferred"); and before "preferably", which is about what follows it.
 _PIECE_END = re.compile(
-    r"\s*,\s+|(?<!\d)\s+[-–—]\s+(?!\d)|"
-    r"(?:(?<=required)|(?<=mandatory)|(?<=essential)|(?<=preferred)|(?<=desirable)|(?<=optional)|(?<=a plus))"
-    r"\s+(?:and|but|while|with|though)\s+(?!not\b)|"
+    r"\s*(?:(?<!\d),|,(?!\d))\s*|(?<![\d\s])\s*[–—]\s*(?![\d\s])|(?<!\d)\s+-\s+(?!\d)|\s*[|•·]\s*|"
+    rf"{_AFTER_MARKER}(?:\s+(?:and|but|while|with|though)\s+(?!not\b)|\s*[-/&+…:]+\s*(?=\w))|"
     r"(?<!would)\s+(?:(?:and|but|or)\s+)?(?=(?:preferably|ideally)\s+\w)", re.I)
 
 
 def _own_mark(piece: str):
-    """(NICE, MUST or None, position) from the words of this piece. position is "before" when the marker comes before what
+    """(NICE, MUST, WAIVED or None, position) from the words of this piece. position is "before" when the marker comes before what
     it is about ("must have Django"), "alone" when there is nothing else ("a plus"), otherwise "after"."""
     piece = _UNRELATED.sub(" ", piece)
-    m, mark = NICE_MARKERS.search(piece), NICE
+    asked = _WAIVER.sub(lambda m: " " * len(m[0]), piece)             # "preferred but not required" is a preference
+    m, mark = NICE_MARKERS.search(asked), NICE
     if not m:
-        m, mark = _MUST_WORD.search(piece), MUST
+        m, mark = _MUST_WORD.search(asked), MUST
+    if not m:
+        m, mark = _WAIVER.search(piece), WAIVED
     if not m:
         return None, ""
     before, after = (_FILLER.sub("", NICE_MARKERS.sub(" ", part)) for part in (piece[:m.start()], piece[m.end():]))
     return mark, "after" if before else "before" if after else "alone"
 
 
-def _split_preferences(line: str, labelled: bool):
-    """[(NICE, MUST or None, text)] for a line with preference wording, so that "Python required; AWS preferred" is one of
+def _split_preferences(line: str, labelled: bool, optional: bool):
+    """[(NICE, MUST, WAIVED or None, text)] for a line with such wording, so that "Python required; AWS preferred" is one of
     each. None: the wording isn't about this part, so its section decides. `labelled`: the line began "Must have:".
+    `optional`: it is in a preferred section, where "Docker (not required)" only repeats that.
 
     A marker covers its own clause, or its own item where a list says both. A plain list keeps one reading:
     "SQL, Tableau preferred" prefers both. shortcut: punctuation and word order, no grammar; use AI extraction for more."""
-    line = re.sub(r"\(([^()]*)\)", lambda m: f"\n({m[1]}\n" if NICE_MARKERS.search(m[1]) else m[0], line)
+    line = re.sub(r"\(([^()]*)\)", lambda m: f"\n({m[1]}\n" if NICE_MARKERS.search(m[1]) or _WAIVER.search(m[1]) else m[0], line)
     clauses = []
     for raw in _CLAUSE_END.split(line):
         text = raw.strip(" ,(")
         if not text:
             continue
-        if clauses and _own_mark(text) == (NICE, "alone"):          # "Kubernetes (preferred)", "Kubernetes. A plus."
+        mark, position = _own_mark(text)
+        if clauses and mark in (NICE, WAIVED) and position == "alone":    # "Kubernetes (preferred)", "Kubernetes. A plus."
             for piece in clauses[-1][-1:] if raw.startswith("(") else clauses[-1]:
-                piece[0] = piece[0] or NICE
+                if piece[0] is None and not (mark == WAIVED and optional) or piece[0] == WAIVED:
+                    piece[0] = mark
             continue
         pieces, carried = [], MUST if labelled and not clauses else None
         for part in _PIECE_END.split(text):
             mark, position = _own_mark(part)
             separate = bool(YEARS_RE.search(part) or education_level(part, allow_generic=True))   # a requirement of its own
             if not mark:
-                pieces.append([None if separate and carried == NICE else carried, part, separate])
+                pieces.append([None if separate and carried in (NICE, WAIVED) else carried, part, separate])
                 continue
+            if mark == WAIVED and position == "alone" and pieces and (optional or pieces[-1][0]):
+                continue                                              # "Docker preferred, not required"
             if position == "alone" and pieces:
                 pieces[-1][0] = mark
-            if position != "before":                                  # also about the items listed before it
+            one = mark == WAIVED and re.search(r"\bis\b|\bisn", part, re.I)              # "Python, Docker is not required"
+            if position != "before" and not one:                      # also about the items listed before it
+                undecided = (None, WAIVED) if position == "alone" else (None,)      # "Docker, not required but preferred"
                 for piece in reversed(pieces):
-                    if piece[0] and piece is not pieces[-1] or piece[2]:
+                    if piece[0] not in undecided and piece is not pieces[-1] or piece[2] or \
+                            mark == WAIVED and not (_is_skill_item(piece[1], 0) or find_terms(piece[1], CERTIFICATIONS)):
                         break
-                    piece[0] = piece[0] or mark
-            pieces.append([mark, part, separate])
+                    piece[0] = mark if piece[0] in undecided else piece[0]
+            if position != "alone" or not pieces:
+                pieces.append([mark, part, separate])
             carried = mark if position == "before" or mark == NICE else None
         clauses.append(pieces)
     out = []
@@ -511,7 +555,7 @@ def _split_preferences(line: str, labelled: bool):
 def _split_contexts(job_text: str):
     """Yield (context, line, source) for each line of the job text.
 
-    context is "must", "nice" or "ignore". source says where the line came from:
+    context is "must", "nice" or "ignore". source is "waived" for what the job says it doesn't need; otherwise it says where the line came from:
     "must" (a Basic/Required qualifications section), "preferred" (Preferred /
     Nice to have), "resp" (Key Responsibilities), "default" (anywhere else) or
     "ignore".
@@ -532,24 +576,32 @@ def _split_contexts(job_text: str):
             continue
         h = _heading(line)
         labelled = bool(h) and h[0] == MUST
+        if h and h[0] == WAIVED and h[1]:
+            yield "ignore", h[1], WAIVED                               # a label for this line only
+            continue
         if h:
             kind, rest = h
             section, source = {
                 "ignore": ("ignore", "ignore"), MUST: (MUST, "must"), NICE: (NICE, "preferred"),
-                "resp": (NICE, "resp"), "other": (default, "default"),
+                "resp": (NICE, "resp"), "other": (default, "default"), WAIVED: ("ignore", WAIVED),
             }[kind]
             line = rest
             if not line:
                 continue
-        parts = [(None, line)]
-        if section != "ignore" and NICE_MARKERS.search(line):
-            parts = _split_preferences(line, labelled) if _recognised(line) else [(NICE, line)]
+        parts, line = [(None, line)], _WAIVED_LIST.sub(lambda m: m[0].replace(",", " or "), line)
+        if section != "ignore" and (NICE_MARKERS.search(line) or _WAIVER.search(line)):
+            if NICE_MARKERS.search(_WAIVER.sub(" ", line)) and not _recognised(line):
+                parts = [(NICE, line)]
+            else:
+                parts = _split_preferences(line, labelled, source == "preferred")
         for mark, text in parts:
             ctx, src = section, source
-            if ctx != "ignore":
+            if mark == WAIVED:
+                ctx, src = "ignore", WAIVED
+            elif ctx != "ignore":
                 if mark == NICE or not mark and NICE_MARKERS.search(text) and not _recognised(text):
                     ctx, src = NICE, "preferred"
-                elif src == "preferred" and (mark == MUST or _MUST_WORD.search(text)):
+                elif src == "preferred" and (mark == MUST or _MUST_WORD.search(_WAIVER.sub(" ", text))):
                     ctx, src = MUST, "must"
             yield ctx, text, src
 
@@ -783,6 +835,17 @@ def extract_requirements(job_text: str) -> JobRequirements:
     req.certifications += [Certification(c, False) for c in find_terms(nice_text, CERTIFICATIONS)
                            if c not in must_certs]
     return req
+
+
+def waived(job_text: str) -> JobRequirements:
+    """The skills, certifications and degree that the job text only mentions as not needed."""
+    asked = extract_requirements(job_text)
+    text = "\n".join(line for _, line, src in _split_contexts(prepare_job_text(job_text)) if src == WAIVED)
+    kept = {o.lower() for s in asked.must_have_skills + asked.nice_to_have_skills for o in skill_spec(s)[1]}
+    return JobRequirements(
+        must_have_skills=[o for s in _find_skills(_mask_certs(text)) for o in skill_spec(s)[1] if o.lower() not in kept],
+        certifications=[Certification(c) for c in find_terms(text, CERTIFICATIONS) if c not in {a.name for a in asked.certifications}],
+        education_level=0 if asked.education_level else education_level(text, allow_generic=True) or 0)
 
 
 def normalise(req: JobRequirements) -> JobRequirements:

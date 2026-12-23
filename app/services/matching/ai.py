@@ -34,7 +34,7 @@ from typing import Dict, List, Tuple
 from .redact import CandidateProfile, compact_redacted, privacy_findings, redact_text, strip_markers
 from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
                            is_section_heading, normalise, prepare_job_text, skill_options,
-                           skill_spec)
+                           skill_spec, waived)
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
@@ -371,7 +371,8 @@ def _apply_rule_structure(req: JobRequirements, job_text: str) -> JobRequirement
       * an either-of group becomes ONE requirement (its names are removed from
         the AI's separate entries);
       * a skill the rules found only under a preferred/nice-to-have heading is
-        nice-to-have.
+        nice-to-have;
+      * what the text calls not required isn't a requirement.
     A heading is never a job title."""
     if is_section_heading(req.title):
         req.title = ""
@@ -393,7 +394,16 @@ def _apply_rule_structure(req: JobRequirements, job_text: str) -> JobRequirement
     if moved:
         req.must_have_skills = [x for x in req.must_have_skills if x not in moved]
         req.nice_to_have_skills += moved
-    return normalise(req)
+
+    out = waived(job_text)
+    unwanted = canon(out.must_have_skills)
+    req.must_have_skills = [x for x in req.must_have_skills if not {o.lower() for o in skill_options(x)} <= unwanted]
+    req.nice_to_have_skills = [x for x in req.nice_to_have_skills if not {o.lower() for o in skill_options(x)} <= unwanted]
+    req = normalise(req)
+    req.certifications = [c for c in req.certifications if c.name not in {w.name for w in out.certifications}]
+    if out.education_level:
+        req.education_level = 0
+    return req
 
 
 # ---- 2. Candidate assessment -----------------------------------------------

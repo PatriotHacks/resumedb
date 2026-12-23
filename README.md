@@ -204,7 +204,8 @@ text similarity.
    text are low weight (1), like nice-to-have. "Preferred", "a plus" and similar
    words count for their own clause only: in "Python required; AWS preferred"
    Python stays must-have, and "remote work optional" or "preferred start date"
-   changes no skill. A plain list ("SQL, Tableau preferred") is all preferred. (A job with no such section
+   changes no skill. What the job calls "not required" or "not needed" isn't
+   scored at all, also when AI read the job. A plain list ("SQL, Tableau preferred") is all preferred. (A job with no such section
    keeps the old behaviour: everything counts as must-have.) Computer-science
    fundamentals (data structures, algorithms, object-oriented design,
    distributed systems, databases, networking) are recognised as skills; a
