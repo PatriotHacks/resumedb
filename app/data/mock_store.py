@@ -11,12 +11,14 @@ import os
 import re
 import shutil
 import threading
+from dataclasses import asdict
 from typing import Dict, List, Optional, Tuple
 
 from app.validation import MAX_SHORTLIST, MAX_TAGS
 
 from .interface import DataStore, DuplicateFile, LastAdminError, NotFound
-from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile, utc_now
+from .models import (Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
+                     utc_now)
 
 
 class MockStore(DataStore):
@@ -41,6 +43,8 @@ class MockStore(DataStore):
         db.setdefault("resume_tags", [])                 # files written before these existed
         db.setdefault("resume_notes", [])
         db.setdefault("shortlists", [])
+        db.setdefault("saved_jobs", [])
+        db.setdefault("saved_matches", [])
         db.setdefault("file_hashes", {})                 # resume id -> SHA-256; apart from the resume, like tags
         return db
 
@@ -124,6 +128,17 @@ class MockStore(DataStore):
                 return Resume.from_dict(r)
         raise NotFound(f"resume {resume_id}")
 
+    @staticmethod
+    def _word_patterns(query: str) -> List[re.Pattern]:
+        """One pattern per query word, for lower-case text. Whole words only, so short terms like "go", "r" or
+        "c++" don't hit inside other words ("google", "react")."""
+        return [re.compile(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])") for w in query.lower().split()]
+
+    @staticmethod
+    def _page(found: list, page: int, page_size: int) -> tuple:
+        page = min(max(1, page), max(1, -(-len(found) // page_size)))
+        return found[(page - 1) * page_size:page * page_size], len(found), page
+
     def _filtered(self, resumes: List[Resume], f: ResumeFilters) -> List[Resume]:
         title, location = f.title.casefold(), f.location.casefold()
         skills = [{s.casefold() for s in spellings} for spellings in f.skills]
@@ -155,12 +170,9 @@ class MockStore(DataStore):
         elif sort in ("most_experience", "least_experience"):
             sign = -1 if sort == "most_experience" else 1
             resumes.sort(key=lambda r: (r.years_experience is None, sign * (r.years_experience or 0)))
-        words = [w for w in re.split(r"\s+", query.lower().strip()) if w]
-        if not words:
+        patterns = self._word_patterns(query)
+        if not patterns:
             return resumes
-        # Whole-word match so short terms like "go", "r" or "c++" don't hit
-        # inside other words ("google", "react").
-        patterns = [re.compile(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])") for w in words]
         scored = []
         for r in resumes:
             hay = " ".join([r.candidate_name, r.headline, " ".join(r.skills), r.text]).lower()
@@ -190,8 +202,7 @@ class MockStore(DataStore):
                     sort: str = "") -> Tuple[List[Resume], int, int]:
         with self._lock:
             found = self._matching(query, filters, sort)
-        page = min(max(1, page), max(1, -(-len(found) // page_size)))
-        return found[(page - 1) * page_size:page * page_size], len(found), page
+        return self._page(found, page, page_size)
 
     def _write_file(self, resume_id: str, file: StoredFile) -> str:
         """Save the bytes exactly as given; returns the stored filename."""
@@ -275,6 +286,8 @@ class MockStore(DataStore):
                 db[key] = [x for x in db[key] if x["resume_id"] != resume_id]
             for s in db["shortlists"]:
                 s["resume_ids"] = [i for i in s["resume_ids"] if i != resume_id]
+            for m in db["saved_matches"]:
+                self._forget(m, lambda i: i == resume_id)
             db["file_hashes"].pop(resume_id, None)
             self._write(db)                       # the record goes first: nothing can reach the file now
             self._remove_files(resume_id)
@@ -479,4 +492,93 @@ class MockStore(DataStore):
             if resume_id not in shortlist["resume_ids"]:
                 raise NotFound(f"resume {resume_id} in shortlist {shortlist_id}")
             shortlist["resume_ids"].remove(resume_id)
+            self._write(db)
+
+    # ---- saved jobs -----------------------------------------------------------
+    def job_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedJob], int, int]:
+        patterns = self._word_patterns(query)
+        jobs = [SavedJob.from_dict(j) for j in self._read()["saved_jobs"]
+                if all(p.search(f"{j['title']} {j['description']}".lower()) for p in patterns)]
+        jobs.sort(key=lambda j: (j.updated_at or j.created_at, j.id), reverse=True)
+        return self._page(jobs, page, page_size)
+
+    @staticmethod
+    def _job(db: dict, job_id: str) -> dict:
+        for j in db["saved_jobs"]:
+            if j["id"] == job_id:
+                return j
+        raise NotFound(f"job {job_id}")
+
+    def get_job(self, job_id: str) -> SavedJob:
+        return SavedJob.from_dict(self._job(self._read(), job_id))
+
+    def add_job(self, job: SavedJob) -> SavedJob:
+        with self._lock:
+            db = self._read()
+            db["saved_jobs"].append(job.to_dict())
+            self._write(db)
+            return job
+
+    def update_job(self, job_id: str, title: str, description: str) -> None:
+        with self._lock:
+            db = self._read()
+            self._job(db, job_id).update(title=title, description=description, updated_at=utc_now("microseconds"))
+            self._write(db)
+
+    def delete_job(self, job_id: str) -> None:
+        with self._lock:
+            db = self._read()
+            db["saved_jobs"].remove(self._job(db, job_id))
+            for m in db["saved_matches"]:
+                if m["job_id"] == job_id:
+                    m["job_id"] = ""
+            self._write(db)
+
+    # ---- matching history -------------------------------------------------------
+    @staticmethod
+    def _forget(match: dict, gone) -> None:
+        """Forget the candidates of a stored result whose resume id is `gone`."""
+        for i, c in enumerate(match["candidates"]):
+            if c["resume_id"] and gone(c["resume_id"]):
+                candidate = SavedCandidate(**c)
+                candidate.forget()
+                match["candidates"][i] = asdict(candidate)
+
+    def saved_match_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedMatch], int, int]:
+        patterns = self._word_patterns(query)
+        found = [SavedMatch.from_dict(m) for m in self._read()["saved_matches"]
+                 if all(p.search(f"{m['title']} {m['job_text']}".lower()) for p in patterns)]
+        found.sort(key=lambda m: (m.matched_at, m.id), reverse=True)
+        return self._page(found, page, page_size)
+
+    @staticmethod
+    def _saved_match(db: dict, match_id: str) -> dict:
+        for m in db["saved_matches"]:
+            if m["id"] == match_id:
+                return m
+        raise NotFound(f"saved result {match_id}")
+
+    def get_saved_match(self, match_id: str) -> SavedMatch:
+        return SavedMatch.from_dict(self._saved_match(self._read(), match_id))
+
+    def add_saved_match(self, match: SavedMatch) -> SavedMatch:
+        with self._lock:
+            db = self._read()
+            try:
+                return SavedMatch.from_dict(self._saved_match(db, match.id))
+            except NotFound:
+                pass
+            row = {**match.to_dict(), "saved_at": utc_now("microseconds")}
+            resumes = {r["id"] for r in db["resumes"]}
+            self._forget(row, lambda i: i not in resumes)
+            if not any(j["id"] == match.job_id for j in db["saved_jobs"]):
+                row["job_id"] = ""
+            db["saved_matches"].append(row)
+            self._write(db)
+            return SavedMatch.from_dict(row)
+
+    def delete_saved_match(self, match_id: str) -> None:
+        with self._lock:
+            db = self._read()
+            db["saved_matches"].remove(self._saved_match(db, match_id))
             self._write(db)

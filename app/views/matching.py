@@ -1,22 +1,31 @@
-"""Job matching (inside the recruiter view).
+"""Job matching (inside the recruiter view), saved jobs and matching history.
 
-Recruiters paste and/or upload a job description and get the top candidates
+Recruiters paste and/or upload a job description, or pick a saved one, and get the top candidates
 from the library. All matching logic lives in app.services.matching; this
 view only collects input and renders the MatchReport.
+
+A result is stored only when someone presses "Save this result". Until then the server keeps nothing: the
+page carries the result as a signed token, which the save sends back. So what is saved is exactly what was
+shown, scores can't be made up, and nothing is matched a second time.
 """
-from flask import Blueprint, current_app, render_template, request
+from itertools import groupby
+
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 from app import safelog
-from app.auth import require_role
-from app.data import get_store
-from app.data.models import Role
-from app.services.matching import EngineFailure, match_job, normalise_job_text
-from app.validation import MAX_JOB_CHARS
+from app.auth import current_author, require_role
+from app.data import NotFound, get_store
+from app.data.models import Role, SavedCandidate, SavedJob, SavedMatch
+from app.services.matching import EngineFailure, match_job, normalise_job_text, sanitise_job_text
+from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, job_title_error
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 
 bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
 
 TOP_N = 5
+PAGE_SIZE = 20                        # saved jobs or results per page
+SAVE_WITHIN = 12 * 60 * 60            # seconds a shown result can still be saved
 
 
 EMPTY_JOB_MESSAGE = ("There is no readable job description in that input. Links and citation markers such as "
@@ -39,8 +48,17 @@ def index():
     error = ""
     report = None
     status = 200
+    job = None
+    save_token = ""
+    if request.method == "GET" and request.args.get("job"):
+        job = _get_or_404(get_store().get_job, request.args["job"])
+        job_text = job.description
 
     if request.method == "POST":
+        try:
+            job = get_store().get_job(request.form.get("job", ""))
+        except NotFound:                              # none was picked, or it was deleted meanwhile
+            pass
         pasted = request.form.get("job_text", "")
         job_text = pasted.strip()                     # shown again whatever happens next
         upload = request.files.get("job_file")
@@ -86,9 +104,192 @@ def index():
                         safelog.event("matching_failed", error=type(exc).__name__, at=safelog.error_at(exc))
                         error, status = ("Matching could not be completed because of an internal problem. Nothing "
                                          "was changed. Your job description is kept below; please try again."), 503
+                    if job and clean_note(full_text) != job.description:
+                        job = None                    # the text was changed: this is not that job's result
+                    if report:
+                        save_token = _signer().dumps(_snapshot(report, full_text, job).to_dict())
                     # Keep exactly what was matched (pasted text + any uploaded file's
                     # text) in the textarea so the recruiter can tweak and re-run.
                     job_text = full_text
 
     return render_template("matching/index.html", title="Job match", job_text=job_text,
-                           error=error, report=report), status
+                           error=error, report=report, job=job, save_token=save_token), status
+
+
+def _get_or_404(get, record_id: str):
+    try:
+        return get(record_id)
+    except NotFound:
+        abort(404)
+
+
+def _page_args() -> tuple:
+    """(search words, page number) of a list page."""
+    try:
+        return clamp_query(request.args.get("q", "")), int(request.args.get("page", "1"))
+    except ValueError:
+        return clamp_query(request.args.get("q", "")), 1
+
+
+# ---- Saved jobs: shared by every recruiter and admin, like shortlists ----------------------------------------
+
+@bp.route("/jobs", methods=["GET"])
+@require_role(Role.RECRUITER)
+def jobs():
+    q, page = _page_args()
+    rows, total, page = get_store().job_page(q, page, PAGE_SIZE)
+    return render_template("matching/jobs.html", title="Saved jobs", jobs=rows, total=total, page=page,
+                           pages=max(1, -(-total // PAGE_SIZE)), q=q)
+
+
+def _job_form(job=None):
+    """Show or save the form for a new job (`job` is None) or an existing one."""
+    title, description = (job.title, job.description) if job else ("", "")
+    errors = {}
+    if request.method == "POST":
+        title, description = clean_label(request.form.get("title", "")), clean_note(request.form.get("description", ""))
+        if job_title_error(title):
+            errors["title"] = job_title_error(title)
+        if len(description) > MAX_JOB_CHARS:
+            errors["description"] = (f"The job description is too long ({len(description):,} characters; the limit is "
+                                     f"{MAX_JOB_CHARS:,}).")
+        elif not normalise_job_text(description).strip():
+            errors["description"] = EMPTY_JOB_MESSAGE if description else "Paste the job description."
+        if not errors:
+            store = get_store()
+            if job:
+                try:
+                    store.update_job(job.id, title, description)
+                except NotFound:                      # deleted by someone else a moment ago
+                    abort(404)
+            else:
+                job = store.add_job(SavedJob(title=title, description=description, created_by=current_author()))
+            flash("Job saved.", "success")
+            return redirect(url_for("matching.job", job_id=job.id))
+    return render_template("matching/job_form.html", title="Edit job" if job else "New job", job=job, job_title=title,
+                           description=description, errors=errors, max_title=MAX_JOB_TITLE), 400 if errors else 200
+
+
+@bp.route("/jobs/new", methods=["GET", "POST"])
+@require_role(Role.RECRUITER)
+def job_new():
+    return _job_form()
+
+
+@bp.route("/jobs/<job_id>", methods=["GET"])
+@require_role(Role.RECRUITER)
+def job(job_id):
+    job = _get_or_404(get_store().get_job, job_id)
+    return render_template("matching/job.html", title=job.title, job=job)
+
+
+@bp.route("/jobs/<job_id>/edit", methods=["GET", "POST"])
+@require_role(Role.RECRUITER)
+def job_edit(job_id):
+    return _job_form(_get_or_404(get_store().get_job, job_id))
+
+
+@bp.route("/jobs/<job_id>/delete", methods=["POST"])
+@require_role(Role.RECRUITER)
+def job_delete(job_id):
+    job = _get_or_404(get_store().get_job, job_id)
+    _get_or_404(get_store().delete_job, job_id)
+    flash(f"Deleted the job “{job.title}”. Results saved from it are still in the matching history.", "success")
+    return redirect(url_for("matching.jobs"))
+
+
+# ---- Matching history ----------------------------------------------------------------------------------------
+
+def _signer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(current_app.secret_key, salt="matching-result")
+
+
+def _snapshot(report, job_text: str, job) -> SavedMatch:
+    """What saving `report` would keep. Free text from an engine about the run as a whole (its summary and
+    notes) is left out: it could mention candidates and couldn't be erased with them."""
+    notes = []
+    if report.engine_error:
+        notes.append(f"{report.engine_error['engine']} could not be used ({report.engine_error['message']}). "
+                     "The built-in matcher was used instead.")
+    if report.job_withheld:
+        notes.append("The job description may have contained personal details, so no engine or AI saw it.")
+    elif report.fallback_code:
+        notes.append(f"AI matching was not used because {report.fallback_reason}.")
+    if report.engine_id != "builtin":
+        method = "Replacement engine"
+    elif report.mode == "ai":
+        method = f"AI-assisted ({report.model})"
+        notes.append(report.notice)
+    else:
+        method = "Rule-based"
+    notes.append(report.ranking_note)
+
+    def reasons(items):
+        return [{"requirement": r.requirement, "detail": r.detail, "importance": r.importance, "partial": r.partial}
+                for r in items]
+    return SavedMatch(
+        title=job.title if job else (report.requirements.title if report.requirements else ""),
+        job_text=job_text, job_id=job.id if job else "", method=method, notes=[n for n in notes if n],
+        engine_id=report.engine_id, engine_label=report.engine_label, engine_version=report.engine_version,
+        criteria=[{"label": c.label, "importance": c.importance or ""}
+                  for c in report.scored_requirements or report.engine_criteria],
+        considered=report.candidates_considered, held_back=len(report.separate),
+        candidates=[SavedCandidate(
+            rank=m.rank, display_score=m.display_score, meter_value=m.meter_value, resume_id=m.resume_id,
+            group=tier.title, group_note=tier.explanation, score_kind=m.score_kind, source=m.source,
+            source_label=m.source_label, note=m.note, met=reasons(m.met), missing=reasons(m.missing))
+            for tier in report.tiers for m in tier.matches])
+
+
+@bp.route("/history", methods=["GET"])
+@require_role(Role.RECRUITER)
+def history():
+    q, page = _page_args()
+    rows, total, page = get_store().saved_match_page(q, page, PAGE_SIZE)
+    return render_template("matching/history.html", title="Matching history", results=rows, total=total, page=page,
+                           pages=max(1, -(-total // PAGE_SIZE)), q=q)
+
+
+@bp.route("/history", methods=["POST"])
+@require_role(Role.RECRUITER)
+def history_save():
+    try:
+        match = SavedMatch.from_dict(_signer().loads(request.form.get("result", ""), max_age=SAVE_WITHIN))
+    except (BadData, TypeError, KeyError):            # altered, too old, or from another version of the app
+        flash(f"That result can't be saved any more (results can be saved for {SAVE_WITHIN // 3600} hours). "
+              "Nothing was stored; run the match again.", "error")
+        return redirect(url_for("matching.index"))
+    # Keep the text the engines were given, not what was typed: contact details are gone from it.
+    match.job_text, personal = sanitise_job_text(match.job_text)
+    if personal:
+        match.job_text = ""
+    first_line = next((line.strip() for line in match.job_text.splitlines() if line.strip()), "")
+    match.title = match.title or first_line[:MAX_JOB_TITLE] or "Untitled job"
+    match.saved_by = current_author()
+    match = get_store().add_saved_match(match)
+    flash("Result saved to the matching history.", "success")
+    return redirect(url_for("matching.saved_result", match_id=match.id))
+
+
+@bp.route("/history/<match_id>", methods=["GET"])
+@require_role(Role.RECRUITER)
+def saved_result(match_id):
+    store = get_store()
+    match = _get_or_404(store.get_saved_match, match_id)
+    try:
+        job = store.get_job(match.job_id)
+    except NotFound:
+        job = None
+    return render_template(
+        "matching/saved_result.html", title=f"Saved result: {match.title}", match=match, job=job,
+        job_edited=bool(job and job.updated_at > match.matched_at),
+        groups=[list(g) for _, g in groupby(match.candidates, key=lambda c: c.group)],
+        resumes={r.id: r for r in store.get_resumes([c.resume_id for c in match.candidates if c.resume_id])})
+
+
+@bp.route("/history/<match_id>/delete", methods=["POST"])
+@require_role(Role.RECRUITER)
+def saved_result_delete(match_id):
+    _get_or_404(get_store().delete_saved_match, match_id)
+    flash("Deleted the saved result. Resumes and jobs were not changed.", "success")
+    return redirect(url_for("matching.history"))

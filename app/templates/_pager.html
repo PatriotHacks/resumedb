@@ -1,0 +1,10 @@
+{# Previous / next links under a paged list. `args` is the rest of the list's address. #}
+{% macro pager(endpoint, args, page, pages, label) %}
+<nav class="rec-pager" aria-label="{{ label }}">
+  {% if page > 1 %}<a class="btn btn-secondary btn-small" rel="prev" href="{{ url_for(endpoint, **dict(args, page=page - 1)) }}">&larr; Previous</a>
+  {% else %}<span class="btn btn-secondary btn-small is-disabled" aria-disabled="true">&larr; Previous</span>{% endif %}
+  <span class="muted" aria-current="page">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="btn btn-secondary btn-small" rel="next" href="{{ url_for(endpoint, **dict(args, page=page + 1)) }}">Next &rarr;</a>
+  {% else %}<span class="btn btn-secondary btn-small is-disabled" aria-disabled="true">Next &rarr;</span>{% endif %}
+</nav>
+{% endmacro %}

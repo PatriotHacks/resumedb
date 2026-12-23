@@ -14,7 +14,7 @@ from flask import (Blueprint, abort, flash, make_response, redirect, render_temp
                    request, send_file, url_for)
 from markupsafe import Markup, escape
 
-from app.auth import current_identity, require_role
+from app.auth import current_author, require_role
 from app.data import NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.duplicates import is_version_of, possible_duplicates
@@ -281,11 +281,6 @@ def resume_delete(resume_id):
 
 # ---- Tags and notes: shared by everyone with the recruiter role, never given to a matching engine ----------
 
-def _author() -> str:
-    """The verified user id, or "" in preview mode: nobody is signed in there, so no author is recorded."""
-    return (current_identity() or {}).get("subject", "")
-
-
 def _back_to_detail(resume_id: str, anchor: str):
     return redirect(url_for("recruiter.resume_detail", resume_id=resume_id, _anchor=anchor, **_library_args()))
 
@@ -333,9 +328,9 @@ def note_save(resume_id, note_id: Optional[str] = None):
         return _detail_page(resume, 400, note_error=error, note_draft=body, note_id=note_id)
     try:
         if note_id:
-            store.update_note(resume_id, note_id, body, _author())
+            store.update_note(resume_id, note_id, body, current_author())
         else:
-            store.add_note(resume_id, body, _author())
+            store.add_note(resume_id, body, current_author())
     except NotFound:
         abort(404)
     return _back_to_detail(resume_id, "notes")

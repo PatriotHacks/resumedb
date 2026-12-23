@@ -47,7 +47,7 @@ corner to preview each role:
 | Role | Lands on | Can do |
 |---|---|---|
 | **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Several resumes** can be uploaded at once at `/upload/bulk` |
-| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description and get the top 5 |
+| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description, or pick a saved one, and get the top 5; keep results in the matching history |
 | **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
 
 ### Several resumes at once, and duplicates
@@ -91,6 +91,21 @@ corner to preview each role:
   moving between the library, shortlists, profiles and the comparison keeps them. Ticks count once "Compare ticked" is pressed;
   ticks not yet submitted are lost when you leave the page.
 - Like tags and notes, shortlists belong to resume records and are never used for matching or sent to an engine or AI.
+
+### Saved jobs and matching history
+
+- **Saved jobs** (Job match → Saved jobs): a title and a description that can be edited, deleted and matched again without pasting. The
+  title is only a label; matching reads the description.
+- **Results are kept only when someone presses "Save this result"**, within 12 hours of the match. A saved result records when it was
+  matched and saved, the job title and text, the engine with its version, the scores and the explanations. It is never recalculated, and its
+  page says that it is a past result. A replacement engine's own summary and notes are not kept.
+- **Contact details are removed** from the job text kept with a result, as they are before matching. A saved job itself is stored as typed.
+- **Deleting a resume** erases its link and explanations from every saved result; only "Deleted candidate" with the rank and score stays.
+  **Deleting a job** keeps its results, which have their own copy of the text. Resumes held back by the privacy check are counted, not listed.
+- **Shared access:** every recruiter and admin can see, change and delete all saved jobs and results; uploaders can't see any. **In preview
+  mode anyone can pick those roles and nobody is signed in, so there is no real access control and no author is recorded.** With an
+  integrated identity, the verified `subject` of whoever created a job or saved a result is stored and shown, but doesn't limit who can change it.
+- Saved jobs and results are never given to an engine or AI, except the text of a job someone chooses to match.
 
 ### Viewing a resume
 
@@ -339,7 +354,7 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 ```
 app/
   data/                 ← ALL data access goes through here
-    models.py             Person, Resume, Note, Shortlist, ResumeFilters, Role, StoredFile dataclasses
+    models.py             Person, Resume, Note, Shortlist, SavedJob, SavedMatch, ResumeFilters, Role, StoredFile dataclasses
     interface.py          DataStore — the one interface every backend implements
     mock_store.py         local JSON + files backend (what runs today)
     supabase_store.py     Supabase backend — stub with step-by-step TODOs
@@ -410,7 +425,7 @@ Resumes are personal data. **Do not load real resumes until these are done:**
       `.gitignore` already excludes `.env`, `instance/` and `*.pdf`/`*.docx`).
 - [ ] Uploads are **malware-scanned**, and the 10 MB limit is kept.
 
-- [ ] **Shortlist, tag and note ownership** is decided: who may see, change and delete whose lists, whether lists can be private or
+- [ ] **Ownership of shortlists, tags, notes, saved jobs and results** is decided: who may see, change and delete whose, whether they can be private or
       limited to a client or team, what happens when a recruiter leaves, and whether changes are logged. Today any recruiter
       or admin can change everything, and no creator is recorded for a shortlist.
 
@@ -418,7 +433,7 @@ Resumes are personal data. **Do not load real resumes until these are done:**
 - [ ] Candidates are told how their data is used and **give consent** on the
       upload page, with a privacy notice link.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
-      (deleting a resume removes its file, tags, notes and shortlist memberships; removing a person keeps their
+      (deleting a resume removes its file, tags, notes, shortlist memberships and explanations in saved results; removing a person keeps their
       resumes, so decide if that's right for erasure requests).
 - [ ] If AI matching is enabled: the AI provider's **data processing terms** are
       reviewed and accepted. Note that redacted resume text is sent to
@@ -503,6 +518,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Library filters | 200 characters each, years 0 to 80 (refused with a message, never cut) |
 | Tags | 40 characters, 20 per resume, 20 different ones per filter (more are refused with a message) |
 | Notes | 4,000 characters (400, text kept) |
+| Saved jobs | title 120 characters, description as for a job description (400, text kept) |
+| All text fields of one form | 2 MB (`MAX_FORM_MEMORY_SIZE`, 413 page) |
 | Shortlists | name 80 characters, 100 candidates per list |
 | Comparison | 4 candidates (more are refused with a message) |
 

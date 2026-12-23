@@ -89,16 +89,86 @@ create table if not exists shortlist_members (
 
 create index if not exists shortlist_members_resume_idx on shortlist_members (resume_id);
 
+-- Saved job descriptions, shared by all recruiters and admins.
+create table if not exists saved_jobs (
+  id           text primary key,
+  title        text not null check (char_length(title) between 1 and 120),
+  description  text not null check (char_length(description) between 1 and 200000),
+  created_by   text not null default '',  -- verified user id; '' = created in preview mode
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz                -- null until the job is edited
+);
+
+create index if not exists saved_jobs_recent_idx on saved_jobs ((coalesce(updated_at, created_at)) desc, id desc);
+
+-- Matching results a recruiter chose to keep. They are snapshots: job title and text are copied, so a result
+-- outlives its job, which only loses the link.
+create table if not exists saved_matches (
+  id              text primary key,
+  title           text not null,
+  job_text        text not null default '',  -- as matched, contact details removed; '' if it was not kept
+  job_id          text references saved_jobs(id) on delete set null,
+  engine_id       text not null,
+  engine_label    text not null,
+  engine_version  text not null default '',
+  method          text not null default '',
+  notes           jsonb not null default '[]',
+  criteria        jsonb not null default '[]',
+  considered      integer not null default 0,
+  held_back       integer not null default 0,
+  saved_by        text not null default '',
+  matched_at      timestamptz not null,
+  saved_at        timestamptz not null default now()
+);
+
+create index if not exists saved_matches_recent_idx on saved_matches (matched_at desc, id desc);
+create index if not exists saved_matches_job_idx on saved_matches (job_id);
+
+-- What stays of a candidate after the resume is deleted: rank and score, with no link to the person.
+create table if not exists saved_match_candidates (
+  match_id       text not null references saved_matches(id) on delete cascade,
+  rank           integer not null,
+  resume_id      text references resumes(id) on delete set null,
+  display_score  text not null,
+  meter_value    numeric not null,
+  "group"        text not null default '',
+  group_note     text not null default '',
+  score_kind     text not null default '',
+  source         text not null default '',
+  source_label   text not null default '',
+  primary key (match_id, rank)
+);
+
+create index if not exists saved_match_candidates_resume_idx on saved_match_candidates (resume_id);
+
+-- Explanations quote the resume, so they are deleted with it.
+create table if not exists saved_match_evidence (
+  match_id   text not null,
+  rank       integer not null,
+  resume_id  text not null references resumes(id) on delete cascade,
+  note       text not null default '',
+  met        jsonb not null default '[]',
+  missing    jsonb not null default '[]',
+  primary key (match_id, rank),
+  foreign key (match_id, rank) references saved_match_candidates (match_id, rank) on delete cascade
+);
+
+create index if not exists saved_match_evidence_resume_idx on saved_match_evidence (resume_id);
+
 -- Original files: create a PRIVATE storage bucket named "resumes".
 -- Path convention: <resume_id>/<filename>
 --
 -- Row Level Security: enable RLS on every table and add policies once real
 -- Supabase Auth is wired up (uploaders: insert/select own rows; recruiters:
--- select all; admins: all; tags, notes and
--- shortlists: recruiters and admins only). Until then, only the server (service role key) should talk to the database.
+-- select all; admins: all; tags, notes, shortlists, saved jobs
+-- and saved results: recruiters and admins only). Until then, only the server (service role key) should talk to the database.
 alter table people  enable row level security;
 alter table resumes enable row level security;
 alter table resume_tags  enable row level security;
 alter table resume_notes enable row level security;
 alter table shortlists   enable row level security;
 alter table shortlist_members enable row level security;
+alter table saved_jobs    enable row level security;
+alter table saved_matches enable row level security;
+alter table saved_match_candidates enable row level security;
+alter table saved_match_evidence   enable row level security;

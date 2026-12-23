@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "matching/_parts.html" import match_card, section_nav, when with context %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
+{% endblock %}
+{% block content %}
+<p class="rec-back"><a href="{{ url_for('matching.history') }}">&larr; Matching history</a></p>
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Saved result</span>
+    <h1 class="rec-long">{{ match.title }}</h1>
+  </div>
+</div>
+{{ section_nav("history") }}
+
+<div class="match-engine match-engine-fallback match-past" role="note">
+  <strong>Past result from {{ when(match.matched_at) }}, not a current ranking</strong>
+  <p>Scores and explanations are as they were then. Resumes, the job and the matching engine may have changed since.
+    {% if job %}{% if job_edited %}The saved job was edited after this result. {% endif %}<a href="{{ url_for('matching.index', job=job.id) }}">Match the saved job again</a> for a current result.
+    {% else %}For a current result, <a href="{{ url_for('matching.index') }}">run a new match</a>.{% endif %}</p>
+</div>
+
+<section class="card match-reqs" aria-labelledby="run-heading">
+  <h2 id="run-heading">How it was matched</h2>
+  <dl>
+    <dt>Engine</dt><dd>{{ match.engine_label }}{% if match.engine_version %} <span class="muted">(version {{ match.engine_version }})</span>{% endif %}</dd>
+    <dt>Method</dt><dd>{{ match.method }}</dd>
+    <dt>Matched</dt><dd>{{ when(match.matched_at) }}</dd>
+    <dt>Saved</dt><dd>{{ when(match.saved_at) }}{% if match.saved_by %} by {{ match.saved_by }}{% endif %}</dd>
+    <dt>Saved job</dt><dd>{% if job %}<a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>{% else %}<span class="muted">Not linked: the text was typed in or changed before matching, or the job was deleted.</span>{% endif %}</dd>
+    <dt>Searched</dt><dd>{{ match.considered }} resume{{ "" if match.considered == 1 else "s" }}{% if match.held_back %}. {{ match.held_back }} held back by the privacy check {{ "is" if match.held_back == 1 else "are" }} not listed here{% endif %}</dd>
+    {% if match.criteria %}<dt>Scored on</dt>
+    <dd>{% for c in match.criteria %}<span class="badge {{ 'match-badge-nice' if c.importance == 'nice' }}">{{ c.label }}{% if c.importance == "nice" %} (preferred){% endif %}</span> {% endfor %}</dd>{% endif %}
+  </dl>
+  {% for n in match.notes %}<p class="muted match-small">{{ n }}</p>{% endfor %}
+</section>
+
+<section class="match-results" aria-labelledby="past-heading">
+  <h2 id="past-heading">Ranking at that time</h2>
+  {% for group in groups %}
+  {% if groups|length > 1 %}<div class="match-tier"><h3>{{ group[0].group }}</h3><p class="muted match-small">{{ group[0].group_note }}</p></div>{% endif %}
+  <ol class="match-list" start="{{ group[0].rank }}">
+    {% for c in group %}
+    {% set resume = resumes.get(c.resume_id) %}
+    {% if resume %}{{ match_card(c, resume.candidate_name or "Unnamed candidate", resume.headline, url_for("recruiter.resume_detail", resume_id=resume.id), groups|length > 1) }}
+    {% else %}{{ match_card(c, "Deleted candidate", "The resume was deleted, and its explanation with it.", "", groups|length > 1) }}{% endif %}
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="card"><p>No candidates met any of the requirements.</p></div>
+  {% endfor %}
+</section>
+
+<details class="card match-gap">
+  <summary><strong>Job description as matched</strong></summary>
+  {% if match.job_text %}<div class="rec-text match-gap">{{ match.job_text }}</div>
+  {% else %}<p class="muted">Not kept: it may have contained personal details.</p>{% endif %}
+</details>
+
+<div class="rec-note-actions rec-shortlist-actions match-gap">
+  <details class="confirm">
+    <summary class="btn btn-danger btn-small">Delete saved result</summary>
+    <div class="confirm-body">
+      <p>Delete this saved result for everyone? This cannot be undone. Resumes and jobs are not changed.</p>
+      <form method="post" action="{{ url_for('matching.saved_result_delete', match_id=match.id) }}">{{ csrf_field() }}
+        <button class="btn btn-danger btn-small" type="submit">Yes, delete result</button>
+      </form>
+    </div>
+  </details>
+</div>
+{% endblock %}

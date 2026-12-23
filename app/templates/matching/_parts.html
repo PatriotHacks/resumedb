@@ -1,0 +1,68 @@
+{# Shared by the job match, saved jobs and matching history pages. #}
+{% from "_icons.html" import icon %}
+{% macro section_nav(here) %}
+<nav class="match-nav" aria-label="Job match pages">
+  {% for key, endpoint, label in (("match", "matching.index", "Match"), ("jobs", "matching.jobs", "Saved jobs"), ("history", "matching.history", "History")) %}
+  <a href="{{ url_for(endpoint) }}" {% if key == here %}aria-current="{{ 'page' if request.endpoint == endpoint else 'true' }}"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}
+
+{# "2026-01-31T09:15:00.000000+00:00" -> "2026-01-31 09:15 UTC" #}
+{% macro when(stamp) %}<time datetime="{{ stamp }}">{{ stamp[:16]|replace("T", " ") }} UTC</time>{% endmacro %}
+
+{% macro search_box(endpoint, label, q, hint) %}
+<form class="rec-search card card-tint" method="get" action="{{ url_for(endpoint) }}" role="search">
+  <div class="field">
+    <label for="q">{{ label }}</label>
+    <div class="rec-search-row">
+      <div class="rec-search-input">{{ icon("search", 18) }}<input type="search" id="q" name="q" value="{{ q }}" aria-describedby="q-hint"></div>
+      <button class="btn" type="submit">Search</button>
+      {% if q %}<a class="btn btn-secondary" href="{{ url_for(endpoint) }}">Clear</a>{% endif %}
+    </div>
+    <span class="muted hint" id="q-hint">{{ hint }}</span>
+  </div>
+</form>
+{% endmacro %}
+
+{# One ranked candidate, in current results and in saved ones. #}
+{% macro match_card(m, name, headline, url, show_kind) %}
+    <li class="card match-card" style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
+      <div class="match-head">
+        <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
+        <div class="match-who">
+          {% if url %}<a href="{{ url }}"><strong>{{ name }}</strong></a>{% else %}<strong class="muted">{{ name }}</strong>{% endif %}
+          {% if headline %}<div class="muted">{{ headline }}</div>{% endif %}
+          <span class="badge {{ 'match-badge-ai' if m.source in ('ai', 'engine') else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ m.source_label or ("Scored by AI" if m.source == "ai" else "Scored by rules") }}</span>
+        </div>
+        <div class="match-score">
+          <strong>{{ m.display_score }}%</strong>
+          {% if show_kind and m.score_kind %}<span class="match-score-kind muted">{{ m.score_kind }}</span>{% endif %}
+          <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.meter_value }}" aria-label="Match score{% if m.score_kind %} ({{ m.score_kind }}){% endif %}">
+            <span></span>
+          </div>
+        </div>
+      </div>
+      {% if m.note %}<p class="match-note match-small" role="note">{{ m.note }}</p>{% endif %}
+      {% if m.met or m.missing %}<div class="match-reasons">
+        {% if m.met %}
+        <ul class="match-met" aria-label="Requirements met">
+          {% for r in m.met %}
+          <li><span class="match-icon {{ 'match-partial' if r.partial else 'match-ok' }}" aria-hidden="true">{{ "◐" if r.partial else "✓" }}</span>
+            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.partial %} <span class="muted">(partly)</span>{% endif %}
+            — <span class="muted">{{ r.detail }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if m.missing %}
+        <ul class="match-missing" aria-label="Requirements missing">
+          {% for r in m.missing %}
+          <li><span class="match-icon match-no" aria-hidden="true">✗</span>
+            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}
+            — <span class="muted">{{ r.detail }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>{% endif %}
+    </li>
+{% endmacro %}

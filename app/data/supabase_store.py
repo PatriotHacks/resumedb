@@ -24,6 +24,10 @@ Suggested mapping:
   search_page       -> rows and total from one statement or one repeatable-read transaction
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
   notes             -> table `resume_notes`
+  saved jobs        -> table `saved_jobs`
+  matching history  -> tables `saved_matches`, `saved_match_candidates` and `saved_match_evidence` (what quotes a
+                       resume, so that it goes with the resume). add_saved_match is one transaction, insert ... on
+                       conflict (id) do nothing; lock the resumes and the job it names (for key share) first
   shortlists        -> tables `shortlists` (set name_key to name.casefold()) and `shortlist_members`
 """
 from __future__ import annotations
@@ -31,7 +35,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from .interface import DataStore
-from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, SavedJob, SavedMatch, Shortlist, StoredFile
 
 _MSG = "Supabase backend is not implemented yet. See app/data/supabase_store.py."
 
@@ -149,4 +153,31 @@ class SupabaseStore(DataStore):
         raise NotImplementedError(_MSG)
 
     def remove_from_shortlist(self, shortlist_id: str, resume_id: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def job_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedJob], int, int]:
+        raise NotImplementedError(_MSG)
+
+    def get_job(self, job_id: str) -> SavedJob:
+        raise NotImplementedError(_MSG)
+
+    def add_job(self, job: SavedJob) -> SavedJob:
+        raise NotImplementedError(_MSG)
+
+    def update_job(self, job_id: str, title: str, description: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def delete_job(self, job_id: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def saved_match_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedMatch], int, int]:
+        raise NotImplementedError(_MSG)
+
+    def get_saved_match(self, match_id: str) -> SavedMatch:
+        raise NotImplementedError(_MSG)
+
+    def add_saved_match(self, match: SavedMatch) -> SavedMatch:
+        raise NotImplementedError(_MSG)
+
+    def delete_saved_match(self, match_id: str) -> None:
         raise NotImplementedError(_MSG)

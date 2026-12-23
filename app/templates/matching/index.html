@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "matching/_parts.html" import match_card, section_nav with context %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
 {% endblock %}
@@ -13,7 +14,13 @@
   </div>
 </div>
 
+{{ section_nav("match") }}
+
 <form class="card card-tint stack match-form" data-busy-submit method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">{{ csrf_field() }}
+  {% if job %}
+  <input type="hidden" name="job" value="{{ job.id }}">
+  <p class="match-job">Using the saved job <a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>. Changes made here are not saved to it.</p>
+  {% else %}<p class="muted match-job">Matching a job more than once? Start from a <a href="{{ url_for('matching.jobs') }}">saved job</a>.</p>{% endif %}
   <div class="field">
     <label for="job_text">Job description</label>
     {% if error %}<p class="field-error" id="job-error" role="alert">{{ error }}</p>{% endif %}
@@ -40,6 +47,14 @@
       <span class="badge">Rule-based</span>
     {% endif %}
   </h2>
+
+  {% if save_token %}
+  <form class="card match-save" method="post" action="{{ url_for('matching.history_save') }}">{{ csrf_field() }}
+    <input type="hidden" name="result" value="{{ save_token }}">
+    <p id="save-hint"><strong>Current result, not saved.</strong> Saving keeps a copy that every recruiter and admin can see and delete.</p>
+    <button class="btn btn-secondary" type="submit" aria-describedby="save-hint">Save this result</button>
+  </form>
+  {% endif %}
 
   {# Which engine produced these results. A replacement engine gets its own panel; the built-in
      matcher keeps its AI/rules explanation (and why AI wasn't used, if it wasn't). #}
@@ -143,44 +158,7 @@
   {% endif %}
   <ol class="match-list" start="{{ tier.start }}" {% if tiers|length > 1 %}aria-labelledby="tier-{{ tier.key }}"{% endif %}>
     {% for m in tier.matches %}
-    <li class="card match-card" style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
-      <div class="match-head">
-        <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
-        <div class="match-who">
-          <a href="{{ url_for('recruiter.resume_detail', resume_id=m.resume_id) }}"><strong>{{ m.candidate_name or "Unnamed candidate" }}</strong></a>
-          {% if m.headline %}<div class="muted">{{ m.headline }}</div>{% endif %}
-          <span class="badge {{ 'match-badge-ai' if m.source in ('ai', 'engine') else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ m.source_label or ("Scored by AI" if m.source == "ai" else "Scored by rules") }}</span>
-        </div>
-        <div class="match-score">
-          <strong>{{ m.display_score }}%</strong>
-          {% if tiers|length > 1 and m.score_kind %}<span class="match-score-kind muted">{{ m.score_kind }}</span>{% endif %}
-          <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.meter_value }}" aria-label="Match score{% if m.score_kind %} ({{ m.score_kind }}){% endif %}">
-            <span></span>
-          </div>
-        </div>
-      </div>
-      {% if m.note %}<p class="match-note match-small" role="note">{{ m.note }}</p>{% endif %}
-      <div class="match-reasons">
-        {% if m.met %}
-        <ul class="match-met" aria-label="Requirements met">
-          {% for r in m.met %}
-          <li><span class="match-icon {{ 'match-partial' if r.partial else 'match-ok' }}" aria-hidden="true">{{ "◐" if r.partial else "✓" }}</span>
-            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.partial %} <span class="muted">(partly)</span>{% endif %}
-            — <span class="muted">{{ r.detail }}</span></li>
-          {% endfor %}
-        </ul>
-        {% endif %}
-        {% if m.missing %}
-        <ul class="match-missing" aria-label="Requirements missing">
-          {% for r in m.missing %}
-          <li><span class="match-icon match-no" aria-hidden="true">✗</span>
-            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}
-            — <span class="muted">{{ r.detail }}</span></li>
-          {% endfor %}
-        </ul>
-        {% endif %}
-      </div>
-    </li>
+    {{ match_card(m, m.candidate_name or "Unnamed candidate", m.headline, url_for('recruiter.resume_detail', resume_id=m.resume_id), tiers|length > 1) }}
     {% endfor %}
   </ol>
   {% endfor %}

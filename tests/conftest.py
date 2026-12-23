@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from app import create_app
@@ -41,6 +43,11 @@ def client(app):
 def store(app):
     with app.app_context():
         yield get_store()
+
+
+def without_save_token(page):
+    """A results page without the signed token for saving it, which has a new id and time on every run."""
+    return re.sub(r'name="result" value="[^"]+"', "", page)
 
 
 def as_role(client, role):

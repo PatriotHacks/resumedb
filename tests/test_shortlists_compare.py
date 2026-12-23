@@ -10,7 +10,7 @@ from app.data.mock_store import MockStore
 from app.data.models import Resume
 from app.services.resume_fields import find_education
 from app.validation import MAX_COMPARE, MAX_SHORTLIST, MAX_SHORTLIST_NAME
-from tests.conftest import as_role
+from tests.conftest import as_role, without_save_token
 from tests.engines import Recorder
 
 LISTS, COMPARE = "/recruiter/shortlists", "/recruiter/compare"
@@ -179,7 +179,7 @@ def test_no_engine_receives_shortlists_and_they_do_not_change_results(app, store
         for engine in (Recorder(), "builtin"):
             app.config["MATCH_ENGINE"] = engine
             pages.append(text(c.post("/recruiter/match/", data={"job_text": "Engineer\nRequirements\n- Python\n"})))
-        return repr(Recorder.requests), pages[1]
+        return repr(Recorder.requests), without_save_token(pages[1])
     before = results()
     add(c, store.add_shortlist("Zebrafish").id)
     assert "Python" in before[0] and results() == before and "Zebrafish" not in "".join(before)

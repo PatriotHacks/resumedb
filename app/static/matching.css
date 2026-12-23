@@ -115,3 +115,19 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
   padding: .8rem 1.1rem; min-width: 0; overflow-wrap: anywhere; }
 .match-withheld-list a { color: var(--navy); text-decoration: none; }
 .match-withheld-score { display: flex; flex-direction: column; }
+
+/* Match / Saved jobs / History */
+.match-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; width: fit-content; max-width: 100%; margin: 0 auto 1.5rem;
+  padding: .25rem; border-radius: 22px; background: var(--tint); }
+.match-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 1rem; border-radius: 999px; font-weight: 600;
+  color: var(--teal-ink); text-decoration: none; }
+.match-nav a:hover { color: var(--navy); background: rgba(255, 255, 255, .6); }
+.match-nav a[aria-current] { background: var(--surface); color: var(--navy); box-shadow: var(--shadow-sm); }
+.match-nav a:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.match-job { margin: 0; overflow-wrap: anywhere; }
+.match-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.25rem; margin-bottom: 1rem; }
+.match-save p { margin: 0; flex: 1 1 14rem; }
+.match-above { position: relative; z-index: 1; }   /* over the card's stretched link */
+.match-past { margin-bottom: 1.25rem; }
+.match-reqs dd { min-width: 0; overflow-wrap: anywhere; }
+.match-reqs .badge { max-width: 100%; }

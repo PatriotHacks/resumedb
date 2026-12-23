@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Tuple
 
-from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile
+from .models import Note, Person, Resume, ResumeFilters, Role, SavedJob, SavedMatch, Shortlist, StoredFile
 
 
 class LastAdminError(ValueError):
@@ -107,7 +107,8 @@ class DataStore(ABC):
 
     @abstractmethod
     def delete_resume(self, resume_id: str) -> None:
-        """Delete a resume with its file, tags, notes and shortlist memberships. Raises NotFound."""
+        """Delete a resume with its file, tags, notes and shortlist memberships, and what saved results say
+        about it (SavedCandidate.forget). Raises NotFound."""
 
     @abstractmethod
     def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
@@ -191,3 +192,45 @@ class DataStore(ABC):
     @abstractmethod
     def remove_from_shortlist(self, shortlist_id: str, resume_id: str) -> None:
         """Raises NotFound if the resume isn't in the list."""
+
+    # ---- Saved jobs and matching history ----------------------------------
+    # The two *_page methods work like search_page: every query word must appear (whole words, any letter
+    # case) in the title or job text, and a page out of range becomes the nearest one that exists.
+    @abstractmethod
+    def job_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedJob], int, int]:
+        """(jobs, total, page number), last created or edited first."""
+
+    @abstractmethod
+    def get_job(self, job_id: str) -> SavedJob:
+        """Raises NotFound."""
+
+    @abstractmethod
+    def add_job(self, job: SavedJob) -> SavedJob:
+        """Store a job. Titles need not be unique."""
+
+    @abstractmethod
+    def update_job(self, job_id: str, title: str, description: str) -> None:
+        """Replace the title and description and set updated_at. Saved results keep the text they were
+        matched with. Raises NotFound."""
+
+    @abstractmethod
+    def delete_job(self, job_id: str) -> None:
+        """Delete the job only; results saved from it stay and lose the link. Raises NotFound."""
+
+    @abstractmethod
+    def saved_match_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedMatch], int, int]:
+        """(saved results, total, page number), latest match first."""
+
+    @abstractmethod
+    def get_saved_match(self, match_id: str) -> SavedMatch:
+        """Raises NotFound."""
+
+    @abstractmethod
+    def add_saved_match(self, match: SavedMatch) -> SavedMatch:
+        """Store a result and set saved_at. One with an id that is already stored is left as it is and
+        returned, so saving twice is harmless. In the same step, candidates whose resume is gone are
+        forgotten and a link to a job that is gone is dropped: a delete always wins."""
+
+    @abstractmethod
+    def delete_saved_match(self, match_id: str) -> None:
+        """Raises NotFound."""

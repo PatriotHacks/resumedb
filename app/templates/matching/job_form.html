@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "matching/_parts.html" import section_nav with context %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
+{% endblock %}
+{% block content %}
+<p class="rec-back"><a href="{{ url_for('matching.job', job_id=job.id) if job else url_for('matching.jobs') }}">&larr; {{ "Back without saving" if job else "All saved jobs" }}</a></p>
+<div class="page-head"><div><span class="eyebrow">Saved job</span><h1>{{ "Edit job" if job else "New job" }}</h1></div></div>
+{{ section_nav("jobs") }}
+<form class="card card-tint stack match-form" method="post" enctype="multipart/form-data">{{ csrf_field() }}
+  <div class="field">
+    <label for="title">Job title</label>
+    {% if errors.title %}<p class="field-error" id="title-error" role="alert">{{ errors.title }}</p>{% endif %}
+    <input type="text" id="title" name="title" value="{{ job_title }}" required maxlength="{{ max_title }}" autocomplete="off"
+           aria-describedby="title-hint{% if errors.title %} title-error{% endif %}" {% if errors.title %}aria-invalid="true"{% endif %}>
+    <span class="muted hint" id="title-hint">A label for the lists. Matching reads only the description.</span>
+  </div>
+  <div class="field">
+    <label for="description">Job description</label>
+    {% if errors.description %}<p class="field-error" id="description-error" role="alert">{{ errors.description }}</p>{% endif %}
+    <textarea id="description" name="description" rows="14" required
+              aria-describedby="description-hint{% if errors.description %} description-error{% endif %}" {% if errors.description %}aria-invalid="true"{% endif %}>
+{{ description }}</textarea>
+    <span class="muted hint" id="description-hint">Stored as typed and visible to every recruiter and admin. Leave out personal details. Contact details are removed from the copy used for matching.</span>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">Save job</button></div>
+</form>
+{% endblock %}

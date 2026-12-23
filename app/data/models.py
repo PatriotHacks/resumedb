@@ -142,6 +142,74 @@ class Shortlist:
 
 
 @dataclass
+class SavedJob:
+    """A job description kept for matching again, shared by all recruiters and admins."""
+    title: str
+    description: str
+    created_by: str = ""                         # verified user id, or "" in preview mode (as in Note)
+    id: str = field(default_factory=new_id)
+    created_at: str = field(default_factory=lambda: utc_now("microseconds"))
+    updated_at: str = ""                         # "" until the job is edited
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "SavedJob":
+        return cls(**d)
+
+
+@dataclass
+class SavedCandidate:
+    """One ranked candidate in a saved result. Names are never copied: they are looked up while the resume
+    exists. Deleting the resume leaves only the rank and score (see `forget`)."""
+    rank: int
+    display_score: str                           # as shown at the time, e.g. "72.5"
+    meter_value: float
+    resume_id: str = ""                          # "" once the resume is deleted
+    group: str = ""                              # scores are only comparable within a group (ScoreTier)
+    group_note: str = ""
+    score_kind: str = ""
+    source: str = ""
+    source_label: str = ""
+    note: str = ""
+    met: List[dict] = field(default_factory=list)       # {requirement, detail, importance, partial}
+    missing: List[dict] = field(default_factory=list)
+
+    def forget(self) -> None:
+        """Drop everything that came from the resume. The explanations quote it."""
+        self.resume_id, self.note, self.met, self.missing = "", "", [], []
+
+
+@dataclass
+class SavedMatch:
+    """A matching result a recruiter chose to keep: a snapshot that is never recalculated."""
+    title: str                                   # the job's title at the time
+    job_text: str = ""                           # the text as matched, contact details removed; "" if not kept
+    job_id: str = ""                             # SavedJob it was run from; "" if none, or once that is deleted
+    engine_id: str = ""
+    engine_label: str = ""
+    engine_version: str = ""
+    method: str = ""                             # e.g. "Rule-based"
+    notes: List[str] = field(default_factory=list)      # how the run went, e.g. why AI wasn't used
+    criteria: List[dict] = field(default_factory=list)  # {label, importance}
+    considered: int = 0                          # resumes in the library then
+    held_back: int = 0                           # resumes listed apart by the privacy check
+    candidates: List[SavedCandidate] = field(default_factory=list)
+    saved_by: str = ""                           # verified user id, or "" in preview mode
+    id: str = field(default_factory=new_id)
+    matched_at: str = field(default_factory=lambda: utc_now("microseconds"))
+    saved_at: str = ""                           # set by the store
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "SavedMatch":
+        return cls(**{**d, "candidates": [SavedCandidate(**c) for c in d["candidates"]]})
+
+
+@dataclass
 class StoredFile:
     """An original uploaded file (PDF/DOCX bytes)."""
     filename: str

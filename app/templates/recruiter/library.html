@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_pager.html" import pager %}
 {% from "recruiter/_rows.html" import compare_bar, resume_rows with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
@@ -76,13 +77,7 @@
 {{ compare_bar(max_compare, args, picked_elsewhere) }}
 {{ resume_rows(resumes, resume_tags, top_skills, args, args.get("compare", [])) }}
 {% if pages > 1 %}
-<nav class="rec-pager" aria-label="Library pages">
-  {% if page > 1 %}<a class="btn btn-secondary btn-small" rel="prev" href="{{ url_for('recruiter.library', **dict(args, page=page - 1)) }}">&larr; Previous</a>
-  {% else %}<span class="btn btn-secondary btn-small is-disabled" aria-disabled="true">&larr; Previous</span>{% endif %}
-  <span class="muted" aria-current="page">Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a class="btn btn-secondary btn-small" rel="next" href="{{ url_for('recruiter.library', **dict(args, page=page + 1)) }}">Next &rarr;</a>
-  {% else %}<span class="btn btn-secondary btn-small is-disabled" aria-disabled="true">Next &rarr;</span>{% endif %}
-</nav>
+{{ pager("recruiter.library", args, page, pages, "Library pages") }}
 {% endif %}
 {% elif not error %}
 <div class="card rec-empty">

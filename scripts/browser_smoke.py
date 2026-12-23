@@ -273,6 +273,46 @@ def main():
         cards = npg.locator(".match-card").count()
         check(cards > 0 and width <= 320, f"job match results ({cards} cards) fit a 320 px screen (page width {width})")
 
+        # Save a job, match with it, keep the result, then delete it, all at 320 px.
+        npg.set_viewport_size({"width": 320, "height": 700})
+        saved_errors = []
+        npg.on("pageerror", lambda e: saved_errors.append(str(e)))
+        widths = {}
+
+        def measure(where):
+            widths[where] = npg.evaluate("document.documentElement.scrollWidth")
+
+        def go(selector):
+            with npg.expect_navigation():        # until the new page and its styles have loaded
+                npg.click(selector)
+        npg.goto(base + "/recruiter/match/")
+        go(".match-nav a:has-text('Saved jobs')")
+        go("text=Add the first job")
+        npg.fill("#title", "Backend" * 15)
+        npg.fill("#description", "Backend Engineer\nMust have: Python, Docker\n" + "w" * 120)
+        measure("form")
+        go("text=Save job")
+        measure("job")
+        go("text=Match with this job")
+        filled = npg.input_value("#job_text")
+        go("text=Find top candidates")
+        measure("current")
+        shown = npg.locator(".match-score > strong").all_inner_texts()
+        go("text=Save this result")
+        measure("saved")
+        same = shown and shown == npg.locator(".match-score > strong").all_inner_texts() and "not a current ranking" in npg.inner_text(".match-past")
+        npg.goto(base + "/recruiter/match/jobs")
+        measure("jobs")
+        go(".match-nav a:has-text('History')")
+        measure("history")
+        check(filled.startswith("Backend Engineer") and same, f"a saved job is matched and its result saved as shown {shown}")
+        npg.click(".rec-name")
+        npg.click("text=Delete saved result")
+        npg.click("text=Yes, delete result")
+        npg.wait_for_url("**/history")
+        check("No saved results yet" in npg.inner_text("main") and not saved_errors, f"a saved result is deleted, no page errors {saved_errors[:2]}")
+        check(max(widths.values()) <= 320, f"saved job and history pages fit a 320 px screen {widths}")
+
         # Long unbroken names, emails, headlines and file names wrap instead of widening the page.
         def overflows(tab):
             over = []

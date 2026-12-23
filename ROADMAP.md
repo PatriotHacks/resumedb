@@ -3,7 +3,8 @@
 ## Status
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
-comparisons) and 6C (bulk uploads and duplicate detection) are complete. The next phase is not defined yet. The app is not ready for real
+comparisons) and 6C (bulk uploads and duplicate detection) are complete. Phase 7A (saved jobs and matching history) is implemented and
+awaiting independent review. The app is not ready for real
 candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
@@ -25,10 +26,23 @@ candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Upcoming
 
-**Phase 7A:** not defined and not started.
+**Phase 7A, saved jobs and matching history:** implemented, awaiting independent review. Scope:
+
+- Saved job descriptions: create, view, edit, delete, search, and reuse for matching.
+- Matching history: results saved on request with times, engine, scores and explanations, marked as past results; view, search, delete.
+- Deleted resumes are erased from saved results; results outlive deleted jobs.
+- Storage in the mock backend and proposed Supabase tables. Shared by all recruiters and admins until identity is integrated.
+
+**Phase 7B:** not defined and not started.
 
 ### Maintenance
 
+- Job text: "preferred" (or a similar word) in an unrelated clause makes its whole line optional, for example "Must have: Python, AWS. Note:
+  preferred location is remote." Fix before ranking is used for real decisions (`app/services/matching/requirements.py`).
+- Development tools with advisories, not part of the production requirements: `pytest` 8.4.2 (PYSEC-2026-1845, fixed in 9.0.3) and `Pillow`
+  13.0.0 (CVE-2026-137940, used by ReportLab for test files; update when a fixed release is available).
+- With JavaScript off, the profile's Document / Text tab buttons are visible but do nothing; the content is still shown
+  (`app/static/recruiter.css`).
 - Email comparison differs: people are looked up by lowercase email, versions and duplicate warnings by Unicode case folding. Two addresses
   that differ only in a letter such as "ß" and "ss" are separate people but can be linked as versions (`app/data/mock_store.py`,
   `app/services/duplicates.py`). Use one rule in both places.
@@ -42,12 +56,13 @@ candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ### Deferred
 
-- Salam identity integration, a stable user id on people, and the permission matrix (including who owns shortlists, tags and notes)
+- Salam identity integration, a stable user id on people, and the permission matrix (including who owns shortlists, tags, notes, saved jobs and results)
 - Supabase backend with row-level security, and private file storage
 - File scanning / quarantine of uploads
 - Production infrastructure: hosting, HTTPS, secrets, backups, access audit log
-- Candidate consent, retention and deletion policy, including recruiter notes and shortlists; privacy review before external AI is enabled
+- Candidate consent, retention and deletion policy, including recruiter notes, shortlists and matching history; privacy review before external AI is enabled
 - Private or per-owner shortlists, sharing rules, change history, bulk adding, exporting and saved comparisons
+- Saving pasted text as a job from the results page, naming or comparing saved results, matching history per job
 - Merging duplicate records, near-identical documents, reading names or emails from the file, ZIP archives
 - Background matching and batch uploads, and process isolation for replacement engines
 - Recruiter-reviewed evaluation set; screen-reader check

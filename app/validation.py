@@ -21,6 +21,7 @@ MAX_NOTE = 4000            # one recruiter note
 MAX_SHORTLIST_NAME = 80
 MAX_SHORTLIST = 100        # candidates in one shortlist (shown on one page)
 MAX_COMPARE = 4            # candidates side by side
+MAX_JOB_TITLE = 120        # a saved job's title
 MAX_YEARS = 80             # experience filter
 MAX_JOB_CHARS = 200_000    # job descriptions (pasted + uploaded text); the engine contract's limit too
 
@@ -54,8 +55,12 @@ def shortlist_error(name: str) -> str:
     return _label_error(name, "shortlist name", MAX_SHORTLIST_NAME)
 
 
+def job_title_error(title: str) -> str:
+    return _label_error(title, "job title", MAX_JOB_TITLE)
+
+
 def clean_note(value: str) -> str:
-    """Note text with plain line breaks and no control characters."""
+    """Note or job text with plain line breaks and no control characters."""
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", re.sub(r"\r\n?", "\n", value or "")).strip()
 
 

@@ -52,6 +52,11 @@ def current_identity():
     return g._identity
 
 
+def current_author() -> str:
+    """The verified user id, or "" in preview mode: nobody is signed in there, so no author is recorded."""
+    return (current_identity() or {}).get("subject", "")
+
+
 def current_role():
     """The caller's Role, or None if integrated mode found no valid identity/role."""
     if integrated():

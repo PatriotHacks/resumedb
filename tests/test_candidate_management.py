@@ -10,7 +10,7 @@ from app.data import NotFound
 from app.data.mock_store import MockStore
 from app.data.models import SORTS, Resume, ResumeFilters
 from app.validation import MAX_NOTE, MAX_QUERY, MAX_TAG, MAX_TAGS
-from tests.conftest import as_role
+from tests.conftest import as_role, without_save_token
 from tests.engines import Recorder
 
 LIB = "/recruiter/"
@@ -320,7 +320,7 @@ def test_no_engine_receives_tags_or_notes_and_they_do_not_change_results(tmp_pat
         c.post("/recruiter/match/", data={"job_text": "Backend Engineer\nRequirements\n- Python\n"})
         app.config["MATCH_ENGINE"] = "builtin"
         page = c.post("/recruiter/match/", data={"job_text": "Backend Engineer\nRequirements\n- Python\n"}).get_data(as_text=True)
-        return repr(Recorder.requests), page
+        return repr(Recorder.requests), without_save_token(page)
     before = results()
     add_tag(c, "Zebrafish")
     c.post(NOTES, data={"body": "Zebrafish expert in Kubernetes"})

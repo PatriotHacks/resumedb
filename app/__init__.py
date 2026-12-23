@@ -103,6 +103,8 @@ def create_app(test_config: dict = None) -> Flask:
         RESUMEDB_DATA_DIR=os.environ.get("RESUMEDB_DATA_DIR", os.path.join(root, "instance")),
         RESUMEDB_SEED=os.environ.get("RESUMEDB_SEED", "true").strip().lower() not in ("0", "false", "no", "off"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,  # 10 MB upload limit
+        # Text fields of one form. MAX_JOB_CHARS characters can need this much once encoded; Flask's 500 kB is too little.
+        MAX_FORM_MEMORY_SIZE=2 * 1024 * 1024,
         BATCH_MAX_BYTES=50 * 1024 * 1024,     # one bulk upload; each file in it is still held to the limit above
         BATCH_MAX_SECONDS=60,                 # no further file of a batch is started after this
         **_cookie_settings(),
