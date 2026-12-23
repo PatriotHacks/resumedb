@@ -87,6 +87,22 @@ WAIVER_JOB = "Python required; Docker and Kubernetes are not required; Terraform
     (WAIVER_JOB, ["Python"], ["Terraform"]),
     ("Python required; Docker is not preferred", ["Python"], []),
     ("Python required; Docker is neither required nor preferred", ["Python"], []),
+    # one "not" or "neither" covers every marker linked to it
+    ("Python required; Docker is neither mandatory nor preferred", ["Python"], []),
+    ("Python required; Docker is not required or preferred", ["Python"], []),
+    ("Python required; Docker is not required, nor is it preferred", ["Python"], []),
+    ("Python required; Docker is neither required, preferred nor desirable", ["Python"], []),
+    ("Python required; Docker is not mandatory/preferred; Terraform preferred", ["Python"], ["Terraform"]),
+    ("Python required; no Docker or Kubernetes required or preferred", ["Python"], []),
+    # a leading label covers its own clause only
+    ("Not required: Docker; Python required", ["Python"], []),
+    ("Not required: Docker, but Python is required", ["Python"], []),
+    ("Not required: Docker but Python is required", ["Python"], []),
+    ("Not required:Docker,Kubernetes;Python required;Terraform preferred", ["Python"], ["Terraform"]),
+    ("Not required: Docker, Kubernetes. Python and SQL", ["Python", "SQL"], []),
+    ("Not required or preferred: Docker; Python required", ["Python"], []),
+    ("Not required: Docker, but a plus", [], ["Docker"]),
+    ("Python or Docker required; Docker is not required", ["Python"], []),
     ("Docker is not required", [], []),
     ("Python required, Docker not required", ["Python"], []),
     ("Python is required but Kubernetes is not", ["Python"], []),
@@ -119,6 +135,17 @@ def test_waivers_reach_only_their_own_lines():
     # In a preferred section "(not required)" only repeats the heading.
     r = extract_requirements("Engineer\nRequirements\n- Excel\nPreferred\n- Python (not required)\n- Kubernetes, not required\n- Docker is not required")
     assert (r.must_have_skills, sorted(r.nice_to_have_skills)) == (["Excel"], ["Kubernetes", "Python"])
+
+
+def test_an_explicit_requirement_ends_a_waived_section():
+    r = extract_requirements("Engineer\nNot required:\n- Docker\n- Kubernetes\nPython required\nTerraform preferred")
+    assert (r.must_have_skills, r.nice_to_have_skills) == (["Python"], ["Terraform"])
+
+
+@pytest.mark.parametrize("line", ["Not required: Docker; Python required", "No Docker required. Python required", "Bachelor's degree not required. Python"])
+def test_a_waiver_is_not_the_job_title(line):
+    r = extract_requirements(line)
+    assert (r.title, r.must_have_skills) == ("", ["Python"])
 
 
 def test_waived_certifications_and_degrees_are_not_requirements():
@@ -168,6 +195,22 @@ def test_only_the_actual_requirement_decides_the_order():
         assert ranked(f"Python required{sep}Docker preferred", "Docker", "Python") == [("Python", 75.0), ("Docker", 25.0)]
 
 
+def simulate_ai(monkeypatch, returned):
+    """An AI that calls every skill in `returned` mandatory and credits a candidate for any option of a requirement they have."""
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
+
+    def answer(system, user, schema, **kw):                               # no network
+        if schema is ai.ASSESS_SCHEMA:
+            asked, people = (json.loads(part) for part in re.search(r"Requirements:\n(.*)\n\nCandidates \(anonymised\):\n(.*)", user, re.S).groups())
+            return {"candidates": [{"label": p["label"], "assessments": [
+                {"id": q["id"], "credit": float(any(s in p["resume_text"] for s in re.split(" or |, ", q["requirement"]))), "evidence": "x"} for q in asked]} for p in people]}
+        return {"title": "", "must_have_skills": returned, "nice_to_have_skills": [],
+                "min_years": 0, "years_required": False, "education_level": "none", "education_required": False, "certifications": [],
+                "other_must_have": [], "other_nice_to_have": []}
+    monkeypatch.setattr(ai, "call_json", answer)
+
+
 @pytest.mark.parametrize("job, must, nice, order", [
     (WAIVER_JOB, ["Python"], ["Terraform"], ["Python"]),
     ("Python required; Docker preferred", ["Python"], ["Docker"], ["Python", "Docker, Kubernetes"]),
@@ -176,18 +219,7 @@ def test_only_the_actual_requirement_decides_the_order():
     ("Requirements\n- Docker is not preferred\nPreferred work model: hybrid\n- Python", ["Python"], [], ["Python"]),
 ])
 def test_ai_requirements_are_corrected_the_same_way(monkeypatch, job, must, nice, order):
-    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "true")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
-
-    def answer(system, user, schema, **kw):                               # no network
-        if schema is ai.ASSESS_SCHEMA:
-            asked, people = (json.loads(part) for part in re.search(r"Requirements:\n(.*)\n\nCandidates \(anonymised\):\n(.*)", user, re.S).groups())
-            return {"candidates": [{"label": p["label"], "assessments": [
-                {"id": q["id"], "credit": float(q["requirement"] in p["resume_text"]), "evidence": "x"} for q in asked]} for p in people]}
-        return {"title": "", "must_have_skills": [s for s in ("Python", "Docker", "Kubernetes", "Terraform") if s in job], "nice_to_have_skills": [],
-                "min_years": 0, "years_required": False, "education_level": "none", "education_required": False, "certifications": [],
-                "other_must_have": [], "other_nice_to_have": []}
-    monkeypatch.setattr(ai, "call_json", answer)
+    simulate_ai(monkeypatch, [s for s in ("Python", "Docker", "Kubernetes", "Terraform") if s in job])
     people = [Resume(name, f"{name}\nSKILLS\n{s}\n", id=s, skills=s.split(", "))
               for name, s in (("Avery Fake", "Docker, Kubernetes"), ("Blake Fake", "Python"))]
     report = match_job(job, people)
@@ -195,6 +227,41 @@ def test_ai_requirements_are_corrected_the_same_way(monkeypatch, job, must, nice
     assert all(m.source == "ai" for m in report.matches)
     assert (report.requirements.must_have_skills, report.requirements.nice_to_have_skills) == (must, nice)
     assert [m.resume_id for m in report.matches] == order
+
+
+@pytest.mark.parametrize("groups, kept", [
+    (["Python or Docker"], ["Python"]),
+    (["Python", "Python or Docker"], ["Python"]),
+    (["At least 2 of: Python, SQL, Docker"], ["At least 2 of: Python, SQL"]),
+    (["At least 2 of: Python, Docker"], ["Python"]),
+    (["Docker or Docker"], []),
+])
+def test_ai_groups_lose_their_waived_options(groups, kept):
+    for importance in ("must_have_skills", "nice_to_have_skills"):
+        fixed = ai._apply_rule_structure(ai.JobRequirements(**{importance: groups}), "Engineer\nDocker is not required")
+        assert getattr(fixed, importance) == kept
+
+
+@pytest.mark.parametrize("job, returned", [
+    ("Python required; Docker is not required", ["Python or Docker"]),                    # F5d
+    ("Python required; Docker is neither mandatory nor preferred", ["Python", "Docker"]),  # F5a
+    ("Not required: Docker; Python required", ["Python", "Docker"]),                       # F5c
+])
+def test_ai_gives_no_credit_for_a_waived_skill(monkeypatch, job, returned):
+    simulate_ai(monkeypatch, returned)
+    people = [Resume(name, f"{name}\nSKILLS\n{s}\n", id=s, skills=[s]) for name, s in (("Avery Fake", "Docker"), ("Blake Fake", "Python"))]
+    report = match_job(job, people)
+    assert report.mode == "ai", report.fallback_reason
+    assert (report.requirements.must_have_skills, report.requirements.nice_to_have_skills) == (["Python"], [])
+    assert [(m.resume_id, m.raw_score) for m in report.matches] == [("Python", 100.0)]
+
+
+@pytest.mark.parametrize("name", ["AWS Certified Solutions Architect", "AWS Certified", "aws certified solutions architect - associate"])
+def test_ai_does_not_bring_back_a_waived_certification_under_a_longer_name(name):
+    def fixed(job):
+        return [c.name for c in ai._apply_rule_structure(ai.JobRequirements(certifications=[ai.Certification(name), ai.Certification("PMP")]), job).certifications]
+    assert fixed("Python and PMP required; AWS Certified Solutions Architect not required") == ["PMP"]
+    assert len(fixed("Python, PMP and AWS Certified Solutions Architect required")) == 2
 
 
 def test_ai_does_not_bring_back_a_waived_certification_or_degree():
@@ -206,7 +273,8 @@ def test_ai_does_not_bring_back_a_waived_certification_or_degree():
 @pytest.mark.parametrize("line", ["Python preferred, " * 11_000, "Python (a plus) " * 12_000, "remote is " * 20_000 + "Python preferred",
                                   "Python preferred; " * 11_000, "not " * 45_000 + "required Python optional", "(" * 190_000 + "Python optional",
                                   "Docker not required," * 9_000, "no Docker, " * 18_000 + "or Python", "no " * 60_000 + "required", "not " * 45_000,
-                                  "preferred work " * 13_000, "Python required\u2014" * 12_000, "required-" * 20_000 + "Python"])
+                                  "preferred work " * 13_000, "Python required\u2014" * 12_000, "required-" * 20_000 + "Python",
+                                  "not required" + ", required" * 18_000, "neither required or " * 10_000, "Not required: " + "Docker, but " * 16_000])
 def test_long_lines_stay_fast(line):
     start = time.perf_counter()
     extract_requirements("Requirements\n" + line[:200_000])

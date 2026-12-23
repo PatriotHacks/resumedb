@@ -34,7 +34,9 @@ from typing import Dict, List, Tuple
 from .redact import CandidateProfile, compact_redacted, privacy_findings, redact_text, strip_markers
 from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
                            is_section_heading, normalise, prepare_job_text, skill_options,
-                           skill_spec, waived)
+                           skill_spec, waived, without_skills)
+from .skills import CERTIFICATIONS
+from .text import find_terms
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2026-10-21"
@@ -397,10 +399,12 @@ def _apply_rule_structure(req: JobRequirements, job_text: str) -> JobRequirement
 
     out = waived(job_text)
     unwanted = canon(out.must_have_skills)
-    req.must_have_skills = [x for x in req.must_have_skills if not {o.lower() for o in skill_options(x)} <= unwanted]
-    req.nice_to_have_skills = [x for x in req.nice_to_have_skills if not {o.lower() for o in skill_options(x)} <= unwanted]
+    req.must_have_skills = without_skills(req.must_have_skills, unwanted)
+    req.nice_to_have_skills = without_skills(req.nice_to_have_skills, unwanted)
     req = normalise(req)
-    req.certifications = [c for c in req.certifications if c.name not in {w.name for w in out.certifications}]
+    # The AI may use a longer name: "AWS Certified Solutions Architect" is "AWS Certified".
+    certs = {c.name for c in out.certifications}
+    req.certifications = [c for c in req.certifications if not certs.intersection(find_terms(c.name, CERTIFICATIONS))]
     if out.education_level:
         req.education_level = 0
     return req

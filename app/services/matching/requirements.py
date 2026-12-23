@@ -57,6 +57,17 @@ def format_skill_group(needed: int, names: List[str]) -> str:
     return f"At least {min(needed, len(names))} of: " + ", ".join(names)
 
 
+def without_skills(names: List[str], unwanted) -> List[str]:
+    """The skill requirements without the (lowercase) unwanted options; a group left with none is dropped."""
+    out = []
+    for name in names:
+        needed, options = skill_spec(name)
+        kept = [o for o in options if o.lower() not in unwanted]
+        if kept:
+            out.append(name if kept == options else format_skill_group(needed, kept))
+    return list(dict.fromkeys(out))
+
+
 WEIGHTS = {
     ("skill", MUST): 3.0,
     ("skill", NICE): 1.0,
@@ -384,7 +395,7 @@ def _guess_title(job_text: str) -> str:
         first = re.split(r"[,.;:|(–—]| - ", line, maxsplit=1)[0]
         first = _TITLE_PREFIX.sub("", first).strip()
         if (first and not is_section_heading(first) and not is_section_heading(line)
-                and not _classify_heading(first) and not _is_condition(first)
+                and not _classify_heading(first) and not _is_condition(first) and _own_mark(first)[0] != WAIVED
                 and len(first.split()) <= 8 and not _NOT_TITLE_WORDS.search(first)):
             return first[:80]
         if not is_section_heading(line):
@@ -457,12 +468,16 @@ _INLINE_LABEL = re.compile(
 
 # "Docker is not required", "no Docker or Kubernetes needed", "you don't need Docker", "Python is required but Docker is not".
 WAIVED = "waived"
+_ASKED = (r"(?:(?:strictly|absolutely|necessarily|currently|really|even)\s+)?(?:required?|mandatory|essential|necessary|needed|expected|"
+          r"a\s+must(?:[\s-]have)?|a\s+requirement|preferred|desirable|a\s+plus|a\s+bonus|nice\s+to\s+have)\b")
+# One "not" or "neither" covers the markers linked to it: "not required, expected or preferred", "nor is it preferred".
+_LINKED = rf"(?:(?:\s*,\s*{_ASKED})*\s*(?:/|,?\s*\b(?:or|nor)\s+(?:(?:is|are)\s+(?:it|they)\s+)?){_ASKED})*"
+_LINK_MARK = re.compile(rf"\s*(?:,|/(?=\s*{_ASKED}))\s*(?:n?or\b\s*)?", re.I)
 _WAIVER = re.compile(
-    r"(?:\bnot|n['’]t)\s+(?:(?:strictly|absolutely|necessarily|currently|really)\s+)?(?:required?|mandatory|essential|necessary|needed|"
-    r"expected|a\s+must(?:[\s-]have)?|a\s+requirement|preferred|desirable|a\s+plus|a\s+bonus|nice\s+to\s+have)\b|\bunnecessary\b|"
-    r"\b(?:no|neither)\s+(?:(?!(?:but|and|while)\b)[^\s,;.]+\s+){1,20}?(?:required|needed|necessary)\b|"
+    rf"(?:\bnot|n['’]t)\s+{_ASKED}{_LINKED}|\bneither\s+{_ASKED}{_LINKED}|\bunnecessary\b|"
+    rf"\b(?:no|neither)\s+(?:(?!(?:but|and|while)\b)[^\s,;.]+\s+){{1,20}}?(?:required|needed|necessary)\b{_LINKED}|"
     r"\b(?:do(?:es)?\s+not|don['’]t|doesn['’]t|no)\s+need(?:\s+(?:for|to))?\b|"
-    r"\bneither\s+(?:required|preferred|needed|necessary)(?:\s+nor\s+\w+)?|\b(?:is|are)(?:\s+not|n['’]t)(?:\s+either)?(?=\s*(?:[,.;)—]|$))", re.I)
+    r"\b(?:is|are)(?:\s+not|n['’]t)(?:\s+either)?(?=\s*(?:[,.;)—]|$))", re.I)
 # "No Docker, Kubernetes or Terraform required": one waiver, so its commas don't end it.
 _WAIVED_LIST = re.compile(r"\bno\s(?:(?!\b(?:required|needed|necessary|preferred|optional|but)\b)[^;.\n]){0,200}?\sor\s"
                           r"(?:(?!\b(?:preferred|optional|but)\b)[^,;.\n]){0,80}?\b(?:required|needed|necessary)\b", re.I)
@@ -577,8 +592,8 @@ def _split_contexts(job_text: str):
         h = _heading(line)
         labelled = bool(h) and h[0] == MUST
         if h and h[0] == WAIVED and h[1]:
-            yield "ignore", h[1], WAIVED                               # a label for this line only
-            continue
+            # A label for its own clause only: read "Not required: X, but Y is" as "not required X; Y is".
+            line, h = "not required " + re.sub(r"[,\s]+(?:but|while|whereas|however|though)\b,?\s*", "; ", h[1]), None
         if h:
             kind, rest = h
             section, source = {
@@ -589,7 +604,9 @@ def _split_contexts(job_text: str):
             if not line:
                 continue
         parts, line = [(None, line)], _WAIVED_LIST.sub(lambda m: m[0].replace(",", " or "), line)
-        if section != "ignore" and (NICE_MARKERS.search(line) or _WAIVER.search(line)):
+        line = _WAIVER.sub(lambda m: _LINK_MARK.sub(" or ", m[0]), line)              # these don't end an item
+        wording = _MUST_WORD if source == WAIVED else _WAIVER
+        if (section != "ignore" or source == WAIVED) and (NICE_MARKERS.search(line) or wording.search(line)):
             if NICE_MARKERS.search(_WAIVER.sub(" ", line)) and not _recognised(line):
                 parts = [(NICE, line)]
             else:
@@ -598,6 +615,8 @@ def _split_contexts(job_text: str):
             ctx, src = section, source
             if mark == WAIVED:
                 ctx, src = "ignore", WAIVED
+            elif src == WAIVED and mark:                               # an explicit requirement below "Not required:"
+                ctx, src = mark, "must" if mark == MUST else "preferred"
             elif ctx != "ignore":
                 if mark == NICE or not mark and NICE_MARKERS.search(text) and not _recognised(text):
                     ctx, src = NICE, "preferred"
@@ -789,12 +808,14 @@ def extract_requirements(job_text: str) -> JobRequirements:
     """Rule-based requirement extraction (used when AI is off or fails)."""
     job_text = prepare_job_text(job_text)
     req = JobRequirements(title=_guess_title(job_text), source="rules")
-    must_lines, nice_lines, other, other_nice = [], [], [], []
+    must_lines, nice_lines, waived_lines, other, other_nice = [], [], [], [], []
     for ctx, line, src in _split_contexts(job_text):
         if ctx == MUST:
             must_lines.append(line)
         elif ctx == NICE:
             nice_lines.append(line)
+        elif src == WAIVED:
+            waived_lines.append(line)
         # Requirement-like lines we can't score (no skill, years, degree or
         # certification in them) are kept to show as "not scored".
         if src in ("must", "preferred") and not _recognised(line) and not is_section_heading(line) \
@@ -811,6 +832,11 @@ def extract_requirements(job_text: str) -> JobRequirements:
     must = _find_skills(_mask_certs(must_text))
     req.must_have_skills = must
     req.nice_to_have_skills = [s for s in _find_skills(_mask_certs(nice_text)) if s not in must]
+    # "Python or Docker" next to "Docker is not required" leaves Python.
+    single = {s for s in must + req.nice_to_have_skills if len(skill_options(s)) == 1}
+    gone = {o.lower() for s in _find_skills(_mask_certs("\n".join(waived_lines))) for o in skill_options(s) if o not in single}
+    req.must_have_skills = without_skills(must, gone)
+    req.nice_to_have_skills = [s for s in without_skills(req.nice_to_have_skills, gone) if s not in req.must_have_skills]
 
     for text, required in ((must_text, True), (nice_text, False)):
         years = [to_number(m.group(1)) for m in YEARS_RE.finditer(text)]
