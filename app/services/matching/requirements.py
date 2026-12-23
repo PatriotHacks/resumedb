@@ -396,7 +396,9 @@ def _guess_title(job_text: str) -> str:
         first = _TITLE_PREFIX.sub("", first).strip()
         if (first and not is_section_heading(first) and not is_section_heading(line)
                 and not _classify_heading(first) and not _is_condition(first) and _own_mark(first)[0] != WAIVED
-                and len(first.split()) <= 8 and not _NOT_TITLE_WORDS.search(first)):
+                and len(first.split()) <= 8 and not _NOT_TITLE_WORDS.search(first)
+                # "Python and SQL, neither is required": skills the line itself waives
+                and not (_is_skill_item(first, 0) and _split_preferences(line, False, False)[0][0] == WAIVED)):
             return first[:80]
         if not is_section_heading(line):
             break  # the first real line isn't a title: don't go hunting further down

@@ -224,9 +224,14 @@ def test_a_waived_list_never_earns_credit(names, asked):
     assert read(f"Python required; {names} is {asked}") == (["Python"], [])
 
 
-def test_nobody_is_ranked_on_skills_that_a_later_reference_waives(monkeypatch):
+def test_nobody_is_ranked_on_skills_that_a_later_reference_waives():
     job = "Python and SQL, neither of these skills is required"
     assert ranked(job, "Python", "SQL") == []
+    for one_line in (job, "Python, SQL. Neither is required.", "Python, Docker not required"):       # nor as the guessed job title
+        assert extract_requirements(one_line).title == ""
+    for titled in ("Python Developer, no degree required", "Python Developer. Neither Docker nor SQL is required",
+                   "Data Analyst, SQL not required", "Data Analyst: Python, neither required nor preferred"):
+        assert extract_requirements(titled).title == re.split("[,.:]", titled)[0]
     fixed = ai._apply_rule_structure(ai.JobRequirements(must_have_skills=["Python", "SQL"]), job)
     assert (fixed.must_have_skills, fixed.nice_to_have_skills) == ([], [])
 
