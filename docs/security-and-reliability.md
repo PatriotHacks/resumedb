@@ -124,13 +124,19 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   weights. A replacement engine's labels are saved only if they quote the job (or the app's own name for something in it), and its score
   badge is "Scored by" and the engine's configured name. The built-in rules explain each candidate from that resume alone, so their explanations are
   saved and erased with it. Code: `app/services/matching/history.py`. A deleted job only loses its link.
-- **Saved jobs and results** have no owner limits: any recruiter or admin can change or delete all of them, there is no change history or retention
+- **Recruiter feedback** is one of four fixed answers per candidate in a saved result, stored apart from the result, which never changes. Free text is
+  not accepted. Every change states the revision it was based on, and the store compares and writes under the same lock as the deletes, so a
+  stale or simultaneous change is refused, never merged. A removal keeps the revision but not who, when or what, so an older page can't bring the
+  answer back. The store erases feedback in the same write as its resume or result. No engine or AI receives it.
+- **Analytics** is computed on request from one read of the store and saves nothing. It is descriptive: it covers only what someone chose to save and
+  review, says so on the page, and gives each share with its total. It has no demographic figures. **Limit:** it reads every saved result on each view.
+- **Saved jobs, results and feedback** have no owner limits: any recruiter or admin can change or delete all of them, there is no change history or retention
   period, and preview mode records no author. Of two people editing a job at once, the last save wins.
 - **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the
   library's current search and filters.
 - **Limit.** Notes are free text about a person, with no retention period, edit history or, in preview mode, author. Agree on a policy
   before real use. Search words, filters and tags are part of the library's address, so a web server's access log would hold them.
-- Deleting a resume removes its record, tags, notes, shortlist memberships and explanations in saved results first, then its files, and repeated deletes are safe. The store itself enforces the last-admin rule.
+- Deleting a resume removes its record, tags, notes, shortlist memberships, and explanations and feedback in saved results first, then its files, and repeated deletes are safe. The store itself enforces the last-admin rule.
 - The library is paged (50 per page) with exact totals and a stable order; rows and total come from one read of the
   store, so they agree while others make changes. A filter that is over a limit is refused, never shortened. Matching runs inside the request.
 - The Supabase adapter is a stub, and `supabase/schema.sql` has not been run on Supabase; `tests/test_schema.py` applies it to a
@@ -138,7 +144,7 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 - Uploads are linked to a person by the typed email, not by a verified user id.
 
 Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_candidate_management.py`,
-`tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`, `tests/test_schema.py`.
+`tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`, `tests/test_feedback_analytics.py`, `tests/test_schema.py`.
 
 ## Verification
 

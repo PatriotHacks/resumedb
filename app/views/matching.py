@@ -15,8 +15,8 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from app import safelog
 from app.auth import current_author, require_role
-from app.data import NotFound, ResultDeleted, get_store
-from app.data.models import Role, SavedCandidate, SavedJob, SavedMatch
+from app.data import FeedbackChanged, NotFound, ResultDeleted, get_store
+from app.data.models import ASSESSMENTS, Role, SavedCandidate, SavedJob, SavedMatch
 from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
 from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, job_title_error
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
@@ -289,6 +289,7 @@ def saved_result(match_id):
     return render_template(
         "matching/saved_result.html", title=f"Saved result: {match.title}", match=match, job=job,
         job_edited=bool(job and job.updated_at > match.matched_at),
+        feedback=store.get_feedback(match.id), assessments=ASSESSMENTS,
         groups=[list(g) for _, g in groupby(match.candidates, key=lambda c: c.group)],
         resumes={r.id: r for r in store.get_resumes([c.resume_id for c in match.candidates if c.resume_id])})
 
@@ -297,5 +298,42 @@ def saved_result(match_id):
 @require_role(Role.RECRUITER)
 def saved_result_delete(match_id):
     _get_or_404(get_store().delete_saved_match, match_id)
-    flash("Deleted the saved result. Resumes and jobs were not changed.", "success")
+    flash("Deleted the saved result and its feedback. Resumes and jobs were not changed.", "success")
     return redirect(url_for("matching.history"))
+
+
+# ---- Recruiter feedback --------------------------------------------------------------------------------------
+
+def _set_feedback(match_id: str, rank: int, assessment: str, done: str):
+    store = get_store()
+    match = _get_or_404(store.get_saved_match, match_id)
+    if not any(c.rank == rank for c in match.candidates):
+        abort(404)
+    try:
+        store.set_feedback(match_id, rank, assessment, request.form.get("revision", type=int), current_author())
+    except NotFound:
+        flash("That candidate's resume was deleted, and feedback on it with it. Nothing was saved.", "error")
+    except FeedbackChanged:
+        flash(f"Someone changed or removed the feedback on candidate #{rank} after you opened the page, so yours was not saved. "
+              "The current state is shown below.", "error")
+    else:
+        flash(done, "success")
+        return redirect(url_for("matching.saved_result", match_id=match_id, _anchor=f"candidate-{rank}"))
+    return redirect(url_for("matching.saved_result", match_id=match_id))
+
+
+@bp.route("/history/<match_id>/feedback/<int:rank>", methods=["POST"])
+@require_role(Role.RECRUITER)
+def feedback_save(match_id, rank):
+    assessment = request.form.get("assessment", "")
+    if assessment not in ASSESSMENTS:
+        _get_or_404(get_store().get_saved_match, match_id)
+        flash("Choose one of the assessments. Nothing was saved.", "error")
+        return redirect(url_for("matching.saved_result", match_id=match_id))
+    return _set_feedback(match_id, rank, assessment, f"Feedback on candidate #{rank} saved: {ASSESSMENTS[assessment]}.")
+
+
+@bp.route("/history/<match_id>/feedback/<int:rank>/delete", methods=["POST"])
+@require_role(Role.RECRUITER)
+def feedback_delete(match_id, rank):
+    return _set_feedback(match_id, rank, "", f"Removed the feedback on candidate #{rank}.")

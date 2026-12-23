@@ -56,7 +56,7 @@
              {% if 'shortlist' in ep %}aria-current="page"{% endif %}>
         {{ icon("list") }}<span class="nav-label">Shortlists</span></a></li>
       <li><a class="nav-item" href="{{ url_for('matching.index') }}" title="Job match"
-             {% if ep.startswith('matching.') %}aria-current="page"{% endif %}>
+             {% if ep.startswith(('matching.', 'analytics.')) %}aria-current="page"{% endif %}>
         {{ icon("match") }}<span class="nav-label">Job match</span></a></li>
       {% if preview_role == "admin" %}
       <li><a class="nav-item" href="{{ url_for('admin.index') }}" title="Admin"

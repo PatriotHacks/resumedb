@@ -16,8 +16,8 @@ from typing import Dict, List, Optional, Tuple
 
 from app.validation import MAX_SHORTLIST, MAX_TAGS
 
-from .interface import DataStore, DuplicateFile, LastAdminError, NotFound, ResultDeleted
-from .models import (Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
+from .interface import DataStore, DuplicateFile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
+from .models import (ASSESSMENTS, Feedback, Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
                      utc_now)
 
 
@@ -46,6 +46,7 @@ class MockStore(DataStore):
         db.setdefault("saved_jobs", [])
         db.setdefault("saved_matches", [])
         db.setdefault("deleted_matches", [])             # ids only
+        db.setdefault("match_feedback", [])
         db.setdefault("file_hashes", {})                 # resume id -> SHA-256; apart from the resume, like tags
         return db
 
@@ -289,6 +290,7 @@ class MockStore(DataStore):
                 s["resume_ids"] = [i for i in s["resume_ids"] if i != resume_id]
             for m in db["saved_matches"]:
                 self._forget(m, lambda i: i == resume_id)
+            self._drop_loose_feedback(db)
             db["file_hashes"].pop(resume_id, None)
             self._write(db)                       # the record goes first: nothing can reach the file now
             self._remove_files(resume_id)
@@ -584,4 +586,42 @@ class MockStore(DataStore):
             db = self._read()
             db["saved_matches"].remove(self._saved_match(db, match_id))
             db["deleted_matches"].append(match_id)
+            self._drop_loose_feedback(db)
             self._write(db)
+
+    # ---- recruiter feedback -----------------------------------------------------
+    @staticmethod
+    def _drop_loose_feedback(db: dict) -> None:
+        """Erase feedback on candidates that are gone: their resume or the whole result was deleted."""
+        there = {(m["id"], c["rank"]) for m in db["saved_matches"] for c in m["candidates"] if c["resume_id"]}
+        db["match_feedback"] = [f for f in db["match_feedback"] if (f["match_id"], f["rank"]) in there]
+
+    def get_feedback(self, match_id: str) -> Dict[int, Feedback]:
+        return {f["rank"]: Feedback.from_dict(f) for f in self._read()["match_feedback"] if f["match_id"] == match_id}
+
+    def set_feedback(self, match_id: str, rank: int, assessment: str, revision: Optional[int], updated_by: str = "") -> Feedback:
+        if assessment and assessment not in ASSESSMENTS:
+            raise ValueError("unknown assessment")
+        with self._lock:
+            db = self._read()
+            if not any(c["rank"] == rank and c["resume_id"] for c in self._saved_match(db, match_id)["candidates"]):
+                raise NotFound(f"candidate {rank} in saved result {match_id}")
+            row = next((f for f in db["match_feedback"] if f["match_id"] == match_id and f["rank"] == rank), None)
+            now = Feedback.from_dict(row) if row else Feedback(match_id, rank)
+            if now.assessment == assessment:
+                return now
+            if now.revision != revision:
+                raise FeedbackChanged("This feedback was changed meanwhile.")
+            if row:
+                db["match_feedback"].remove(row)
+            now = Feedback(match_id, rank, assessment, now.revision + 1)
+            if assessment:                               # a removal keeps no trace of who or when
+                now.updated_by, now.updated_at = updated_by, utc_now("microseconds")
+            db["match_feedback"].append(now.to_dict())
+            self._write(db)
+            return now
+
+    def history_snapshot(self) -> Tuple[List[SavedJob], List[SavedMatch], List[Feedback]]:
+        db = self._read()
+        return ([SavedJob.from_dict(j) for j in db["saved_jobs"]], [SavedMatch.from_dict(m) for m in db["saved_matches"]],
+                [Feedback.from_dict(f) for f in db["match_feedback"]])

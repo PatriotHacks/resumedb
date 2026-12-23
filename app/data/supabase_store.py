@@ -30,6 +30,14 @@ Suggested mapping:
                        insert into `saved_match_ids` on conflict do nothing. If that inserted nothing, return the
                        result with this id, or raise ResultDeleted if there is none. Otherwise lock the resumes and
                        the job it names (for key share) and insert. Deleting a result leaves its id in that table
+  feedback          -> table `saved_match_feedback`, tied to `saved_match_evidence` so that it goes with the resume or
+                       the result. set_feedback is one transaction: lock the evidence row (for key share; none means
+                       NotFound), then insert with revision 1 on conflict do nothing, or update where revision = the
+                       one given. If no row changed, compare the stored assessment: the same is success, another is
+                       FeedbackChanged. A removal is an update to '' and never a delete, so the revision survives.
+                       The current row comes first in every case: removing what was never given stores nothing
+  history_snapshot  -> one repeatable-read transaction; the analytics page needs no job or resume text, so leave
+                       `description`, `job_text`, `met` and `missing` empty
   shortlists        -> tables `shortlists` (set name_key to name.casefold()) and `shortlist_members`
 """
 from __future__ import annotations
@@ -37,7 +45,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from .interface import DataStore
-from .models import Note, Person, Resume, ResumeFilters, Role, SavedJob, SavedMatch, Shortlist, StoredFile
+from .models import Feedback, Note, Person, Resume, ResumeFilters, Role, SavedJob, SavedMatch, Shortlist, StoredFile
 
 _MSG = "Supabase backend is not implemented yet. See app/data/supabase_store.py."
 
@@ -182,4 +190,13 @@ class SupabaseStore(DataStore):
         raise NotImplementedError(_MSG)
 
     def delete_saved_match(self, match_id: str) -> None:
+        raise NotImplementedError(_MSG)
+
+    def get_feedback(self, match_id: str) -> Dict[int, Feedback]:
+        raise NotImplementedError(_MSG)
+
+    def set_feedback(self, match_id: str, rank: int, assessment: str, revision: Optional[int], updated_by: str = "") -> Feedback:
+        raise NotImplementedError(_MSG)
+
+    def history_snapshot(self) -> Tuple[List[SavedJob], List[SavedMatch], List[Feedback]]:
         raise NotImplementedError(_MSG)

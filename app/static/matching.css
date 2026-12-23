@@ -131,3 +131,30 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
 .match-past { margin-bottom: 1.25rem; }
 .match-reqs dd { min-width: 0; overflow-wrap: anywhere; }
 .match-reqs .badge { max-width: 100%; }
+
+/* Recruiter feedback on a saved result */
+.match-feedback { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border); }
+.match-card { scroll-margin-top: 1rem; }
+.match-feedback fieldset { border: 0; margin: 0 0 .5rem; padding: 0; min-width: 0; }
+.match-feedback legend { padding: 0; font-weight: 700; color: var(--navy); }
+.match-feedback p { margin: 0; }
+.match-choices { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
+.match-choices label { display: inline-flex; align-items: center; gap: .4rem; min-height: 40px; font-weight: 500; }
+.match-feedback-hint { max-width: 80ch; margin: 0 auto 1rem; }
+
+/* Analytics */
+.match-tiles { list-style: none; margin: 1.25rem 0 .75rem; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); }
+.match-tiles li { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.match-tiles strong { font-size: 2rem; line-height: 1.15; color: var(--navy); }
+.match-panels { display: grid; gap: 1rem; margin-top: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); align-items: start; }
+.match-panels > section { min-width: 0; }
+.match-panels h2, .match-panels h3 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.match-bars caption { text-align: left; font-size: .85rem; color: var(--muted); padding-bottom: .6rem; overflow-wrap: anywhere; }
+.match-bars th, .match-bars td { padding: .45rem .5rem; }
+.match-bars tbody th, .match-jobs tbody th { background: none; text-transform: none; letter-spacing: 0; font-size: 1rem; font-weight: 600; color: var(--text); }
+.match-bars tbody th { width: 45%; }
+.match-bars tbody tr:last-child th, .match-jobs tbody tr:last-child th { border-bottom: 0; }
+.match-count { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .5rem; align-items: center; }
+.match-bars .match-bar { display: block; background: none; }
+.match-jobs tbody th { min-width: 11rem; max-width: 24rem; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .match-count { grid-template-columns: minmax(0, 1fr); gap: .2rem; } }

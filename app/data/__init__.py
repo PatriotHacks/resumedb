@@ -9,10 +9,10 @@ import os
 
 from flask import current_app
 
-from .interface import DataStore, DuplicateFile, ResultDeleted, LastAdminError, NotFound
+from .interface import DataStore, DuplicateFile, FeedbackChanged, ResultDeleted, LastAdminError, NotFound
 from .models import Note, Person, Resume, ResumeFilters, Role, Shortlist, StoredFile
 
-__all__ = ["DataStore", "DuplicateFile", "LastAdminError", "NotFound", "Note", "Person", "Resume", "ResultDeleted", "ResumeFilters", "Role", "Shortlist", "StoredFile",
+__all__ = ["DataStore", "DuplicateFile", "FeedbackChanged", "LastAdminError", "NotFound", "Note", "Person", "Resume", "ResultDeleted", "ResumeFilters", "Role", "Shortlist", "StoredFile",
            "build_store", "get_store"]
 
 

@@ -163,13 +163,28 @@ create table if not exists saved_match_evidence (
 
 create index if not exists saved_match_evidence_resume_idx on saved_match_evidence (resume_id);
 
+-- Recruiters' shared opinion of one candidate in a saved result: at most one row each, no free text. It hangs on the
+-- evidence row, so it is deleted with the resume or the result, and a deleted candidate can't get any. Removing an
+-- opinion sets it to '' and raises the revision, so a page opened earlier can't bring it back.
+create table if not exists saved_match_feedback (
+  match_id    text not null,
+  rank        integer not null,
+  assessment  text not null check (assessment in ('', 'appropriate', 'overrated', 'underrated', 'uncertain')),
+  revision    integer not null check (revision > 0),
+  updated_by  text not null default '',  -- verified user id; '' = preview mode
+  updated_at  timestamptz,
+  primary key (match_id, rank),
+  foreign key (match_id, rank) references saved_match_evidence (match_id, rank) on delete cascade,
+  check (assessment <> '' or (updated_by = '' and updated_at is null))
+);
+
 -- Original files: create a PRIVATE storage bucket named "resumes".
 -- Path convention: <resume_id>/<filename>
 --
 -- Row Level Security: enable RLS on every table and add policies once real
 -- Supabase Auth is wired up (uploaders: insert/select own rows; recruiters:
 -- select all; admins: all; tags, notes, shortlists, saved jobs
--- and saved results: recruiters and admins only). Until then, only the server (service role key) should talk to the database.
+-- saved results and feedback: recruiters and admins only). Until then, only the server (service role key) should talk to the database.
 alter table people  enable row level security;
 alter table resumes enable row level security;
 alter table resume_tags  enable row level security;
@@ -181,3 +196,4 @@ alter table saved_match_ids enable row level security;
 alter table saved_matches enable row level security;
 alter table saved_match_candidates enable row level security;
 alter table saved_match_evidence   enable row level security;
+alter table saved_match_feedback   enable row level security;

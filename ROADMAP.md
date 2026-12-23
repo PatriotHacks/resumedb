@@ -3,9 +3,9 @@
 ## Status
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
-comparisons) and 6C (bulk uploads and duplicate detection) are complete. Phase 7A (saved jobs and matching history) is implemented and
-awaiting independent review. The app is not ready for real
-candidate data; see "Before real resumes are used" in the [README](README.md).
+comparisons), 6C (bulk uploads and duplicate detection) and 7A (saved jobs and matching history) are complete. Phase 7B (recruiter feedback
+and descriptive analytics) is implemented and awaiting independent review. The app is not ready for real candidate data; see "Before real
+resumes are used" in the [README](README.md).
 
 ## Completed
 
@@ -23,17 +23,18 @@ candidate data; see "Before real resumes are used" in the [README](README.md).
 | 6A | Library filters and sorting, candidate tags, recruiter notes | `824f16e`, `d5b6f6b` |
 | 6B | Shared candidate shortlists, side-by-side comparison of up to four candidates | `16d4ee5`, `f00f982` |
 | 6C | Bulk resume uploads, identical-file detection, possible-duplicate warnings, atomic upload storage | `9a9cd76`, `e6126e5` |
+| 7A | Saved jobs, matching history saved on request, erasure of deleted resumes from saved results | `54fb278`, `72a5b6c`, `3f930df` |
 
 ## Upcoming
 
-**Phase 7A, saved jobs and matching history:** implemented, awaiting independent review. Scope:
+**Phase 7B, recruiter feedback and descriptive analytics:** implemented, awaiting independent review. Scope:
 
-- Saved job descriptions: create, view, edit, delete, search, and reuse for matching.
-- Matching history: results saved on request with times, engine, scores and requirements met, marked as past results; view, search, delete.
-- Deleted resumes are erased from saved results; results outlive deleted jobs.
-- Storage in the mock backend and proposed Supabase tables. Shared by all recruiters and admins until identity is integrated.
+- One shared, structured assessment per candidate in a saved result: appropriate match, overrated, underrated or uncertain. No free text.
+- Feedback is erased with its resume or result; stale and simultaneous changes are refused.
+- Analytics page: totals, coverage, feedback by type and by job, saved scores by scorer, saved runs by month. Opinions, not accuracy.
+- No change to matching, scores or engine input. Mock backend and proposed Supabase table.
 
-**Phase 7B:** not defined and not started.
+Later phases are not defined.
 
 ### Maintenance
 
@@ -56,13 +57,14 @@ candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ### Deferred
 
-- Salam identity integration, a stable user id on people, and the permission matrix (including who owns shortlists, tags, notes, saved jobs and results)
+- Salam identity integration, a stable user id on people, and the permission matrix (including who owns shortlists, tags, notes, saved jobs, results and feedback)
 - Supabase backend with row-level security, and private file storage
 - File scanning / quarantine of uploads
 - Production infrastructure: hosting, HTTPS, secrets, backups, access audit log
-- Candidate consent, retention and deletion policy, including recruiter notes, shortlists and matching history; privacy review before external AI is enabled
+- Candidate consent, retention and deletion policy, including recruiter notes, shortlists, matching history and feedback; privacy review before external AI is enabled
 - Private or per-owner shortlists, sharing rules, change history, bulk adding, exporting and saved comparisons
 - Saving pasted text as a job from the results page, naming or comparing saved results, matching history per job
+- Feedback per recruiter, review progress in the history list, analytics filters and export
 - Merging duplicate records, near-identical documents, reading names or emails from the file, ZIP archives
 - Background matching and batch uploads, and process isolation for replacement engines
 - Recruiter-reviewed evaluation set; screen-reader check

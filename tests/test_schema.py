@@ -60,6 +60,34 @@ def test_evidence_with_a_wrong_or_missing_owner_is_refused(db, sql):
     assert "violates" in error.value.stderr
 
 
+FEEDBACK = "insert into saved_match_feedback (match_id, rank, assessment, revision, updated_at) values ('m', {}, '{}', {}, now())"
+
+
+def test_feedback_goes_with_the_resume_or_the_result(db):
+    for rank in (1, 2):
+        db(FEEDBACK.format(rank, "overrated", 1))
+    db("delete from resumes where id = 'a'")
+    assert db("select rank from saved_match_feedback") == ["2"] and db("select count(*) from saved_match_candidates") == ["2"]
+    with pytest.raises(subprocess.CalledProcessError):          # a deleted candidate can't get any
+        db(FEEDBACK.format(1, "overrated", 1))
+    db("delete from saved_matches where id = 'm'")
+    assert db("select count(*) from saved_match_feedback") == ["0"]
+
+
+def test_feedback_rules(db):
+    db(FEEDBACK.format(1, "overrated", 1))
+    for sql in (FEEDBACK.format(1, "underrated", 1), FEEDBACK.format(2, "great", 1), FEEDBACK.format(2, "uncertain", 0), FEEDBACK.format(9, "uncertain", 1),
+                "update saved_match_feedback set assessment = '', revision = 2, updated_by = 'user'"):
+        with pytest.raises(subprocess.CalledProcessError) as error:
+            db(sql)
+        assert "violates" in error.value.stderr
+    # The compare-and-set described in supabase_store.py: an older revision changes nothing, also after a removal.
+    change = "update saved_match_feedback set assessment = '{}', revision = revision + 1, updated_at = {} where match_id = 'm' and rank = 1 and revision = {} returning revision"
+    assert db(change.format("", "null", 1)) == ["2"]
+    assert db(change.format("overrated", "now()", 1)) == [] and db(FEEDBACK.format(1, "overrated", 1) + " on conflict do nothing returning rank") == []
+    assert db("select assessment || '-' || revision from saved_match_feedback") == ["-2"]
+
+
 def test_the_id_of_a_deleted_result_stays_used(db):
     save = "insert into saved_match_ids (id) values ('m') on conflict do nothing returning id"
     assert db(save) == []

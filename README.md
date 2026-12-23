@@ -112,6 +112,21 @@ corner to preview each role:
   integrated identity, the verified `subject` of whoever created a job or saved a result is stored and shown, but doesn't limit who can change it.
 - Saved jobs and results are never given to an engine or AI, except the text of a job someone chooses to match.
 
+### Recruiter feedback and analytics
+
+- **Feedback:** on a saved result, each candidate can be marked as an appropriate match, overrated, underrated or uncertain. There is one
+  shared answer per candidate and result; every recruiter and admin can see, change and remove it. There is no comment field on purpose:
+  free text could name someone and couldn't be erased reliably.
+- **An old page can't undo newer feedback.** A change made from a page that was opened before someone else changed or removed the feedback is
+  refused with a message.
+- **Deleting the resume or the saved result erases the feedback.** Deleting a job keeps it. With an integrated identity, the verified
+  `subject` of whoever gave it last is stored and shown until it is removed.
+- **Analytics** (Job match → Analytics) counts saved jobs, saved matching runs, reviewed candidates, coverage, feedback by type and by job,
+  saved scores by scorer and version, and saved runs by month. It counts what is saved now, so deleting something changes it. Matches that
+  nobody saved leave no record and can't be counted.
+- **These are opinions and counts, not accuracy.** People choose what to save and review, so the figures can't show how often matching is
+  right. Feedback never changes a score, a saved result or future matching, and is never given to an engine or AI.
+
 ### Viewing a resume
 
 Opening a resume shows two tabs:
@@ -359,7 +374,7 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 ```
 app/
   data/                 ← ALL data access goes through here
-    models.py             Person, Resume, Note, Shortlist, SavedJob, SavedMatch, ResumeFilters, Role, StoredFile dataclasses
+    models.py             Person, Resume, Note, Shortlist, SavedJob, SavedMatch, Feedback, ResumeFilters, Role, StoredFile dataclasses
     interface.py          DataStore — the one interface every backend implements
     mock_store.py         local JSON + files backend (what runs today)
     supabase_store.py     Supabase backend — stub with step-by-step TODOs
@@ -368,8 +383,9 @@ app/
   services/
     parsing.py            text from PDF / DOCX / TXT
     resume_fields.py      phone, location, skills, years from resume text
+    analytics.py          figures on the analytics page (read-only)
     matching/             requirements, redaction, scoring, optional AI
-  views/                uploader, recruiter (library), admin, matching
+  views/                uploader, recruiter (library), admin, matching, analytics
   matching_engine/      THE ENGINE CONTRACT: types, interface, validation, loader, template, sample data
                         (no Flask, database or parsing code; see docs/matcher-integration.md)
   csrf.py, safelog.py   request protection, privacy-safe logging
@@ -430,7 +446,7 @@ Resumes are personal data. **Do not load real resumes until these are done:**
       `.gitignore` already excludes `.env`, `instance/` and `*.pdf`/`*.docx`).
 - [ ] Uploads are **malware-scanned**, and the 10 MB limit is kept.
 
-- [ ] **Ownership of shortlists, tags, notes, saved jobs and results** is decided: who may see, change and delete whose, whether they can be private or
+- [ ] **Ownership of shortlists, tags, notes, saved jobs, results and feedback** is decided: who may see, change and delete whose, whether they can be private or
       limited to a client or team, what happens when a recruiter leaves, and whether changes are logged. Today any recruiter
       or admin can change everything, and no creator is recorded for a shortlist.
 
@@ -438,7 +454,7 @@ Resumes are personal data. **Do not load real resumes until these are done:**
 - [ ] Candidates are told how their data is used and **give consent** on the
       upload page, with a privacy notice link.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
-      (deleting a resume removes its file, tags, notes, shortlist memberships and explanations in saved results; removing a person keeps their
+      (deleting a resume removes its file, tags, notes, shortlist memberships, and explanations and feedback in saved results; removing a person keeps their
       resumes, so decide if that's right for erasure requests).
 - [ ] If AI matching is enabled: the AI provider's **data processing terms** are
       reviewed and accepted. Note that redacted resume text is sent to

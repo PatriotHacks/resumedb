@@ -109,7 +109,7 @@
     <details class="confirm rec-delete">
       <summary class="btn btn-danger">Delete</summary>
       <div class="confirm-body">
-        <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes, take it off every shortlist, and erase its details from saved matching results? This cannot be undone.</p>
+        <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes, take it off every shortlist, and erase its details and feedback from saved matching results? This cannot be undone.</p>
         <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id, **dict(args, shortlist=None)) }}">{{ csrf_field() }}
           <button class="btn btn-danger" type="submit">Yes, delete</button>
         </form>

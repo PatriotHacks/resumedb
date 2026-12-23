@@ -209,6 +209,33 @@ class SavedMatch:
         return cls(**{**d, "candidates": [SavedCandidate(**c) for c in d["candidates"]]})
 
 
+# A recruiter's opinion of one ranked candidate, stored as the key and shown as the label.
+ASSESSMENTS = {"appropriate": "Appropriate match", "overrated": "Overrated", "underrated": "Underrated", "uncertain": "Uncertain"}
+
+
+@dataclass
+class Feedback:
+    """The one assessment recruiters share about a candidate in a saved result. Kept apart from SavedMatch, which
+    never changes, and from everything matching reads. There is no free text on purpose: it could name someone."""
+    match_id: str
+    rank: int                                    # which candidate of that result
+    assessment: str = ""                         # a key of ASSESSMENTS, or "" once it is removed
+    revision: int = 0                            # goes up with every change, also a removal; 0 = never given
+    updated_by: str = ""                         # verified user id, or "" in preview mode
+    updated_at: str = ""
+
+    @property
+    def label(self) -> str:
+        return ASSESSMENTS.get(self.assessment, "")
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Feedback":
+        return cls(**d)
+
+
 @dataclass
 class StoredFile:
     """An original uploaded file (PDF/DOCX bytes)."""

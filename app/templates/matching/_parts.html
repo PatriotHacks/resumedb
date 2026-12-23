@@ -2,7 +2,7 @@
 {% from "_icons.html" import icon %}
 {% macro section_nav(here) %}
 <nav class="match-nav" aria-label="Job match pages">
-  {% for key, endpoint, label in (("match", "matching.index", "Match"), ("jobs", "matching.jobs", "Saved jobs"), ("history", "matching.history", "History")) %}
+  {% for key, endpoint, label in (("match", "matching.index", "Match"), ("jobs", "matching.jobs", "Saved jobs"), ("history", "matching.history", "History"), ("analytics", "analytics.index", "Analytics")) %}
   <a href="{{ url_for(endpoint) }}" {% if key == here %}aria-current="{{ 'page' if request.endpoint == endpoint else 'true' }}"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
@@ -25,9 +25,9 @@
 </form>
 {% endmacro %}
 
-{# One ranked candidate, in current results and in saved ones. #}
+{# One ranked candidate, in current results and in saved ones. A call block adds to the end of the card. #}
 {% macro match_card(m, name, headline, url, show_kind) %}
-    <li class="card match-card" style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
+    <li class="card match-card"{% if caller %} id="candidate-{{ m.rank }}"{% endif %} style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
       <div class="match-head">
         <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
         <div class="match-who">
@@ -63,6 +63,52 @@
           {% endfor %}
         </ul>
         {% endif %}
-      </div>{% endif %}
+      </div>{% endif %}{% if caller %}{{ caller() }}{% endif %}
     </li>
+{% endmacro %}
+
+{# The shared feedback on one candidate of a saved result. `f` is None if there never was any. #}
+{% macro feedback_form(match_id, rank, name, f, assessments) %}
+{% set revision = f.revision if f else 0 %}
+<div class="match-feedback" id="feedback-{{ rank }}">
+  <form id="feedback-form-{{ rank }}" method="post" action="{{ url_for('matching.feedback_save', match_id=match_id, rank=rank) }}">{{ csrf_field() }}
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <fieldset>
+      <legend>Recruiter feedback<span class="visually-hidden"> on #{{ rank }} {{ name }}</span></legend>
+      <p class="muted match-small">{% if f and f.assessment %}<strong>{{ f.label }}</strong> · {{ when(f.updated_at) }}{% if f.updated_by %} by {{ f.updated_by }}{% endif %}{% else %}None yet{% endif %}</p>
+      <div class="match-choices">
+        {% for key, label in assessments.items() %}<label><input type="radio" name="assessment" value="{{ key }}" required {% if f and f.assessment == key %}checked{% endif %}> {{ label }}</label>{% endfor %}
+      </div>
+    </fieldset>
+  </form>
+  <div class="rec-note-actions">
+  <button class="btn btn-secondary btn-small" type="submit" form="feedback-form-{{ rank }}">{{ "Change" if f and f.assessment else "Save" }} feedback<span class="visually-hidden"> on #{{ rank }} {{ name }}</span></button>
+  {% if f and f.assessment %}
+  <details class="confirm">
+    <summary class="btn btn-danger btn-small">Remove<span class="visually-hidden"> the feedback on #{{ rank }} {{ name }}</span></summary>
+    <div class="confirm-body">
+      <p>Remove this feedback for everyone?</p>
+      <form method="post" action="{{ url_for('matching.feedback_delete', match_id=match_id, rank=rank) }}">{{ csrf_field() }}
+        <input type="hidden" name="revision" value="{{ revision }}">
+        <button class="btn btn-danger btn-small" type="submit">Yes, remove feedback</button>
+      </form>
+    </div>
+  </details>
+  {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{# Counts with bars. The numbers are text, so the bars are decoration for screen readers. #}
+{% macro bar_table(rows, caption, first, second) %}
+<table class="match-bars">
+  <caption>{{ caption }}</caption>
+  <thead><tr><th scope="col">{{ first }}</th><th scope="col">{{ second }}</th></tr></thead>
+  <tbody>
+    {% for r in rows %}
+    <tr><th scope="row">{{ r.label }}</th>
+      <td><div class="match-count"><span>{{ r.count }}{% if r.count %} <span class="muted">({{ r.share }})</span>{% endif %}</span><span class="match-bar" aria-hidden="true"><span style="--score: {{ r.width|round(2) }}%"></span></span></div></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
 {% endmacro %}

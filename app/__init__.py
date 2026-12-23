@@ -132,10 +132,12 @@ def create_app(test_config: dict = None) -> Flask:
     from .views.recruiter import bp as recruiter_bp
     from .views.admin import bp as admin_bp
     from .views.matching import bp as matching_bp
+    from .views.analytics import bp as analytics_bp
     app.register_blueprint(uploader_bp)
     app.register_blueprint(recruiter_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(matching_bp)
+    app.register_blueprint(analytics_bp)
     from .views.welcome import bp as welcome_bp
     app.register_blueprint(welcome_bp)
 

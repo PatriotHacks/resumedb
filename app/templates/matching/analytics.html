@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager %}
+{% from "matching/_parts.html" import bar_table, section_nav with context %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Job match</span>
+    <h1>Matching analytics</h1>
+    <p class="muted">Counts of what is saved right now. Deleting a job, a result or a resume changes them.</p>
+  </div>
+</div>
+{{ section_nav("analytics") }}
+
+<div class="match-engine match-engine-rules" role="note">
+  <strong>These figures describe; they don't measure accuracy</strong>
+  <p>Feedback is the opinion of whoever reviewed a candidate, on the candidates they chose to review. It can't show how often matching is right,
+    and it never changes scores or future matching. Only saved results are counted: a match that nobody saved leaves no record.</p>
+</div>
+
+<ul class="match-tiles" aria-label="Totals">
+  <li class="card"><span>Saved jobs</span><strong>{{ s.jobs }}</strong><span class="muted match-small">{% if s.jobs %}{{ s.jobs_used }} of {{ s.jobs }} with a saved result{% else %}none yet{% endif %}</span></li>
+  <li class="card"><span>Saved matching runs</span><strong>{{ s.results }}</strong><span class="muted match-small">runs not saved are unknown</span></li>
+  <li class="card"><span>Candidates reviewed</span><strong>{{ s.reviewed }}</strong><span class="muted match-small">of {{ s.candidates }} that can be reviewed</span></li>
+  <li class="card"><span>Feedback coverage</span><strong>{{ s.coverage or "–" }}</strong><span class="muted match-small">{% if s.candidates %}{{ s.reviewed }} of {{ s.candidates }} candidates{% else %}no candidates to review{% endif %}</span></li>
+</ul>
+<p class="muted match-small">A candidate is counted once for each saved result they are in, so one resume can count several times.
+  {% if s.deleted %}{{ s.deleted }} more {{ "candidate" if s.deleted == 1 else "candidates" }} in saved results can't be reviewed because the resume was deleted.{% endif %}</p>
+
+{% if not s.results %}
+<div class="card rec-empty"><p><strong>No saved results yet.</strong></p>
+  <p class="muted">Figures appear once a result is saved. <a href="{{ url_for('matching.index') }}">Run a match</a> and choose “Save this result”.</p></div>
+{% else %}
+<div class="match-panels">
+  <section class="card" aria-labelledby="feedback-heading">
+    <h2 id="feedback-heading">What recruiters thought</h2>
+    {% if s.reviewed %}{{ bar_table(s.feedback, "Shares of the " ~ s.reviewed ~ " reviewed. Candidates without feedback are not included.", "Assessment", "Candidates") }}
+    {% else %}<p><strong>No feedback yet.</strong></p>
+    <p class="muted">{% if s.candidates %}Open a <a href="{{ url_for('matching.history') }}">saved result</a> and assess its candidates.{% else %}No candidate in a saved result can be reviewed.{% endif %}</p>{% endif %}
+  </section>
+  <section class="card" aria-labelledby="activity-heading">
+    <h2 id="activity-heading">Saved matching runs by month</h2>
+    {{ bar_table(s.activity, "By the month of the match (UTC), last 12 months." ~ (" " ~ s.outside ~ " of " ~ s.results ~ " saved runs fall outside this period." if s.outside else ""), "Month", "Runs") }}
+  </section>
+</div>
+
+<section class="match-gap" aria-labelledby="scores-heading">
+  <h2 id="scores-heading">Scores in saved results</h2>
+  <p class="muted match-small match-feedback-hint">Scores as they were at the time of each match, one table per scorer and version because their scales differ. Even within a table, each job
+    scores different requirements. A result keeps only its best candidates (at most {{ top_n }}), so this is not the spread across the library. Deleted candidates are included, since their scores stay.</p>
+  {% if s.scales %}
+  <div class="match-panels">
+    {% for scale in s.scales %}
+    <section class="card" aria-labelledby="scale-{{ loop.index }}">
+      <h3 id="scale-{{ loop.index }}" class="rec-long">{{ scale.scorer }}</h3>
+      {{ bar_table(scale.ranges, scale.engine ~ (" (version " ~ scale.version ~ ")" if scale.version else "") ~ ". Shares of " ~ scale.total ~ " scored " ~ ("candidate." if scale.total == 1 else "candidates."), "Score (%)", "Candidates") }}
+    </section>
+    {% endfor %}
+  </div>
+  {% else %}<div class="card rec-empty"><p><strong>No scores.</strong></p><p class="muted">No saved result has a ranked candidate.</p></div>{% endif %}
+</section>
+
+<section class="match-gap" id="by-job" aria-labelledby="jobs-heading">
+  <h2 id="jobs-heading">Feedback by job</h2>
+  <p class="muted match-small match-feedback-hint">Saved jobs with at least one saved result, most reviewed first. “Reviewed” is out of the candidates that can still be reviewed; the last four columns add up to it.</p>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="jobs-heading">
+    <table class="match-jobs">
+      <thead><tr><th scope="col">Job</th><th scope="col">Saved runs</th><th scope="col">Reviewed</th>{% for label in assessments.values() %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr><th scope="row">{% if r.id %}<a href="{{ url_for('matching.job', job_id=r.id) }}">{{ r.title }}</a>{% else %}Not linked to a saved job <span class="muted match-small">(typed in or changed text, or a deleted job)</span>{% endif %}</th>
+          <td>{{ r.results }}</td><td>{% if r.candidates %}{{ r.reviewed }} of {{ r.candidates }}{% else %}<span class="muted">none to review</span>{% endif %}</td>
+          {% for key in assessments %}<td>{{ r.reviews[key] }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}{{ pager("analytics.index", {"_anchor": "by-job"}, page, pages, "Feedback by job pages") }}{% endif %}
+</section>
+{% endif %}
+{% endblock %}

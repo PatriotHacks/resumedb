@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Tuple
 
-from .models import Note, Person, Resume, ResumeFilters, Role, SavedJob, SavedMatch, Shortlist, StoredFile
+from .models import Feedback, Note, Person, Resume, ResumeFilters, Role, SavedJob, SavedMatch, Shortlist, StoredFile
 
 
 class LastAdminError(ValueError):
@@ -22,6 +22,10 @@ class DuplicateFile(ValueError):
 
 class ResultDeleted(ValueError):
     """This matching result was saved and then deleted, so it can't be saved again."""
+
+
+class FeedbackChanged(ValueError):
+    """Someone changed or removed this feedback after the page that sent the change was opened."""
 
 
 class NotFound(LookupError):
@@ -111,8 +115,8 @@ class DataStore(ABC):
 
     @abstractmethod
     def delete_resume(self, resume_id: str) -> None:
-        """Delete a resume with its file, tags, notes and shortlist memberships, and what saved results say
-        about it (SavedCandidate.forget). Raises NotFound."""
+        """Delete a resume with its file, tags, notes and shortlist memberships, what saved results say
+        about it (SavedCandidate.forget) and the feedback on it there. Raises NotFound."""
 
     @abstractmethod
     def get_resume_file(self, resume_id: str) -> Optional[StoredFile]:
@@ -237,5 +241,23 @@ class DataStore(ABC):
 
     @abstractmethod
     def delete_saved_match(self, match_id: str) -> None:
-        """Delete the result for good: only its random id is remembered, so that add_saved_match can refuse a
+        """Delete the result and its feedback for good: only its random id is remembered, so that add_saved_match can refuse a
         copy from a page that is still open. Atomic with add_saved_match. Raises NotFound."""
+
+    # ---- Recruiter feedback on saved results --------------------------------
+    @abstractmethod
+    def get_feedback(self, match_id: str) -> Dict[int, Feedback]:
+        """rank -> feedback on that candidate of a saved result. Removed feedback is included with an empty
+        assessment, because a form needs its revision."""
+
+    @abstractmethod
+    def set_feedback(self, match_id: str, rank: int, assessment: str, revision: Optional[int], updated_by: str = "") -> Feedback:
+        """Give, change or ("") remove the one feedback on a candidate. `revision` is the one the sender saw, 0 for
+        none. If it is no longer the current one, raises FeedbackChanged and changes nothing, so an old page can't
+        overwrite a newer opinion or bring a removed one back. Asking for what is already stored changes nothing
+        and succeeds, so sending a form twice is harmless. Raises ValueError for an unknown assessment, and NotFound
+        if the result, the candidate or the candidate's resume is gone. Atomic with deleting those."""
+
+    @abstractmethod
+    def history_snapshot(self) -> Tuple[List[SavedJob], List[SavedMatch], List[Feedback]]:
+        """Every saved job, saved result and feedback (removed ones too), from one moment so that totals agree."""

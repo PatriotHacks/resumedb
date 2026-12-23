@@ -301,6 +301,24 @@ def main():
         go("text=Save this result")
         measure("saved")
         same = shown and shown == npg.locator(".match-score > strong").all_inner_texts() and "not a current ranking" in npg.inner_text(".match-past")
+        # Feedback on that result by keyboard, then the analytics page.
+        npg.focus("#feedback-1 input[value=appropriate]")
+        npg.keyboard.press("ArrowDown")
+        with npg.expect_navigation():
+            npg.keyboard.press("Enter")
+        given = npg.inner_text("#feedback-1 fieldset p")
+        in_view = npg.locator(".match-card").first.locator(".match-rank").evaluate("e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }")
+        measure("feedback")
+        go(".match-nav a:has-text('Analytics')")
+        measure("analytics")
+        tiles = npg.locator(".match-tiles strong").all_inner_texts()
+        check(given.startswith("Overrated") and in_view and tiles == ["1", "1", "1", "20%"], f"feedback is given by keyboard and counted {tiles}")
+        wide = []
+        for w in (320, 375, 768, 1024, 1440):
+            npg.set_viewport_size({"width": w, "height": 700})
+            wide += [w] if npg.evaluate("document.documentElement.scrollWidth") > w else []
+        check(not wide, f"the analytics page fits 320 to 1440 px (too wide at: {wide})")
+        npg.set_viewport_size({"width": 320, "height": 700})
         npg.goto(base + "/recruiter/match/jobs")
         measure("jobs")
         go(".match-nav a:has-text('History')")

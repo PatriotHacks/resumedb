@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "matching/_parts.html" import match_card, section_nav, when with context %}
+{% from "matching/_parts.html" import feedback_form, match_card, section_nav, when with context %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
@@ -38,13 +38,17 @@
 
 <section class="match-results" aria-labelledby="past-heading">
   <h2 id="past-heading">Ranking at that time</h2>
+  {% if resumes %}<p class="muted match-small match-feedback-hint">After reading a resume, say how its place and score here look to you: about right, too high (overrated), too low
+    (underrated), or uncertain. There is one shared answer per candidate, which every recruiter and admin can see, change and remove. It is an opinion: it never
+    changes scores or future matching. It is erased with the resume or this result.{% if preview_mode %} Preview mode has no sign-in, so feedback doesn't record who gave it.{% endif %}</p>{% endif %}
   {% for group in groups %}
   {% if groups|length > 1 %}<div class="match-tier"><h3>{{ group[0].group }}</h3><p class="muted match-small">{{ group[0].group_note }}</p></div>{% endif %}
   <ol class="match-list" start="{{ group[0].rank }}">
     {% for c in group %}
     {% set resume = resumes.get(c.resume_id) %}
-    {% if resume %}{{ match_card(c, resume.candidate_name or "Unnamed candidate", resume.headline, url_for("recruiter.resume_detail", resume_id=resume.id), groups|length > 1) }}
-    {% else %}{{ match_card(c, "Deleted candidate", "The resume was deleted, and its explanation with it.", "", groups|length > 1) }}{% endif %}
+    {% if resume %}{% set name = resume.candidate_name or "Unnamed candidate" %}
+    {% call match_card(c, name, resume.headline, url_for("recruiter.resume_detail", resume_id=resume.id), groups|length > 1) %}{{ feedback_form(match.id, c.rank, name, feedback.get(c.rank), assessments) }}{% endcall %}
+    {% else %}{{ match_card(c, "Deleted candidate", "The resume was deleted, and its explanation and feedback with it.", "", groups|length > 1) }}{% endif %}
     {% endfor %}
   </ol>
   {% else %}
@@ -62,7 +66,7 @@
   <details class="confirm">
     <summary class="btn btn-danger btn-small">Delete saved result</summary>
     <div class="confirm-body">
-      <p>Delete this saved result for everyone? This cannot be undone. Resumes and jobs are not changed.</p>
+      <p>Delete this saved result and the feedback on it for everyone? This cannot be undone. Resumes and jobs are not changed.</p>
       <form method="post" action="{{ url_for('matching.saved_result_delete', match_id=match.id) }}">{{ csrf_field() }}
         <button class="btn btn-danger btn-small" type="submit">Yes, delete result</button>
       </form>
