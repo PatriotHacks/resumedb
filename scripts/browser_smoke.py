@@ -360,7 +360,7 @@ def main():
         wide["profile"] = overflows(npg)
         npg.locator(".rec-delete summary").click()
         npg.locator(".rec-delete button[type=submit]").click()
-        npg.locator(".flash-success", has_text="Longname").wait_for()
+        npg.locator(".flash-success", has_text="Deleted the resume.").wait_for()
         wide["deleted message"] = overflows(npg)
         check(not any(wide.values()), f"long names and file names fit at 320 to 1024 px (too wide at: {wide})")
         browser.close()
