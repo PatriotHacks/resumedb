@@ -186,6 +186,41 @@ def test_a_site_with_a_capital_at_the_top_of_a_resume_is_the_candidates_own():
         assert "ynthcoder" not in text and "Engineer at Shopify.com" in text
 
 
+# ---- edge cases from the independent review -----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("line", ["S. Scala", "By S. Scala, Leeds", "S.\nScala", "S. Scala led it", "V. Scala", "Dr. Scala"])
+def test_a_first_name_with_an_accent_is_removed_after_its_own_initial(line):
+    text = build_profile(resume("Scála Vance\n" + line, name="Scála Vance")).text
+    assert "Scala" not in text and "[redacted]" in text
+
+
+@pytest.mark.parametrize("name,line", [
+    ("Scála Vance", "Built in Scala"), ("Scála Vance", "Python, S. Scala developer"), ("Scála Vance", "S\nScala\nPython"),
+    ("Rúby Vance", "Java, R. Ruby on Rails too."), ("Rúby Vance", "Python, Ruby, R."), ("Rúby Vance", "Python R Ruby")])
+def test_the_skill_stays_next_to_a_letter_that_is_also_the_initial(name, line):
+    r = resume(f"{name}\n{line}", name=name)
+    assert build_profile(r).text.split("\n", 1)[1] == line and is_clean(r, line)
+
+
+@pytest.mark.parametrize("name,line", [
+    ("Alex Go", "Go developer"), ("Alex Go", "Go 1.22"), ("Alex Go", "Python, Go"), ("Alex Go", "Services in Go and Python"), ("Alex Go", "Python\nGo\nSQL"),
+    ("Alex Go", "Skills: Go"), ("Taylor Swift", "iOS, Swift"), ("Taylor Swift", "Swift, iOS"), ("Taylor Swift", "iOS\nSwift"),
+    ("Taylor Swift", "SwiftUI, Swift"), ("Taylor Swift", "Swift and Objective-C")])
+def test_go_and_swift_stay_where_the_skill_is_meant(name, line):
+    r = resume(f"{name}\n{line}", name=name)
+    assert build_profile(r).text.split("\n", 1)[1] == line and is_clean(r, line)
+
+
+@pytest.mark.parametrize("name,line", [
+    ("Alex Go", "Go led the team"), ("Alex Go", "I am Go"), ("Alex Go", "Mr. Go"), ("Alex Go", "A. Go"), ("Alex Go", "Referred by Go"),
+    ("Alex Go", "Contact Go"), ("Taylor Swift", "Swift led the app"), ("Taylor Swift", "T. Swift"), ("Taylor Swift", "Contact: Swift"),
+    ("Taylor Swift", "Swift, Leeds")])
+def test_go_and_swift_are_removed_where_the_person_is_meant(name, line):
+    r = resume(f"{name}\n{line}", name=name)
+    assert not re.search(r"\b(Go|Swift)\b", build_profile(r).text)
+    assert name == "Alex Go" or not is_clean(r, line)                   # the gate leaves out parts of two letters: "An", "Jo"
+
+
 # ---- speed --------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("unit", ["Ruby ", "Ruby, ", "Ruby\n", "R. ", "Ruby and ", "J0rdan", "MüllerMueller "])

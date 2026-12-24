@@ -161,6 +161,9 @@ _TERMS_WITH = {}                                                       # "power"
 for _term in _SKILL_WORDS:
     for _word in re.findall(r"\w+", _term):
         _TERMS_WITH.setdefault(_word, set()).add(_term)
+_TERMS_WITH["go"] = {"go"}                                              # not in the skill lists: too common a word to search for
+# Next to a skill in a list, but not in the skill lists themselves, where they would count in the score.
+_BESIDE_SKILLS = {"go", "ios", "ipados", "macos", "watchos", "tvos", "swiftui", "uikit", "xcode", "objective-c"}
 _TITLE = r"mr|mrs|ms|miss|mx|dr|prof"
 
 
@@ -186,7 +189,7 @@ def _items(line: str) -> List[str]:
 
 def _starts_with_skill(item: str) -> bool:
     words = item.rsplit(":", 1)[-1].split()                            # "Backend: Python"
-    return words == ["go"] or any(" ".join(words[:n]) in _SKILL_WORDS for n in range(1, min(len(words), 3) + 1))
+    return " ".join(words[:1]) in _BESIDE_SKILLS or any(" ".join(words[:n]) in _SKILL_WORDS for n in range(1, min(len(words), 3) + 1))
 
 
 def _meant_as_skill(text: str, start: int, end: int) -> bool:
@@ -216,8 +219,8 @@ def _meant_as_skill(text: str, start: int, end: int) -> bool:
 def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[["re.Match"], bool]]:
     """For matches of value_pattern(value) in simple_letters(text): which of them are a skill, not the name? Someone called
     "Ruby" or "Scála" can know Ruby or Scala. The skill has to be written as in the skill lists, and not next to a title or
-    an initial from `values` ("Z. Scala"); full names are values of their own. A name spelled exactly like the skill is taken
-    for the name unless the words around it say otherwise. None if nothing can be exempt."""
+    an initial from `values` ("Z. Scala"); full names are values of their own. A name spelled exactly like the skill, or after
+    its own initial ("S. Scala"), is taken for the name unless the words around it say otherwise. None if nothing can be exempt."""
     word = drop_invisible(value).strip().lower()
     simple = simple_letters(word)
     if simple not in _TERMS_WITH:
@@ -228,6 +231,7 @@ def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[
     initials = {w[0] for words in full if simple in words for w in words if w != simple}
     # Over a line break only with its "." or ",": "R" above "Scala" is a list of skills, and "MS" a degree.
     before = re.compile(rf"(?<!\w)(?:{'|'.join([_TITLE, *sorted(initials)])})(?:\.?[ \t]*|\.[ \t]*\n[ \t]*)\Z")
+    own = re.compile(rf"(?<!\w){simple[0]}\.[ \t]*(?:\n[ \t]*)?\Z")
     after = re.compile(rf"(?:,?|,[ \t]*\n)[ \t]*(?:{'|'.join(sorted(initials))})\.") if initials else None
 
     def exempt(match: "re.Match") -> bool:
@@ -235,7 +239,7 @@ def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[
         return (start in in_skill and end - 1 in in_skill
                 and not before.search(match.string, max(0, start - 24), start)
                 and not (after and after.match(match.string, end))
-                and (simple != word or in_skill[start] > end - start or _meant_as_skill(text, start, end)))     # "Ruby on Rails"
+                and (simple != word and not own.search(match.string, max(0, start - 24), start) or in_skill[start] > end - start or _meant_as_skill(text, start, end)))     # "Ruby on Rails"
     return exempt
 
 
