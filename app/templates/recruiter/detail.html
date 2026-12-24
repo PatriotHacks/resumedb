@@ -186,7 +186,7 @@
 
   <div class="rec-panel" role="tabpanel" id="panel-doc" aria-labelledby="tab-doc" data-panel="doc">
     {% if doc_kind %}
-    <div class="rec-viewer" data-doc-viewer data-kind="{{ doc_kind }}"
+    <div class="rec-viewer" role="group" data-doc-viewer data-kind="{{ doc_kind }}"
          data-src="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}"
          data-worker="{{ url_for('static', filename='vendor/pdfjs-4.10.38/pdf.worker.min.mjs') }}"
          aria-label="{{ doc_file.filename }}">

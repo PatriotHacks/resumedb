@@ -226,6 +226,9 @@ def create_app(test_config: dict = None) -> Flask:
             return _error_page(413, "That batch is too large",
                                f"The files in one batch must be under {limit} MB together. Nothing was stored. "
                                "Please upload them in smaller batches.")
+        if (request.content_length or 0) <= request.max_content_length:       # so it is the text (MAX_FORM_MEMORY_SIZE)
+            return _error_page(413, "That text is too long",
+                               "Nothing was changed. Go back in your browser to get your text, and send a shorter one.")
         return _error_page(413, "That file is too large",
                            f"Files can be at most {limit} MB. Please choose a smaller file, or save it as a "
                            "smaller PDF, and try again.")
@@ -233,6 +236,11 @@ def create_app(test_config: dict = None) -> Flask:
     @app.errorhandler(404)
     def not_found(_e):
         return _error_page(404, "Page not found", "That page or record doesn't exist (it may have been deleted).")
+
+    @app.errorhandler(405)
+    def wrong_method(_e):
+        # Such as the address of a refused form, opened again from the address bar.
+        return _error_page(405, "This page can't be opened directly", "Its address only receives forms. Nothing was changed.")
 
     @app.errorhandler(500)
     def server_error(_e):

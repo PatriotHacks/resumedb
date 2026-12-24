@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
-from app.data.models import Resume  # noqa: E402
+from app.data.models import Resume, StoredFile  # noqa: E402
 from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
@@ -142,6 +142,27 @@ def main():
         pg.locator(".rec-name", has_text="Vera Viewer").click()
         pg.wait_for_timeout(2500)
         check(pg.evaluate(INK) > 200, "PDF page is drawn by PDF.js")
+        # A PDF of several pages keeps its pages and fills the viewer, however the window changes meanwhile.
+        store = app.extensions["resumedb_store"]
+        long_pdf = store.add_resume(Resume("Lena Pages", "Python", email="lena@example.com"), StoredFile("lena.pdf", "application/pdf", make_pdf(TEXT * 40)))
+        size = """() => { const p = [...document.querySelectorAll(".rec-page")], v = document.querySelector(".rec-viewer");
+          return [p.length, new Set(p.map(c => c.getAttribute("aria-label"))).size, p.every(c => Math.abs(c.offsetWidth - (v.clientWidth - 32)) < 3)]; }"""
+        pg.goto(base + f"/recruiter/resumes/{long_pdf.id}")
+        pg.locator(".rec-page").nth(4).wait_for()
+        for w in (1100, 700, 1200, 800):
+            pg.set_viewport_size({"width": w, "height": 900})
+            pg.wait_for_timeout(230)
+        pg.wait_for_timeout(1500)
+        quick = pg.evaluate(size)
+        pg.click("#tab-text")
+        pg.set_viewport_size({"width": 1280, "height": 900})
+        pg.wait_for_timeout(600)
+        pg.click("#tab-doc")
+        pg.wait_for_timeout(1500)
+        hidden = pg.evaluate(size)
+        check(quick == hidden == [quick[0], quick[0], True] and quick[0] > 4,
+              f"PDF pages are drawn once each and at full width after resizing, also behind the Text tab {quick} {hidden}")
+        store.delete_resume(long_pdf.id)
         pg.goto(base + "/recruiter/")
         pg.locator(".rec-name", has_text="Wade Viewer").click()
         pg.wait_for_timeout(2000)

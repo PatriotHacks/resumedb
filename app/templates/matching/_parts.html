@@ -29,7 +29,7 @@
 {% macro match_card(m, name, headline, url, show_kind) %}
     <li class="card match-card"{% if caller %} id="candidate-{{ m.rank }}"{% endif %} style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
       <div class="match-head">
-        <span class="match-rank" aria-label="Rank">#{{ m.rank }}</span>
+        <span class="match-rank"><span class="visually-hidden">Rank </span>#{{ m.rank }}</span>
         <div class="match-who">
           {% if url %}<a href="{{ url }}"><strong>{{ name }}</strong></a>{% else %}<strong class="muted">{{ name }}</strong>{% endif %}
           {% if headline %}<div class="muted">{{ headline }}</div>{% endif %}

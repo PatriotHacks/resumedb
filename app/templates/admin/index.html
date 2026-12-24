@@ -72,7 +72,7 @@
       <table>
         <thead>
           <tr>
-            <th>Name</th><th>Email</th><th>Role</th><th>Added</th><th>Resumes</th><th>Remove</th>
+            <th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Added</th><th scope="col">Resumes</th><th scope="col">Remove</th>
           </tr>
         </thead>
         <tbody>
@@ -89,7 +89,7 @@
                   <option value="{{ r }}" {% if r == p.role.value %}selected{% endif %}>{{ r|capitalize }}</option>
                   {% endfor %}
                 </select>
-                <button class="btn btn-small btn-secondary" type="submit">Save</button>
+                <button class="btn btn-small btn-secondary" type="submit">Save<span class="visually-hidden"> the role of {{ p.name }}</span></button>
               </form>
               {% if is_last_admin %}<span class="badge admin-last">Last admin</span>{% endif %}
             </td>
@@ -100,7 +100,7 @@
                 <span class="muted">Can't remove the last admin</span>
               {% else %}
               <details class="confirm admin-confirm">
-                <summary class="btn btn-small btn-danger">Remove…</summary>
+                <summary class="btn btn-small btn-danger">Remove…<span class="visually-hidden"> {{ p.name }}</span></summary>
                 <div class="confirm-body admin-confirm-body">
                   <p>Remove <strong>{{ p.name }}</strong>?
                     {% set n = resume_counts.get(p.id, 0) %}

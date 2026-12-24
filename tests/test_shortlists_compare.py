@@ -221,7 +221,7 @@ def test_up_to_four_are_compared_and_five_are_refused(c):
 
 def test_a_candidate_can_be_removed_and_the_rest_and_filters_stay(c):
     page = text(pick(c, "r0", "r1", "r2", sort="name", tag="T"))
-    url = re.search(r'href="([^"]+)" aria-label="Remove Cand1 Synth from', page).group(1).replace("&amp;", "&")
+    url = re.search(r'href="([^"]+)">Remove<span class="visually-hidden"> Cand1 Synth from', page).group(1).replace("&amp;", "&")
     page = text(c.get(url))
     assert "Cand0" in page and "Cand2" in page and "Cand1" not in page and "sort=name" in page and "tag=T" in page
 
@@ -265,7 +265,7 @@ def test_education_is_shown_as_an_approximate_excerpt_with_a_way_to_check(c, sto
     assert "BSc Example College" in page and "Skills: Python" not in page
     assert "COMPUTER SCIENCE" in page and "BSc, 2024" in page and "Approximate excerpt" in page
     for rid in ("e1", "e2"):
-        assert re.search(rf'href="/recruiter/resumes/{rid}\?[^"]*#resume-heading" aria-label="Check education', page)
+        assert re.search(rf'href="/recruiter/resumes/{rid}\?[^"]*#resume-heading">Check resume<span class="visually-hidden"> of [^<]+ for education</span></a>', page)
 
 
 STATE = "q=Python&sort=name&page=2&location=Port&tag=T&compare=r3&compare=r1"
