@@ -102,15 +102,15 @@ OBFUSCATED_EMAIL_RE = re.compile(
     re.I)
 
 # ---- bare domains and personal sites (no http://, no www.) -------------------------------------------
-_TLDS = (r"com|org|net|io|dev|me|app|co|ai|info|biz|xyz|tech|site|online|page|example|test|edu|gov|uk|"
-         r"de|fr|ca|au|nl|se|ch|es|it|jp|br|nz|za|ie|pl|pt|ro|dk|fi|cz|gr|hu|tr|ua|cn|hk|tw|sg|ph|kr|ae|"
-         r"ng|ke|gh|mx|ar|cl|pk|lk|eu|tv|gg|ly")
+TLDS = (r"com|org|net|io|dev|me|app|co|ai|info|biz|xyz|tech|site|online|page|example|test|edu|gov|uk|"
+        r"de|fr|ca|au|nl|se|ch|es|it|jp|br|nz|za|ie|pl|pt|ro|dk|fi|cz|gr|hu|tr|ua|cn|hk|tw|sg|ph|kr|ae|"
+        r"ng|ke|gh|mx|ar|cl|pk|lk|eu|tv|gg|ly")
 # Endings that are also English words. "teams.In addition" is a missing space, so these count only in lower case.
 _WORD_TLDS = ("in|no|be|at|is|us|cloud|blog|studio|design|digital|agency|codes|software|engineer|work|world|link|"
               "live|pro|space|website")
 _SECOND_LEVEL = r"(?:co|com|org|net|ac|edu|gov|gen|ltd|plc|web|nom|or|ne|go|me|firm|ind|info|biz)\.[a-z]{2}"   # .co.nz
 BARE_DOMAIN_RE = re.compile(
-    rf"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:{_SECOND_LEVEL}|{_TLDS}|(?P<word>{_WORD_TLDS}))"
+    rf"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:{_SECOND_LEVEL}|{TLDS}|(?P<word>{_WORD_TLDS}))"
     r"(?![\w-]|\.\w)(?:/[^\s,;)\]]*)?", re.I)
 # Products, employers and public reference sites that are real job requirements. Matched as the EXACT host only:
 # a path or a subdomain ("salesforce.com/jo", "jo.web.dev") is still removed.
@@ -148,13 +148,14 @@ def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[
     in_skill = {i for m in re.finditer(rf"(?<!\w)(?:{terms})(?!\w)", text, re.I) for i in range(*m.span())}
     full = [re.findall(r"[^\W\d_]+", simple_letters(drop_invisible(v))) for v in values if len(v.split()) > 1]
     initials = {w[0] for words in full if simple in words for w in words if w != simple}
-    before = re.compile(rf"(?<!\w)(?:{'|'.join([_TITLE, *sorted(initials)])})\.?[ \t]*\Z")
-    after = re.compile(rf",?[ \t]*(?:{'|'.join(sorted(initials))})\.") if initials else None
+    # Over a line break only with its "." or ",": "R" above "Scala" is a list of skills, and "MS" a degree.
+    before = re.compile(rf"(?<!\w)(?:{'|'.join([_TITLE, *sorted(initials)])})(?:\.?[ \t]*|\.[ \t]*\n[ \t]*)\Z")
+    after = re.compile(rf"(?:,?|,[ \t]*\n)[ \t]*(?:{'|'.join(sorted(initials))})\.") if initials else None
 
     def exempt(match: "re.Match") -> bool:
         start, end = match.span()
         return (start in in_skill and end - 1 in in_skill
-                and not before.search(match.string, max(0, start - 8), start)
+                and not before.search(match.string, max(0, start - 24), start)
                 and not (after and after.match(match.string, end)))
     return exempt
 
@@ -221,8 +222,8 @@ LABELLED_ID_RE = re.compile(
     r"\b(?:ssn|social\s+security|national\s+insurance|national\s+id(?:entity)?|passport|tax\s+id|"
     r"driv(?:er'?s?|ing)\s+licen[cs]e|aadhaar|nino?|nric|emirates\s+id|identity\s+card|id\s+card|"
     r"residence\s+permit|nhs|bank\s+account|account\s+n(?:o|umber)|sort\s+code|routing\s+n(?:o|umber)|"
-    r"pan\s+(?:card|n(?:o|umber)))\b\s*(?:card\s*)?(?:no\.?|number|num\.?|#|id)?\s*[:#=]?\s*"
-    r"(?=[A-Z0-9 -]{0,6}\d)[A-Z0-9](?:[A-Z0-9-]| (?=\d)){4,}", re.I)
+    r"pan\s+(?:card|n(?:o|umber)))\b[ \t]*(?:card[ \t]*)?(?:no\.?|number|num\.?|#|id)?[ \t]*[:#=]?[ \t]*"
+    r"(?P<value>(?=[A-Z0-9 -]{0,6}\d)[A-Z0-9](?:[A-Z0-9-]| (?=\d)){4,})", re.I)
 # Country code -> IBAN length.
 _IBAN_LENGTHS = {
     "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BR": 29, "BY": 28,
@@ -239,6 +240,11 @@ IBAN_RE = re.compile(r"\b(?:" + "|".join(
 LABELLED_IBAN_RE = re.compile(r"\b(?i:iban)\b[ \t]*(?i:no\.?|number|code)?[ \t]*[:#=-]?[ \t]*"
                               r"[A-Za-z]{2}[ -]?\d{2}(?:[ .-]?[A-Z0-9]{1,30}\b){1,9}")
 CARD_RE = re.compile(r"(?<![\w-])\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}(?![\w-])")
+
+
+def id_exempt(match: "re.Match") -> bool:
+    """"NHS 2018-2019" and "NHS May 2020" are a job, not a number."""
+    return bool(re.match(rf"(?:[a-z]{{3,9}} )?{_YEAR}(?!\d)", match.group("value"), re.I))
 
 
 def iban_exempt(match: "re.Match") -> bool:
@@ -283,8 +289,14 @@ def is_big_number(match: "re.Match") -> bool:
     return bool(re.fullmatch(r"[1-9]\d{0,2}(?: \d{3}){2,}", value) or re.fullmatch(r"[1-9]\d*0{6,}", value))
 
 
+def is_number_column(match: "re.Match") -> bool:
+    """Numbers that only stand below each other: a round one, or one above a year."""
+    first, *below = match.group().split("\n")
+    return bool(below) and (first.rstrip().endswith("000") or any(re.match(rf"\s*{_YEAR}(?!\d)", line) for line in below))
+
+
 def phone_exempt(match: "re.Match") -> bool:
-    return is_requisition_number(match) or is_big_number(match)
+    return is_requisition_number(match) or is_big_number(match) or is_number_column(match)
 
 
 def labelled_phone_exempt(match: "re.Match") -> bool:
@@ -389,16 +401,16 @@ def _labelled_name(match: "re.Match") -> Optional[str]:
     return None if words & (_NOT_A_NAME | _SKILLS_NOT_NAMES) else match.group("name")
 
 
-_PEOPLE = ((_LABELLED_NAME, _labelled_name), (_NAMED_CONTACT, _labelled_name), (_LABELLED_PERSON, _person), (_TITLED_PERSON, _person))
+PEOPLE = ((_LABELLED_NAME, _labelled_name), (_NAMED_CONTACT, _labelled_name), (_LABELLED_PERSON, _person), (_TITLED_PERSON, _person))
 
 
 def named_people(text: str) -> List[str]:
     """Names the text itself labels as a person's."""
-    return [n for rx, judge in _PEOPLE for n in map(judge, rx.finditer(text)) if n]
+    return [n for rx, judge in PEOPLE for n in map(judge, rx.finditer(text)) if n]
 
 
 def redact_named_people(text: str, replacement: str) -> str:
-    for rx, judge in _PEOPLE:
+    for rx, judge in PEOPLE:
         def sub(m):
             name = judge(m)
             if not name:
@@ -435,7 +447,7 @@ EXTRA_DETECTORS: List[Tuple[str, "re.Pattern", Callable]] = [
     ("social handle", AT_HANDLE_RE, at_handle_exempt),
     ("social handle", PROFILE_PATH_RE, None),
     ("web address", BARE_DOMAIN_RE, domain_exempt),
-    ("identification number", LABELLED_ID_RE, None),
+    ("identification number", LABELLED_ID_RE, id_exempt),
     ("identification number", SSN_RE, None),
     ("identification number", UK_NI_RE, None),
     ("phone number", INTL_PHONE_RE, None),

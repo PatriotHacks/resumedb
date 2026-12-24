@@ -12,6 +12,7 @@ from typing import List, Optional
 
 from app.data.models import Resume
 
+from .line_breaks import usernames
 from .sensitive import (AT_HANDLE_RE, BARE_DOMAIN_RE, HANDLE_RE, HANDLE_SPACED_RE, at_handle_exempt, domain_exempt,
                         drop_invisible, handle_exempt, is_ordinary_word, named_people, shadow)
 
@@ -39,7 +40,7 @@ def _mailboxes(resume: Resume, header: str) -> List[str]:
 def contact_values(resume: Resume) -> List[str]:
     """Usernames, personal site names and email user names from the header (and the email on file)."""
     header = _header(resume)
-    found = [m.group(1) for m in _PROFILE_URL.finditer(header)]
+    found = [m.group(1) for m in _PROFILE_URL.finditer(header)] + usernames(header, _PROFILE_URL)
     for rx, exempt in ((HANDLE_RE, handle_exempt), (HANDLE_SPACED_RE, handle_exempt), (AT_HANDLE_RE, at_handle_exempt)):
         found += [m.group("user") for m in rx.finditer(header) if not exempt(m)]
     for m in BARE_DOMAIN_RE.finditer(header):
@@ -70,8 +71,10 @@ def header_names(resume: Resume) -> List[str]:
              for n in named_people(line)]
     known = _name_parts(resume)
     boxes = " ".join(_mailboxes(resume, header)).lower()
-    for line in header.splitlines()[:5]:
-        words = line.strip().split()
+    top = [line.strip() for line in header.splitlines()[:5]]
+    top += [f"{a} {b}" for a, b in zip(top, top[1:]) if " " not in a + b]                     # first name and surname in two lines
+    for line in top:
+        words = line.split()
         if not 2 <= len(words) <= 4 or not all(re.fullmatch(r"[^\W\d_][^\W\d_.'’-]*[.'’\w-]*", w) and w[0].isupper()
                                                and not is_ordinary_word(w) for w in words):
             continue
@@ -89,5 +92,5 @@ def phone_pattern(resume: Resume) -> Optional["re.Pattern"]:
             tails.append(digits[-9:])
     if not tails:
         return None
-    body = "|".join(r"[ \t().-]{0,3}".join(t) for t in tails)
-    return re.compile(rf"(?<!\w)[+(]{{0,2}}(?:\d[ \t().-]{{0,3}}){{0,5}}(?:{body})(?!\w)")
+    body = "|".join(r"[\s().-]{0,3}".join(t) for t in tails)                    # also over a line break
+    return re.compile(rf"(?<!\w)[+(]{{0,2}}(?:\d[\s().-]{{0,3}}){{0,5}}(?:{body})(?!\w)")
