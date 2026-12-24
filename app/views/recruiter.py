@@ -269,11 +269,10 @@ def resume_file(resume_id):
 def resume_delete(resume_id):
     store = get_store()
     try:
-        resume = store.get_resume(resume_id)
         store.delete_resume(resume_id)
     except NotFound:
         abort(404)
-    flash(f"Deleted the resume for {resume.candidate_name}.", "success")
+    flash("Deleted the resume.", "success")
     args = _library_args()
     args["compare"] = [i for i in args.get("compare", []) if i != resume_id]
     return redirect(url_for("recruiter.library", **args))
@@ -422,12 +421,11 @@ def shortlist_rename(shortlist_id):
 @bp.route("/shortlists/<shortlist_id>/delete", methods=["POST"])
 @require_role(Role.RECRUITER)
 def shortlist_delete(shortlist_id):
-    current = _get_shortlist_or_404(shortlist_id)
     try:
         get_store().delete_shortlist(shortlist_id)
     except NotFound:
         abort(404)
-    flash(f"Deleted the shortlist “{current.name}”. Its resumes are still in the library.", "success")
+    flash("Deleted the shortlist. Its resumes are still in the library.", "success")
     return redirect(url_for("recruiter.shortlists", **_list_args()))
 
 

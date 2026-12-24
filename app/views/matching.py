@@ -14,7 +14,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from app import safelog
-from app.auth import current_author, require_role
+from app.auth import context, current_author, require_role
 from app.data import FeedbackChanged, NotFound, ResultDeleted, get_store
 from app.data.models import ASSESSMENTS, Role, SavedCandidate, SavedJob, SavedMatch
 from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
@@ -192,16 +192,16 @@ def job_edit(job_id):
 @bp.route("/jobs/<job_id>/delete", methods=["POST"])
 @require_role(Role.RECRUITER)
 def job_delete(job_id):
-    job = _get_or_404(get_store().get_job, job_id)
     _get_or_404(get_store().delete_job, job_id)
-    flash(f"Deleted the job “{job.title}”. Results saved from it are still in the matching history.", "success")
+    flash("Deleted the job. Results saved from it are still in the matching history.", "success")
     return redirect(url_for("matching.jobs"))
 
 
 # ---- Matching history ----------------------------------------------------------------------------------------
 
 def _signer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(current_app.secret_key, salt="matching-result")
+    # The salt ties a shown result to whoever ran the match: nobody else can save it, even with the token.
+    return URLSafeTimedSerializer(current_app.secret_key, salt=f"matching-result:{context()}")
 
 
 def _snapshot(report, job_text: str, job) -> SavedMatch:
@@ -255,9 +255,9 @@ def history():
 def history_save():
     try:
         match = SavedMatch.from_dict(_signer().loads(request.form.get("result", ""), max_age=SAVE_WITHIN))
-    except (BadData, TypeError, KeyError):            # altered, too old, or from another version of the app
-        flash(f"That result can't be saved any more (results can be saved for {SAVE_WITHIN // 3600} hours). "
-              "Nothing was stored; run the match again.", "error")
+    except (BadData, TypeError, KeyError):            # altered, too old, someone else's, or from another version of the app
+        flash(f"That result can't be saved any more. Results can be saved for {SAVE_WITHIN // 3600} hours, by the account "
+              "and role that ran the match. Nothing was stored; run the match again.", "error")
         return redirect(url_for("matching.index"))
     # Keep the text the engines were given, not what was typed: contact details are gone from it.
     match.job_text, personal = sanitise_job_text(match.job_text)

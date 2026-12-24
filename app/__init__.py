@@ -125,8 +125,8 @@ def create_app(test_config: dict = None) -> Flask:
         if request.endpoint == "uploader.bulk" and auth.current_role() in (Role.UPLOADER, Role.ADMIN):
             request.max_content_length = app.config["BATCH_MAX_BYTES"]
 
+    auth.init_app(app)                        # first: it empties another user's session before anything reads it
     csrf.init_app(app)
-    auth.init_app(app)
 
     from .views.uploader import bp as uploader_bp
     from .views.recruiter import bp as recruiter_bp
@@ -157,6 +157,7 @@ def create_app(test_config: dict = None) -> Flask:
                                    max_age=86400)
 
     def _error_page(status, heading, message):
+        auth.bind_session()                    # not done yet when a static file is missing
         # Every error offers a way back: the page they came from if it is on this site, else home.
         back = request.referrer if request.referrer and request.host in request.referrer else None
         return render_template("error.html", heading=heading, message=message, back_url=back or url_for("home"),

@@ -18,6 +18,8 @@ view that uses it stay as they are.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 from functools import wraps
 
 from flask import abort, current_app, g, redirect, render_template, request, session, url_for
@@ -26,6 +28,7 @@ from . import safelog
 from .data.models import Role
 
 _SESSION_KEY = "preview_role"
+_CONTEXT_KEY = "_ctx"
 DEFAULT_ROLE = Role.RECRUITER
 
 
@@ -71,6 +74,27 @@ def current_role():
         return DEFAULT_ROLE
 
 
+def context() -> str:
+    """A keyed digest of who the caller is and their role. The session cookie is readable by its owner's
+    browser, so the subject itself is not stored in it."""
+    role = current_role()
+    raw = repr(("integrated" if integrated() else "preview", current_author(), role.value if role else ""))
+    return hmac.new(str(current_app.secret_key).encode(), raw.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def bind_session() -> None:
+    """Empty the session unless it was filled by the present user in their present role, so nothing kept in
+    it (messages, the last upload, form tokens) reaches the next user of this browser."""
+    present = context()
+    if hmac.compare_digest(str(session.get(_CONTEXT_KEY, "")), present):
+        return
+    preview_role = session.get(_SESSION_KEY)
+    session.clear()
+    if preview_role and not integrated():
+        session[_SESSION_KEY] = preview_role
+    session[_CONTEXT_KEY] = present
+
+
 def require_role(*roles: Role):
     """Allow the view only for the given roles (admin is always allowed)."""
     allowed = set(roles) | {Role.ADMIN}
@@ -89,7 +113,12 @@ def require_role(*roles: Role):
 
 
 def init_app(app) -> None:
-    from . import csrf                         # csrf imports this module
+    @app.before_request
+    def check_session_owner():
+        # These may arrive without an identity, which must not end the session of the page that uses them.
+        # They don't read it either, except on an error page, which makes this check itself.
+        if request.endpoint not in ("static", "favicon"):
+            bind_session()
 
     @app.route("/preview-role", methods=["POST"])
     def set_preview_role():
@@ -99,9 +128,8 @@ def init_app(app) -> None:
             role = Role(request.form.get("role", ""))
         except ValueError:
             abort(400)
-        if role is not current_role():
-            csrf.rotate()                      # forms opened under the old role stop working
         session[_SESSION_KEY] = role.value
+        bind_session()                         # forms opened under the old role stop working
         return redirect(url_for("home"))
 
     @app.context_processor

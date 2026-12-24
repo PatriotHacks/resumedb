@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from flask import (Blueprint, abort, flash, redirect, render_template, request,
-                   session, url_for)
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 from app.auth import require_role
 from app.data import LastAdminError, NotFound, get_store
@@ -21,9 +20,7 @@ from app.validation import MAX_EMAIL, MAX_NAME, clamp_query, email_error, name_e
 
 bp = Blueprint("admin", __name__, url_prefix="/recruiter/admin")
 
-# When "Add person" fails validation we redirect (PRG) but still want the form
-# to show what the admin typed, so the values ride along in the session once.
-_FORM_KEY = "admin_add_person_form"
+# Messages shown after a redirect wait in the session cookie, which its browser can read: no names or emails in them.
 
 
 def _admin_count(people) -> int:
@@ -47,6 +44,10 @@ def _back():
 @bp.route("/", methods=["GET"])
 @require_role()  # admin only
 def index():
+    return _people_page({"name": "", "email": "", "role": Role.UPLOADER.value})
+
+
+def _people_page(form):
     store = get_store()
     people = store.list_people()
     admin_count = _admin_count(people)
@@ -65,8 +66,6 @@ def index():
     if q:
         needle = q.lower()
         shown = [p for p in shown if needle in p.name.lower() or needle in p.email.lower()]
-
-    form = session.pop(_FORM_KEY, None) or {"name": "", "email": "", "role": Role.UPLOADER.value}
 
     return render_template(
         "admin/index.html",
@@ -101,18 +100,17 @@ def add_person():
 
     if not errors:
         try:
-            person = get_store().add_person(name, email, role)
+            get_store().add_person(name, email, role)
         except ValueError as exc:  # e.g. duplicate email
             errors.append(str(exc))
 
     if errors:
         for e in errors:
             flash(e, "error")
-        # The values ride in the signed cookie once, so keep them within the validated limits.
-        session[_FORM_KEY] = {"name": name[:MAX_NAME], "email": email[:MAX_EMAIL], "role": role_value}
-        return _back()
+        # Shown directly, not after a redirect: what was typed doesn't belong in the session cookie.
+        return _people_page({"name": name[:MAX_NAME], "email": email[:MAX_EMAIL], "role": role_value}), 400
 
-    flash(f"Added {person.name} as {person.role.value}.", "success")
+    flash(f"Person added as {role.value}.", "success")
     return _back()
 
 
@@ -127,22 +125,20 @@ def set_role(person_id):
         return _back()
 
     if new_role == person.role:
-        flash(f"{person.name} is already {new_role.value}.", "info")
+        flash(f"That person is already {new_role.value}.", "info")
         return _back()
 
     store = get_store()
     if person.role == Role.ADMIN and _admin_count(store.list_people()) <= 1:
-        flash(f"{person.name} is the last admin and can't be demoted. "
-              "Make someone else an admin first.", "error")
+        flash("The last admin can't be demoted. Make someone else an admin first.", "error")
         return _back()
 
     try:
         store.set_role(person.id, new_role)
     except LastAdminError:               # someone else changed admins since the check above
-        flash(f"{person.name} is the last admin and can't be demoted. "
-              "Make someone else an admin first.", "error")
+        flash("The last admin can't be demoted. Make someone else an admin first.", "error")
         return _back()
-    flash(f"{person.name} is now {new_role.value}.", "success")
+    flash(f"Role changed to {new_role.value}.", "success")
     return _back()
 
 
@@ -152,15 +148,13 @@ def remove_person(person_id):
     person = _get_person_or_404(person_id)
     store = get_store()
     if person.role == Role.ADMIN and _admin_count(store.list_people()) <= 1:
-        flash(f"{person.name} is the last admin and can't be removed. "
-              "Make someone else an admin first.", "error")
+        flash("The last admin can't be removed. Make someone else an admin first.", "error")
         return _back()
 
     try:
         store.remove_person(person.id)
     except LastAdminError:
-        flash(f"{person.name} is the last admin and can't be removed. "
-              "Make someone else an admin first.", "error")
+        flash("The last admin can't be removed. Make someone else an admin first.", "error")
         return _back()
-    flash(f"Removed {person.name}. Their resumes are still in the library.", "success")
+    flash("Person removed. Their resumes are still in the library.", "success")
     return _back()

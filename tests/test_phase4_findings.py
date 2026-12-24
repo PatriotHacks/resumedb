@@ -305,8 +305,8 @@ def test_replacing_a_file_keeps_one_current_version(app):
 def test_admin_form_has_the_same_length_limits_and_keeps_the_cookie_small(client):
     as_role(client, "admin")
     resp = client.post("/recruiter/admin/people", data={"name": "N" * 5000, "email": "e" * 5000 + "@example.com", "role": "recruiter"})
-    assert resp.status_code == 302
-    page = client.get(resp.headers["Location"]).get_data(as_text=True)
+    assert resp.status_code == 400
+    page = resp.get_data(as_text=True)
     assert "too long (max 120 characters)" in page and "doesn&#39;t look valid" in page
     assert max(len(m) for m in re.findall(r'value="([^"]*)"', page)) <= 254
     assert len(resp.headers.get("Set-Cookie", "")) < 3500

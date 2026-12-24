@@ -96,7 +96,7 @@ def test_delete_flow(rclient, store):
     assert resp.status_code == 302
     assert resp.headers["Location"].endswith("/recruiter/")
     page = _page(rclient.get("/recruiter/"))
-    assert "Deleted the resume for Morgan Okonkwo" in page
+    assert "Deleted the resume." in page and "Morgan Okonkwo" not in page
     assert "9 resumes in the library" in page
     with pytest.raises(NotFound):
         store.get_resume(rid)

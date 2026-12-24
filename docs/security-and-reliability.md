@@ -44,12 +44,15 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
   A missing or malformed identity gets 401 and an unknown role 403. Client-supplied fields never affect the role.
 - **CSRF.** Every state-changing request needs a token tied to the current role and, with an integrated identity, the subject. The token
   is replaced when either changes.
+- **Session.** Emptied before anything reads it when the subject or role differs from the one that filled it, or there is no identity
+  (`bind_session` in `app/auth.py`). The upload confirmation also checks who uploaded. Queued messages carry no names or emails.
 - **Cookies.** `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
 - **Production guard.** `RESUMEDB_ENV=production` refuses the default `SECRET_KEY`, the mock backend, sample data, a missing identity
   function, disabled CSRF or insecure cookies. Unknown values stop the app.
 
 Code: `app/auth.py`, `app/csrf.py`, `app/__init__.py`.
-Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_phase5b_boundary.py`.
+Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_phase5b_boundary.py`,
+`tests/test_session_identity.py`.
 
 ## Uploads and document viewing
 
@@ -119,8 +122,8 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   engine or AI. They are not logged. Only recruiters and admins can see or change them, and any of them can change any note.
 - **Shortlists** have no owner: any recruiter or admin can change or delete any list, and no creator or change history is kept. Decide on
   ownership, visibility and logging before real use. A shortlist's name can itself say something about its candidates.
-- **Matching history** is saved only on request. The results page carries the result as a token signed with `SECRET_KEY` and valid for 12 hours, so
-  the server keeps nothing until it is saved and a changed score is refused. The token is not encrypted; it holds what the page shows, record
+- **Matching history** is saved only on request. The results page carries the result as a token signed with `SECRET_KEY` and valid for 12 hours,
+  only for the user and role that ran the match, so the server keeps nothing until it is saved and a changed score is refused. The token is not encrypted; it holds what the page shows, record
   ids and the job text. Saving the same page twice stores one result. After a delete, the store remembers the result's random id and nothing
   else, and refuses that copy.
 - **Deletion wins over history.** Saved results hold record ids, not names. The store erases a deleted resume's id and explanations from all of

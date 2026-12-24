@@ -169,11 +169,11 @@ def test_a_saved_result_does_not_change_with_the_library_or_the_job(c, store):
 
 def test_a_result_that_was_changed_or_is_too_old_is_not_saved(app, c, store, monkeypatch):
     good = token(run(c))
-    with app.app_context():
+    with app.test_request_context():
         signer = matching._signer()
         payload = signer.loads(good)
         payload["candidates"][0]["display_score"] = "100"
-        forged = URLSafeTimedSerializer("guess", salt="matching-result").dumps(payload)
+        forged = URLSafeTimedSerializer("guess", salt=signer.salt).dumps(payload)
         other_use = URLSafeTimedSerializer("t", salt="something else").dumps(payload)
         other_version = signer.dumps({"title": "x"})
     for bad in ("", "junk", good[:-2], good[1:], forged, other_use, other_version):

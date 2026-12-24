@@ -62,7 +62,7 @@ def test_add_person(admin, store):
     assert resp.status_code == 302 and resp.headers["Location"].endswith(INDEX)
     assert store.find_person_by_email("sam@example.com").role == Role.RECRUITER
     html = admin.get(INDEX).get_data(as_text=True)
-    assert "Added Sam Example as recruiter." in html
+    assert "Person added as recruiter." in html
 
 
 def test_add_duplicate_email_keeps_values(admin, store):

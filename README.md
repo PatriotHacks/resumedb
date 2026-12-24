@@ -96,7 +96,8 @@ corner to preview each role:
 
 - **Saved jobs** (Job match → Saved jobs): a title and a description that can be edited, deleted and matched again without pasting. The
   title is only a label; matching reads the description.
-- **Results are kept only when someone presses "Save this result"**, within 12 hours of the match. A saved result records when it was
+- **Results are kept only when someone presses "Save this result"**, within 12 hours of the match and
+  in the account and role that ran it. A saved result records when it was
   matched and saved, the job title and text, the engine with its version, the scores, the weights and which requirements each candidate
   met. It is never recalculated, and its page says that it is a past result.
 - **Left out of saved results on purpose:** what an AI or a replacement engine wrote about a candidate. These see many resumes at once, so
@@ -520,6 +521,10 @@ labels are stand-ins, not a recruiter-reviewed benchmark; see
   is refused with a 400 page and nothing changes. This is not sign-in: identity still comes from the preview switcher
   or Salam's identity function, and it works with either. A token is tied to the current role (and, with Salam's
   identity, to the user): when that changes, forms opened earlier are refused and need a reload.
+- **The session belongs to one user and role.** When either changes, or nobody is signed in, everything kept in it is dropped: messages
+  not shown yet, the last upload's confirmation and form tokens. In preview mode only the role is known, so two people using the same
+  role in one browser share a session.
+- The session cookie is signed, not encrypted. Messages kept in it until the next page name no candidate, person, job or shortlist.
 - The session cookie is `HttpOnly` and `SameSite=Lax`. It is also `Secure` when `RESUMEDB_ENV=production` (local
   development over plain http keeps working). `RESUMEDB_COOKIE_SECURE` and `RESUMEDB_COOKIE_SAMESITE`
   (`Lax`, `Strict`, `None`) override them; `None` (needed only if the app is embedded in another site) forces `Secure`.

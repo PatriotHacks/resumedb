@@ -16,7 +16,6 @@ TESTING is true, and production refuses to start in that case (app/__init__.py).
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
 import secrets
 
@@ -38,24 +37,9 @@ def enabled(app=None) -> bool:
     return not app.config.get("TESTING") if value is None else bool(value)
 
 
-def _context() -> str:
-    """A keyed digest of who the caller is and their role. The session cookie is readable by its owner's
-    browser, so the subject itself is not stored in it."""
-    role = auth.current_role()
-    subject = (auth.current_identity() or {}).get("subject", "")
-    raw = repr(("integrated" if auth.integrated() else "preview", str(subject), role.value if role else ""))
-    return hmac.new(str(current_app.secret_key).encode(), raw.encode(), hashlib.sha256).hexdigest()[:32]
-
-
-def rotate() -> None:
-    """Forget the current token; the next form gets a new one."""
-    session.pop(_SESSION_KEY, None)
-    session.pop(_CONTEXT_KEY, None)
-
-
 def _current() -> str:
     """The session's token if it was issued for the present context, else ""."""
-    if not hmac.compare_digest(str(session.get(_CONTEXT_KEY, "")), _context()):
+    if not hmac.compare_digest(str(session.get(_CONTEXT_KEY, "")), auth.context()):
         return ""
     return session.get(_SESSION_KEY, "")
 
@@ -63,7 +47,7 @@ def _current() -> str:
 def token() -> str:
     if not _current():
         session[_SESSION_KEY] = secrets.token_urlsafe(32)
-        session[_CONTEXT_KEY] = _context()
+        session[_CONTEXT_KEY] = auth.context()
     return session[_SESSION_KEY]
 
 

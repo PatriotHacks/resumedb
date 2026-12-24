@@ -18,7 +18,7 @@ from collections import Counter
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
 from app import safelog
-from app.auth import current_role, require_role
+from app.auth import context, current_role, require_role
 from app.data import DuplicateFile, NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
@@ -28,8 +28,8 @@ from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
 
-# Session key holding the id of the resume this browser just uploaded, so the
-# confirmation page only ever shows the visitor their own upload.
+# Session key holding the id of the resume just uploaded and who uploaded it, so the
+# confirmation page only ever shows people their own upload.
 _LAST_UPLOAD_KEY = "uploader_last_resume_id"
 
 # Uploaders get the same answer for a known file whatever details they typed: whether those match the stored
@@ -111,7 +111,7 @@ def index():
         flash("We couldn't save your resume because of a problem on our side. Nothing was stored; please try again.", "error")
         return show_form_again()[0], 503
 
-    session[_LAST_UPLOAD_KEY] = resume.id
+    session[_LAST_UPLOAD_KEY] = {"id": resume.id, "by": context()}
     flash("Thanks! Your resume was uploaded.", "success")
     if copies:
         # Admins only: this is how a mistyped name or email is corrected.
@@ -246,11 +246,11 @@ def _process_file(store, form, upload, stored):
 @bp.route("/done", methods=["GET"])
 @require_role(Role.UPLOADER)
 def done():
-    resume_id = session.get(_LAST_UPLOAD_KEY)
+    last = session.get(_LAST_UPLOAD_KEY)
     resume = None
-    if resume_id:
+    if last and last["by"] == context():
         try:
-            resume = get_store().get_resume(resume_id)
+            resume = get_store().get_resume(last["id"])
         except NotFound:
             resume = None
     if resume is None:
