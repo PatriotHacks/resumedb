@@ -4,7 +4,7 @@ Starts the app on a free local port with a throwaway data folder, uploads a fake
 fake Word file through the uploader page, opens each from the library, and checks that
 the pages draw, nothing errors in the console, and no page scrolls sideways at 320 px.
 
-    pip install -r requirements-dev.txt playwright && playwright install chromium
+    pip install -r requirements-dev.txt && playwright install chromium
     python scripts/browser_smoke.py            # PW_CHANNEL=chrome to use installed Chrome
 """
 import io

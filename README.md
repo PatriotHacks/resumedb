@@ -549,11 +549,11 @@ take its answer:
 ### Running the checks
 
 ```
-pip install -r requirements-dev.txt           # exact versions: constraints.txt
+pip install --require-hashes -r locks/requirements-dev.txt    # exact versions and files; written by scripts/lock.sh
 python -m pytest -q tests                    # all tests (fake data, stubbed AI)
-python scripts/browser_smoke.py              # needs: pip install playwright && playwright install chromium
+python scripts/browser_smoke.py              # needs: playwright install chromium
                                              # (PW_CHANNEL=chrome uses an installed Chrome instead)
-pip install pip-audit && pip-audit -r requirements.txt
+pip install --require-hashes -r locks/requirements-audit.txt && pip-audit --require-hashes --disable-pip -r locks/requirements.txt
 python scripts/check_vendor_advisories.py    # PDF.js, docx-preview, JSZip versions vs GitHub advisories
 ```
 `.github/workflows/ci.yml` runs the same steps (Python 3.11 and 3.12). Older versions are not

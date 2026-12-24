@@ -208,7 +208,7 @@ Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_
 | Test suite (synthetic data, stubbed AI) | `python -m pytest -q tests` |
 | Engine contract | `python -m app.matching_engine.check builtin` (and `template`) |
 | Browser smoke test: viewer and 320 px layouts | `python scripts/browser_smoke.py` |
-| Python dependencies | `pip-audit -r requirements.txt` |
+| Python dependencies | `pip-audit --require-hashes --disable-pip -r locks/requirements.txt` |
 | Vendored browser libraries | `python scripts/check_vendor_advisories.py` |
 
 `.github/workflows/ci.yml` runs all of these on every push to `main` and `first-build` and on pull requests, with the suite on Python 3.11

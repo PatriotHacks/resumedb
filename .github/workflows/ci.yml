@@ -22,8 +22,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+          cache-dependency-path: locks/*.txt
       - name: Install
-        run: pip install -r requirements-dev.txt
+        run: pip install --require-hashes -r locks/requirements-dev.txt
       - name: First-party syntax check
         run: python -m compileall -q app run.py
       - name: Tests
@@ -34,7 +35,7 @@ jobs:
           python -m app.matching_engine.check template
 
   dependency-audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -42,20 +43,25 @@ jobs:
           python-version: "3.12"
       - name: Audit production dependencies
         run: |
-          pip install pip-audit
-          pip-audit -r requirements.txt
+          pip install --require-hashes -r locks/requirements-audit.txt
+          pip-audit --require-hashes --disable-pip -r locks/requirements.txt
+      - name: Audit the tools used by tests and checks
+        # Pillow comes with reportlab, which only writes the tests' PDFs. No version fixes this one yet: remove the exception then.
+        run: |
+          pip-audit --require-hashes --disable-pip -r locks/requirements-audit.txt
+          pip-audit --require-hashes --disable-pip -r locks/requirements-dev.txt --ignore-vuln CVE-2026-137940
       - name: Check vendored browser libraries
         # PDF.js, docx-preview and JSZip are copied into app/static/vendor/<name>-<version>/.
         # Check each version against GitHub's advisory database.
         run: python scripts/check_vendor_advisories.py
 
   browser-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt playwright && playwright install --with-deps chromium
+      - run: pip install --require-hashes -r locks/requirements-dev.txt && playwright install --with-deps chromium
       - name: Document viewer and narrow-screen smoke test
         run: python scripts/browser_smoke.py
