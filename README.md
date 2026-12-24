@@ -17,7 +17,8 @@ deliberately *not* wired up yet. See [What's mocked](#whats-mocked) and
 
 ## Run it
 
-Needs Python 3.11 or newer (`python3 --version`; the `python3` that comes with macOS is older).
+Needs Python 3.11 or 3.12, the versions the checks run on (`python3 --version`; the `python3` that comes with macOS is
+older). The commands are for macOS and Linux.
 
 ```bash
 python3 -m venv .venv
@@ -27,7 +28,8 @@ cp .env.example .env                            # optional; defaults work
 ```
 
 Open **http://127.0.0.1:5050**. (Port 5050 avoids macOS AirPlay, which often
-holds port 5000. `.venv/bin/python run.py` also works, on port 5000.)
+holds port 5000. `.venv/bin/python run.py` also works, on port 5000.) Other commands in the documentation leave out
+`.venv/bin/`: run `source .venv/bin/activate` first.
 
 On first start the app creates `instance/mockdb.json` and seeds it with **10
 fake sample resumes** plus a demo recruiter and admin. To reset, stop the
@@ -153,7 +155,7 @@ when a file exists.
 - The raw file is always a download, sent with `nosniff` and a `sandbox` CSP.
 
 **Uploads are bounded and checked.** Files are untrusted, so reading one is capped
-(`app/services/parsing.py`, overridable with `PARSE_MAX_*` config keys):
+(`app/services/parsing.py`; the `PARSE_MAX_*` keys that change the limits are app settings passed to `create_app()`, not `.env` variables):
 - **Type:** checked from the file's own bytes, not only its name. A `.pdf` that
   is really a Word file is refused.
 - **Encrypted PDFs:** refused.
@@ -244,7 +246,8 @@ text similarity.
    - mechanical/civil/sales engineers and any manager title score 0.
 2. **Resumes are redacted first.** Before any scoring, the candidate's name,
    email, phone, street address, location and links are removed where the
-   patterns recognise them (see "Request and cookie security" for the limits).
+   patterns recognise them. Some details get through, especially when a line break splits them (see the
+   [limits](docs/security-and-reliability.md#privacy-and-redaction)).
    Photos never get in, because only text is extracted. Scoring code never
    receives the stored name, email, phone or location fields, and ranking ties are broken by score, then must-haves met,
    then record id, never by name. A test checks that the same resume under a
@@ -280,12 +283,13 @@ Safeguards:
   recognised forms of emails, phones, usernames, bank and ID numbers, street
   addresses, postal codes, links and lines about birth date, age, gender,
   nationality and similar are removed before anything is sent. It does not catch
-  everything, in particular unlabelled names of other people; the empty contact header is dropped; candidates are
+  everything, in particular unlabelled names of other people and details split over two lines; the empty contact header is dropped; candidates are
   labelled C1, C2 and so on, and only a headline, skills, years and the
   redacted text are sent.
 - **Privacy gate:** a candidate whose text still looks personal after redaction
   (an email, address, or their own name or phone) is not sent. They are scored
-  by the rules only. The job text is redacted the same way for every engine
+  by the rules only. The check uses the same patterns as the redaction, so it
+  can't notice what no pattern recognises. The job text is redacted the same way for every engine
   (built-in, replacement or fallback); if it still looks personal it is sent
   nowhere and everyone is scored by the local rules. External AI is **off
   unless** `RESUMEDB_AI_ENABLED=true`; the fallback for a failed replacement
@@ -347,8 +351,7 @@ SDK would be an alternative for `app/services/matching/ai.py`.
    to it.
 4. **Choose the model (optional).**
    - Add a line like `ANTHROPIC_MODEL=claude-sonnet-5-5` to `.env`.
-   - The default is `claude-opus-5-5`, the most capable. `claude-sonnet-5-5`
-     costs about half as much and is a good everyday choice.
+   - The default is `claude-opus-5-5`. Compare models and prices on Anthropic's website.
    - Remove the line to go back to the default.
 
 **Cost:** every AI match is billed to the Anthropic account that owns the key,
@@ -374,12 +377,15 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 | `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment.** Production needs at least 32 characters, and the dev value is refused as soon as an identity function is set |
 | `RESUMEDB_TRUSTED_HOSTS` | `localhost, 127.0.0.1` in preview mode, any with an identity function | Host names the site answers to, separated by commas; others get a 400. **Set it to open the preview from another computer**, and to the public name in production |
 | `RESUMEDB_FRAME_ANCESTORS` | none | Sites that may show the app in a frame, separated by blanks, such as `https://portal.example` |
+| `RESUMEDB_COOKIE_SECURE`, `RESUMEDB_COOKIE_SAMESITE` | `Secure` in production only, `Lax` | Session cookie flags, see [Request and cookie security](#request-and-cookie-security) |
 | `ANTHROPIC_API_KEY` | — | Key for AI matching, which also needs `RESUMEDB_AI_ENABLED=true`. Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
 | `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`), `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds, shared by the engine and the fallback) and `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4). See docs/matcher-integration.md |
 | `RESUMEDB_AI_ENABLED` | off (unset) | **Fail-closed** switch for sending anything to Anthropic, independent of the key: only `true` (or 1/yes/on) turns it on; anything else keeps everything in-house (rule-based only). **Leave it off for real candidate data until your privacy review approves the provider**, and back it with a network egress rule (see docs/matcher-integration.md, section 6.2) |
 | `RESUMEDB_MATCH_FALLBACK_AI` | off (unset) | Lets the built-in fallback use AI when a replacement engine fails. Needs `RESUMEDB_AI_ENABLED=true` as well |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for AI matching |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | For the Supabase backend once implemented. Server-side only |
+
+**Production mode can't start yet, on purpose:** it refuses the mock backend, and the Supabase backend is a stub.
 
 ## Project layout
 
@@ -424,8 +430,9 @@ tests/                  unit, view and end-to-end tests (fake data only)
 
 ### Switching to Supabase
 
-Everything outside `app/data/` talks to storage only through `get_store()`, so
-the swap is contained:
+Everything outside `app/data/` talks to storage only through `get_store()`, which
+keeps most of the work in one place. **Settle the open decisions in the [roadmap](ROADMAP.md#phase-8b-decisions-needed-first) first:** they
+affect the tables, the permissions and the way the app connects. In particular, the service-role key bypasses row-level security. Then:
 
 1. Create a Supabase project and run `supabase/schema.sql`. Create a
    **private** Storage bucket named `resumes`.
@@ -435,14 +442,15 @@ the swap is contained:
    uploaded. The docstrings in `app/data/interface.py` define the expected
    behaviour. Return the same
    dataclasses (`Person.from_dict(row)` etc.).
-4. Run the test suite against a **test** project with
-   `RESUMEDB_BACKEND=supabase`, then set it in production.
-5. Replace the preview switcher with real auth: see the docstring at the top
-   of `app/auth.py`. `require_role` and the views don't need to change.
+4. Write store tests that run against an empty **test** project. The current suite always uses the mock store,
+   whatever `RESUMEDB_BACKEND` says.
+5. Connect real sign-in (see [Salam integration](#salam-integration-identity-versions-checks)). `require_role` stays as it is. Rules about who
+   owns which record don't exist yet, and need changes in the views.
 
 ## Before real resumes are used
 
-Resumes are personal data. **Do not load real resumes until these are done:**
+Resumes are personal data. **Do not load real resumes until these are done**
+(the decisions behind them are listed in the [roadmap](ROADMAP.md#phase-8b-decisions-needed-first)):
 
 **Access and security**
 - [ ] **Real authentication** is in place, and the "Viewing as" switcher and
@@ -492,7 +500,18 @@ take its answer:
   switcher and `/preview-role` are gone, and form fields or headers the client sends can't
   change the role. `subject` must be a non-empty string that never changes for that user (convert
   numeric ids to text). A missing, empty or non-string subject, any answer that is not a dict, and a
-  function that raises all fail closed (**401**), whatever role they claim.
+  function that raises all fail closed (**401**), whatever role they claim. Pass the function in when the app is created:
+  ```python
+  # wsgi.py, not part of this repository
+  from app import create_app
+
+  def identity(request):
+      user = verified_user(request)          # your code: check the gateway's proof, never trust a plain header
+      return {"subject": user.id, "role": user.role} if user else None
+
+  app = create_app({"RESUMEDB_IDENTITY": identity})
+  ```
+  It needs a `SECRET_KEY` other than the development defaults.
   Still to agree with Salam: a stable user id on `Person` so uploads are owned by the verified
   user and not by a typed email, and the exact permission matrix (today: uploaders upload,
   recruiters read, tag, annotate, shortlist, compare, match and delete resumes, admins also manage people).
@@ -545,7 +564,7 @@ labels are stand-ins, not a recruiter-reviewed benchmark; see
   same-origin referrer policy. Forms may only be sent to the app itself: a gateway that answers a form with a redirect to another
   site is blocked by some browsers.
 - Redaction before matching is pattern based. **It reduces personal details but does not guarantee anonymity**
-  (see docs/matcher-integration.md, section 6.0).
+  (see [the limits](docs/security-and-reliability.md#privacy-and-redaction)).
 
 ## Input limits
 

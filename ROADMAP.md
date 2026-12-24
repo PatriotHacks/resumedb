@@ -4,7 +4,8 @@
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
-analytics), 8A (matcher integration hardening) and 8C (bounded document reading) are complete. The app is not ready for real candidate data; see "Before real
+analytics), 8A (matcher integration hardening) and 8C (bounded document reading) are complete. 8D (documentation) is in review. Phase 8B (identity, permissions and
+storage) has not started: it waits for the decisions below. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
 ## Completed
@@ -27,11 +28,34 @@ resumes are used" in the [README](README.md).
 | 7B | Recruiter feedback on saved results, descriptive analytics | `6ff8d37`, `dd6d813` |
 | 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 | Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7`, `b44ee13` |
-| 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names redacted however they are spelled in Unicode, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972`, `20bdec0`, `9da33e1`, `50ca244` |
+| 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names also redacted without accents or with common look-alike letters, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972`, `20bdec0`, `9da33e1`, `50ca244` |
+| 8D | Documentation checked against the code and by following it, limits of redaction stated plainly, a complete example engine in the integration guide | documentation only |
 
 ## Upcoming
 
-The custom scoring algorithm itself is not part of 8A. Later phases are not defined.
+- **8B: identity, permissions and storage.** Needs the decisions below.
+- **Custom scoring algorithm.** Can start now, without 8B, from the [integration guide](docs/matcher-integration.md).
+
+### Phase 8B: decisions needed first
+
+Nothing here has been decided. Salam has to answer each before the work that depends on it starts.
+
+| Decision | What has to be settled | Needed before |
+|---|---|---|
+| Trust path | Gateway or token, which provider, who is accountable for it, and which systems may reach the app | Identity |
+| User id | Which id identifies a user for good, which name may be shown, and which id may be logged | Identity |
+| Role authority | Salam's groups or this app, which group wins, who creates the first admin, how fast a removal takes effect | Identity |
+| Tenants | One shared library, or separation by client, team or office | Identity and any table |
+| Uploaders | Candidates, staff acting for them, or both; whether they see more than a receipt | Permissions |
+| Permissions and ownership | Who may read, change, delete and transfer each kind of record. Today any recruiter can change and delete all of them | Permissions |
+| Database | Project, region, connection path, and who holds and rotates the credentials. The service-role key bypasses row-level security | Database |
+| Browser access to the database | Supabase's Data API off, for the server only, or open to users on purpose | Database |
+| Duplicates | Checked across the library or one tenant; whether an outside uploader may learn that a file is already stored | Uploads |
+| File scanning | Scanner, region and operator; what happens on a timeout; who handles quarantine; whether job files are scanned | Uploads |
+| Hosting | Server, number of processes, scheduler, secret store and monitoring, with an owner for each | Uploads |
+| Retention and holds | How long each copy is kept, from when, and who can place a hold | Real data |
+| Erasure, export and consent | Who approves, how a requester is identified, the deadline, whether scores and copied job text may stay, who informs candidates | Real data |
+| Audit log, backups and leavers | Who reads the log and how long it is kept, who restores backups, who takes over a leaver's records | Real data |
 
 ### Maintenance
 
@@ -41,7 +65,7 @@ The custom scoring algorithm itself is not part of 8A. Later phases are not defi
 - Importing and constructing a replacement engine has no time limit (`app/matching_engine/registry.py`).
 - Job text is read by punctuation and word lists, so some waivers are misread: "Neither of the following is required: Docker" keeps Docker, and
   "No QA team Python testing is expected" does not count Python (`app/services/matching/requirements.py`).
-- Redaction misses some formats and removes some real requirements. Prefer structural fixes to longer word lists.
+- Redaction misses some formats, above all details split over two lines, and removes some real requirements. Prefer structural fixes to longer word lists.
 - Hundreds of very long resumes can use up a search's time, because redacted text is not stored; an engine that overruns is abandoned, not stopped.
 - Nothing limits how many files one person uploads.
 
