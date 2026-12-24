@@ -4,7 +4,7 @@
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
-analytics) and 8A (matcher integration hardening) are complete. The app is not ready for real candidate data; see "Before real
+analytics), 8A (matcher integration hardening) and 8C (bounded document reading) are complete. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
 ## Completed
@@ -27,6 +27,7 @@ resumes are used" in the [README](README.md).
 | 7B | Recruiter feedback on saved results, descriptive analytics | `6ff8d37`, `dd6d813` |
 | 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 | Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7`, `b44ee13` |
+| 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names redacted in every Unicode spelling | `2149735` |
 
 ## Upcoming
 
@@ -41,7 +42,8 @@ The custom scoring algorithm itself is not part of 8A. Later phases are not defi
 - Job text is read by punctuation and word lists, so some waivers are misread: "Neither of the following is required: Docker" keeps Docker, and
   "No QA team Python testing is expected" does not count Python (`app/services/matching/requirements.py`).
 - Redaction misses some formats and removes some real requirements. Prefer structural fixes to longer word lists.
-- Redaction and parsing have no hard time limit; an engine that overruns is abandoned, not stopped.
+- Redaction of one resume can't be interrupted, and many very long resumes can use up a search's time; an engine that overruns is abandoned, not stopped.
+- Nothing limits how many files one person uploads.
 
 ### Deferred
 

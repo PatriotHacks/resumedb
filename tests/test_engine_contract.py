@@ -333,4 +333,4 @@ def test_the_routes_only_depend_on_the_pipeline_not_on_an_engine():
     imported = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module]
     imported += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
     services = sorted(m for m in imported if m.startswith("app.services"))
-    assert services == ["app.services.matching", "app.services.parsing"], services      # no engine, scorer or AI module
+    assert services == ["app.services.document_reader", "app.services.matching", "app.services.parsing"], services      # no engine, scorer or AI module

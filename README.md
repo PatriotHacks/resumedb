@@ -138,7 +138,7 @@ Opening a resume shows two tabs:
   - **Word (.docx):** rendered with docx-preview.
   - Both libraries are stored in `app/static/vendor/<name>-<version>/` (with their licenses; the version in the folder name lets browsers cache them for a year), so
     resumes are never sent to an outside viewing service.
-- **Text** shows the extracted text, with search words highlighted.
+- **Text** shows the extracted text, with search words highlighted (the first 1,000 of them).
 
 If there's no file, or it can't be displayed (an old `.doc`, or a broken file),
 the Text tab opens with a note saying why. The download button is always there
@@ -158,9 +158,14 @@ when a file exists.
   is really a Word file is refused.
 - **Encrypted PDFs:** refused.
 - **Image-only PDFs:** refused ("no text found").
-- **Size limits:** 60 pages, 400,000 characters of text, a 60 MB unpacked size
-  for Word files (zip bombs are refused), and 20 seconds of work (checked
-  between pages and paragraphs).
+- **Size limits:** 60 pages, 400,000 characters of text, and for Word files a
+  60 MB unpacked size, of which 5 MB of XML (zip bombs are refused).
+- **Time and memory:** each file is read in a process of its own
+  (`app/services/document_reader.py`), which is stopped after 20 seconds of work
+  (plus 5 to start) or at 512 MB. At most 4 run at once per server process; another
+  file waits up to 20 seconds for its turn.
+- **Tables:** a merged cell's text is read once, however many columns it spans.
+- **Unreadable characters:** half characters, which some PDFs produce, are stored as "�".
 - **Rejections:** a refused file stores nothing: no resume, no person, no file.
   If saving fails halfway, the half-written file is removed and nothing else has changed.
 
@@ -387,6 +392,7 @@ app/
   auth.py               preview role switcher + require_role() (NOT real auth)
   services/
     parsing.py            text from PDF / DOCX / TXT
+    document_reader.py    runs parsing and field reading in a separate process that can be stopped
     resume_fields.py      phone, location, skills, years from resume text
     analytics.py          figures on the analytics page (read-only)
     matching/             requirements, redaction, scoring, optional AI
@@ -545,7 +551,7 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Any request body (uploads) | 10 MB (413 page), except a bulk upload |
 | Bulk upload | 20 files, 10 MB each, under 50 MB together; no new file is started after 60 seconds (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
 | Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
-| Uploaded files | type, pages, text and unpacked-size limits above; file name 255 characters |
+| Uploaded files | type, pages, text, unpacked-size, time and memory limits above; file name 255 characters |
 | Names / emails / headline | 120 / 254 / 120 characters |
 | Search boxes (library, highlight, admin filter) | 200 characters (longer input is cut) |
 | Library filters | 200 characters each, years 0 to 80 (refused with a message, never cut) |

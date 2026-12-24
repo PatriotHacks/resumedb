@@ -333,7 +333,8 @@ Set `RESUMEDB_MATCH_ENGINE_FALLBACK=none` to show an error page instead (HTTP 50
 
 ### 6.0 The sanitised input contract
 
-What `request.job.text` and each candidate's `headline` / `text` have been through:
+What `request.job.text` and each candidate's `headline` / `text` have been through. Letters come in one Unicode spelling (NFC, with
+ligatures and full-width letters as plain ones), so `é` is always one character:
 
 | Removed (pattern based) | Examples |
 |---|---|
@@ -363,7 +364,8 @@ What `request.job.text` and each candidate's `headline` / `text` have been throu
 
 - One **deadline per search** (`RESUMEDB_MATCH_ENGINE_TIMEOUT`, default 150 s, capped at 600 s; nonsense values use the
   default) is shared by your engine and the fallback. If your engine uses up the time, the fallback gets only what is left:
-  its rules always run (they are local and fast), but it starts no AI call without enough time.
+  its rules always run (they are local and fast), but it starts no AI call without enough time. Redacting the resumes counts
+  too: if the time is up before that is done, the page shows an error and no engine is called.
 - Your `match()` runs in a **daemon thread**. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4, 1 to 64) calls
   can be running at once. When every slot is taken, a new search does not start another thread: it is answered by the
   fallback straight away with the reason `busy`.

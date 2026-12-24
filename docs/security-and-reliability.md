@@ -29,14 +29,17 @@ Section 6.0 of the integration guide lists what is removed and kept.
 
 **Limits.** Redaction is pattern based and **is not anonymisation**. It misses, among others, unlabelled names of other people, less
 common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unusual
-separators and ID formats, unlisted web endings, other alphabets, and details split across lines. Ten plain digits straight after a
+separators and ID formats, unlisted web endings, other alphabets, and details split across lines. A name is recognised in every Unicode spelling of the same letters (composed or
+decomposed accents, ligatures), but not when it is spelled differently from the one on file: without its accents, joined
+("JordanSynth"), with spaces between the letters, or with look-alike letters of another alphabet. Ten plain digits straight after a
 "Job ID" label are kept. It can also remove harmless text, such as some company domains or "GitHub: Issues and code review".
 
 **Performance.** The patterns run on up to 200,000 characters. Runs of 20 or more blanks are shortened first, because patterns with
 several optional gaps become very slow on long blank runs. Timing tests cover known hostile inputs; they do not prove a bound for
-every input, and redaction has no time limit of its own.
+every input. Redacting and checking 400,000 characters of such input takes about 2 seconds. A search stops with an error page when its
+time is up before all resumes are prepared, checked between resumes, so many very long resumes can keep searches from finishing.
 
-Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`.
+Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`, `tests/test_phase8c.py`.
 
 ## Identity, roles and requests
 
@@ -60,7 +63,11 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 ## Uploads and document viewing
 
 - File type is checked from the bytes. Encrypted, image-only, corrupt and mislabelled files are rejected.
-- Pages, text length, unpacked Word size, compression ratio, zip entries and parsing time are bounded (`app/services/parsing.py`).
+- Pages, text length, unpacked Word size, its XML, compression ratio and zip entries are bounded (`app/services/parsing.py`). Table
+  cells are read once each, so the width a cell claims costs nothing.
+- Text and fields are read in a separate process (`app/services/document_reader.py`) that is stopped at a time or memory limit,
+  whatever it is doing, so one file can't hold up other requests. It gets no keys, and what the PDF library prints about a file is dropped.
+- Text that can't be sent in a page (lone surrogates) is replaced before anything is stored. The mock store mends older records at startup.
 - A failed save leaves no file, record or new person behind. Files without records are never served and are removed at
   startup.
 - PDF.js runs with `isEvalSupported: false`. Word output is cleaned and shown in a sandboxed frame. The detail page has a strict
@@ -79,12 +86,14 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 
 **Limit.** A phone number is read from the resume text, so a shared or referee's number can cause a false warning, and a person with a new
 email and phone number is not recognised. A re-saved copy of the same document has different bytes and is stored as a new version.
-A batch runs inside one request, so it can occupy a worker for about 80 seconds.
+A batch runs inside one request, so it can occupy a worker for about 85 seconds, or 105 when it also has to wait for a reader.
 
-**Limit.** The parsing time limit is checked between pages and paragraphs, so one pathological page can run past it. A hard limit needs a
-worker process.
+**Limit.** At most four files are read at once per server process, and nothing limits how many a person uploads. The memory limit is checked
+every 20 ms by the reader itself, so a single large allocation can pass it briefly; back it with a container limit in production. On Windows only
+the time limit applies.
 
-Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`.
+Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,
+`tests/test_phase8c.py`.
 
 ## Matching engines
 
