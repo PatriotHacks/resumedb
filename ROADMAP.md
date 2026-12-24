@@ -3,8 +3,8 @@
 ## Status
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
-comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history) and 7B (recruiter feedback and descriptive
-analytics) are complete. The app is not ready for real candidate data; see "Before real
+comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
+analytics) and 8A (matcher integration hardening) are complete. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
 ## Completed
@@ -25,14 +25,9 @@ resumes are used" in the [README](README.md).
 | 6C | Bulk resume uploads, identical-file detection, possible-duplicate warnings, atomic upload storage | `9a9cd76`, `e6126e5` |
 | 7A | Saved jobs, matching history saved on request, erasure of deleted resumes from saved results | `54fb278`, `72a5b6c`, `3f930df` |
 | 7B | Recruiter feedback on saved results, descriptive analytics | `6ff8d37`, `dd6d813` |
+| 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 
 ## Upcoming
-
-### In review
-
-| Phase | Scope | Commits |
-|---|---|---|
-| 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 
 The custom scoring algorithm itself is not part of 8A. Later phases are not defined.
 
@@ -42,8 +37,8 @@ The custom scoring algorithm itself is not part of 8A. Later phases are not defi
   production requirements.
 - Two identical single uploads by admins at the same moment can both be stored (`app/views/uploader.py`).
 - Importing and constructing a replacement engine has no time limit (`app/matching_engine/registry.py`).
-- A waiver in the middle of an item covers the whole item: "write Python with no supervision is required" does not count Python
-  (`app/services/matching/requirements.py`).
+- Job text is read by punctuation and word lists, so some waivers are misread: "Neither of the following is required: Docker" keeps Docker, and
+  "No QA team Python testing is expected" does not count Python (`app/services/matching/requirements.py`).
 - Redaction misses some formats and removes some real requirements. Prefer structural fixes to longer word lists.
 - Redaction and parsing have no hard time limit; an engine that overruns is abandoned, not stopped.
 
