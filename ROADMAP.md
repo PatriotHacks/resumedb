@@ -32,7 +32,7 @@ resumes are used" in the [README](README.md).
 
 | Phase | Scope | Commits |
 |---|---|---|
-| 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436` |
+| 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 
 The custom scoring algorithm itself is not part of 8A. Later phases are not defined.
 
