@@ -29,10 +29,11 @@ resumes are used" in the [README](README.md).
 | 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 | Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7`, `b44ee13` |
 | 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names also redacted without accents or with common look-alike letters, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972`, `20bdec0`, `9da33e1`, `50ca244` |
-| 8D | Documentation checked against the code and by following it, limits of redaction stated plainly, a complete example engine in the integration guide | documentation only |
 
 ## Upcoming
 
+- **8D: documentation.** In review: documentation checked against the code and by following it, limits of redaction stated plainly, a complete
+  example engine in the integration guide.
 - **8B: identity, permissions and storage.** Needs the decisions below.
 - **Custom scoring algorithm.** Can start now, without 8B, from the [integration guide](docs/matcher-integration.md).
 
@@ -47,7 +48,7 @@ Nothing here has been decided. Salam has to answer each before the work that dep
 | Role authority | Salam's groups or this app, which group wins, who creates the first admin, how fast a removal takes effect | Identity |
 | Tenants | One shared library, or separation by client, team or office | Identity and any table |
 | Uploaders | Candidates, staff acting for them, or both; whether they see more than a receipt | Permissions |
-| Permissions and ownership | Who may read, change, delete and transfer each kind of record. Today any recruiter can change and delete all of them | Permissions |
+| Permissions and ownership | Who may read, change, delete and transfer each kind of record. Today every recruiter shares all candidate records, and only admins manage people ([what each role can do now](README.md#salam-integration-identity-versions-checks)) | Permissions |
 | Database | Project, region, connection path, and who holds and rotates the credentials. The service-role key bypasses row-level security | Database |
 | Browser access to the database | Supabase's Data API off, for the server only, or open to users on purpose | Database |
 | Duplicates | Checked across the library or one tenant; whether an outside uploader may learn that a file is already stored | Uploads |
@@ -71,8 +72,8 @@ Nothing here has been decided. Salam has to answer each before the work that dep
 
 ### Deferred
 
-- Salam identity integration, a stable user id on people, and the permission matrix (including who owns shortlists, tags, notes, saved jobs, results and feedback)
-- Supabase backend with row-level security, and private file storage
+- Salam identity integration, linking verified users to uploads, and the permission matrix (including who owns shortlists, tags, notes, saved jobs, results and feedback)
+- Supabase backend that enforces the approved permissions, and private file storage
 - File scanning / quarantine of uploads
 - Production infrastructure: hosting, HTTPS, secrets, backups, access audit log
 - Candidate consent, retention and deletion policy, including recruiter notes, shortlists, matching history and feedback; privacy review before external AI is enabled

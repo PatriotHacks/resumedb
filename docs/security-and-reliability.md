@@ -21,15 +21,15 @@ checklist is complete.
 | Control | Where |
 |---|---|
 | Redaction of job text and resumes before any engine, built-in or replacement | `app/services/matching/redact.py`, `sensitive.py`, `contacts.py` |
-| Privacy gate: a resume in which the same patterns still find something personal, or reads like instructions to an AI, is not given to a replacement engine or to AI; the built-in rules score it locally | `pipeline.py`, `safety.py` |
+| Privacy gate: a resume in which a second check still finds something personal, or reads like instructions to an AI, is not given to a replacement engine or to AI; the built-in rules score it locally | `pipeline.py`, `safety.py` |
 | Job text that still looks personal goes to no engine and no AI | `pipeline.sanitise_job_text()` |
 | Candidate pages and files are sent as `private, no-store` | `app/__init__.py` |
 | Structured logs hold only identifiers, error classes, counts and timings | `app/safelog.py` |
 
 [Section 6.0 of the integration guide](matcher-integration.md#60-the-sanitised-input-contract) lists what is removed and kept.
 
-**The gate is not a second opinion.** It uses the same patterns as the redaction, so it can't notice a detail that no pattern recognises. Such a
-detail reaches the engine, and also the AI provider when external AI is on.
+**What the gate can miss.** It is a separate pass with its own list of detectors, but shares many of them with the redaction. A format that both
+miss can reach a matching engine, and also the AI provider if external AI is on and the match sends that resume.
 
 **Limits.** Redaction is pattern based and **is not anonymisation**. It misses, among others, unlabelled names of other people, less
 common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unusual
@@ -87,7 +87,8 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
   `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted: set it, or have the gateway check.
   IPv6 addresses can't be listed.
 - **Production guard.** `RESUMEDB_ENV=production` refuses a default or short `SECRET_KEY`, the mock backend, sample data, a missing identity
-  function, disabled CSRF or insecure cookies. Unknown values stop the app. No backend passes this check yet, so production mode can't start.
+  function, disabled CSRF or insecure cookies. Unknown values stop the app. The mock
+  backend can't pass this check. The Supabase setting can, but the app then stops because that backend is a stub, so production mode can't start yet.
 
 Code: `app/auth.py`, `app/csrf.py`, `app/__init__.py`.
 Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_phase5b_boundary.py`,
@@ -184,7 +185,7 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   answer back. The store erases feedback in the same write as its resume or result. No engine or AI receives it.
 - **Analytics** is computed on request from one read of the store and saves nothing. It is descriptive: it covers only what someone chose to save and
   review, says so on the page, and gives each share with its total. It has no demographic figures. **Limit:** it reads every saved result on each view.
-- **Saved jobs, results and feedback** have no owner limits: any recruiter or admin can change or delete all of them, there is no change history or retention
+- **Saved jobs, results and feedback** have no owner limits: any recruiter or admin can delete all of them and change saved jobs and feedback (a saved result is never edited), there is no change history or retention
   period, and preview mode records no author. Of two people editing a job at once, the last save wins.
 - **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the
   library's current search and filters.
