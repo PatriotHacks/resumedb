@@ -217,6 +217,40 @@ def test_a_waiver_covers_only_what_it_names(line, must):
     assert read(line) == (must, [])
 
 
+QUALIFIED = ["expertise", "proficiency", "training", "experience", "background", "production experience"]
+
+
+@pytest.mark.parametrize("asked", ["is mandatory", "is a must", "is essential", "is preferred", "is required", "required"])
+@pytest.mark.parametrize("noun", QUALIFIED)
+def test_a_waived_list_may_say_what_it_is_about(noun, asked):
+    for rest in ("Kubernetes experience or Terraform knowledge", "Kubernetes experience, or knowledge of Terraform", f"Kubernetes {noun} or Terraform {noun}",
+                 "Kubernetes or Terraform knowledge", "degree or certification"):
+        assert read(f"Python required; no Docker {noun}, {rest} {asked}") == (["Python"], [])
+
+
+@pytest.mark.parametrize("line, kept", [
+    ("No Docker access, Python experience or SQL knowledge is a must", ["Python", "SQL"]),
+    ("No Docker access, experience with Python or knowledge of SQL is a must", ["Python", "SQL"]),
+    ("No Docker access, Python programming or SQL scripting is a must", ["Python", "SQL"]),
+    ("No Docker support, Python or SQL skills are a must", ["Python or SQL"]),
+    ("No Docker expertise here, Python or SQL is a must", ["Python or SQL"]),
+    ("No Docker expertise, meaning that Python or SQL is a must", ["Python or SQL"]),
+    ("There is no Docker expertise, Python experience or SQL knowledge is a must", ["Python", "SQL"]),
+    ("We provide no Docker training, Python or SQL is a must", ["Python or SQL"]),
+    ("No Docker certification budget, Python or SQL is a must", ["Python or SQL"]),
+])
+def test_a_statement_with_a_noun_is_still_its_own_clause(line, kept):
+    assert set(kept) <= set(read(line)[0])
+
+
+def test_a_waived_list_with_nouns_never_outranks_the_real_requirement():
+    job = "Python required; no Docker expertise, Kubernetes experience or Terraform knowledge is mandatory"
+    assert ranked(job, "Docker, Kubernetes, Terraform", "Python") == [("Python", 100.0)]
+    fixed = ai._apply_rule_structure(ai.JobRequirements(must_have_skills=["Python", "Docker", "Kubernetes", "Terraform"]), job)
+    assert fixed.must_have_skills == ["Python"]
+    assert read("Python required; no Docker access, Kubernetes access or AWS access is a must") == (["Python"], [])
+
+
 # ---- a finished "no ..." clause does not waive the requirement after it -------------------
 @pytest.mark.parametrize("asked", ["a must", "required", "essential", "expected", "preferred"])
 @pytest.mark.parametrize("link", [", meaning that", ", which means that", ", which is why", ", so", ",", ", because", ", just", ";", " because", " which means"])
@@ -247,6 +281,8 @@ def test_a_run_on_statement_keeps_the_requirement_after_it(start, asked):
     ("Python 3.12 Developer. SQL required", "Python 3.12 Developer"),
     ("Backend Engineer.5+ years of Python", "Backend Engineer"),
     ("No-code Developer, SQL required", "No-code Developer"),
+    ("No Code Developer", "No Code Developer"),
+    ("No code experience required, SQL essential", ""),
 ])
 def test_a_title_keeps_its_dots_and_is_never_a_waived_skill(line, title):
     assert extract_requirements(line).title == title

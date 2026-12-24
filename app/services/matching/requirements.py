@@ -364,7 +364,7 @@ _TITLE_PATTERNS = [
     re.compile(r"(?i:\b(?:hiring|looking\s+for|seeking|recruiting)\s+(?:for\s+)?(?:an?|the)\s+)" + _T),
     re.compile(r"(?i:\b(?:position|role|opening|vacancy)\s+(?:of|as)\s+(?:an?\s+|the\s+)?)" + _T),
 ]
-_NOT_TITLE_WORDS = re.compile(r"^(?:no|neither)\s|\b(?:you|we|our|us|your|will|are|is)\b", re.I)
+_NOT_TITLE_WORDS = re.compile(r"^(?:no|neither)\s(?!code\b)|\b(?:you|we|our|us|your|will|are|is)\b", re.I)
 
 
 def _guess_title(job_text: str) -> str:
@@ -501,8 +501,14 @@ _WAIVED_LIST = re.compile(
     rf"\b(?:required|needed|necessary|mandatory|essential|expected|(?:is|are)\s+{_ASKED})\b|\bneither{_LIST_ITEMS}nor\b", re.I)
 
 
+# What a waiver is usually about, unlike "access" or "support".
+_ABILITY = re.compile(r"\b(?:experience|expertise|knowledge|skills?|proficiency|familiarity|exposure|background|understanding|fluency|"
+                      r"competenc(?:e|y)|qualifications?|certifications?|degrees?)\b", re.I)
+
+
 def _join_waived(m) -> str:
-    """One waived list as one item, unless its first item is a statement of its own: "no Docker access, Python or SQL is essential"."""
+    """One waived list as one item, unless its first item is a statement of its own: "no Docker access, Python or SQL is essential".
+    After another noun it is a list only if the last item matches: "no Docker access, Kubernetes access or AWS access"."""
     first, joined = m[0].split(",")[0], m[0].replace(",", " or ")
     if re.search(r"\b(?:is|are)\b|^neither\b.*\bnor\b", first, re.I) and not re.search(r",\s*n?or\b", m[0], re.I):
         return m[0]                                                   # "neither remote nor hybrid, Python or SQL is essential"
@@ -511,8 +517,13 @@ def _join_waived(m) -> str:
     if not _WAIVER.search(m.string[max(0, m.start() - 9):m.start()] + joined):
         return m[0]                                                   # "there is no Docker, Python or SQL is essential"
     spans = _skill_spans(first, with_go=True)
-    after = re.sub(r"\b(?:experience|knowledge|skills?|certifications?)\b|[\W\d]", "", first[spans[-1][1]:], flags=re.I) if spans else ""
-    return joined if _recognised(first) and not after or re.search(r"(?:required|needed|necessary)$", m[0], re.I) else m[0]
+    noun = re.search(r"([a-z]\w*)\W*$", first[spans[-1][1]:], re.I) if spans else None      # "expertise" in "no Docker expertise"
+    if not noun or _ABILITY.match(noun[1]):
+        one_list = _recognised(first)
+    else:
+        last = re.split(r"\bn?or\s", m[0])[-1]
+        one_list = re.search(rf"\b{noun[1]}\b", last, re.I) or noun[1].lower() == "training" and _ABILITY.search(last)
+    return joined if one_list or re.search(r"(?:required|needed|necessary)$", m[0], re.I) else m[0]
 
 
 # "no degree required" names what it waives. These have no subject of their own, so they are about the items before them, as
