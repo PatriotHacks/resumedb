@@ -98,6 +98,8 @@ def test_recruiter_home_story_order_and_skip_link(client):
     order = [page.index(t) for t in ("Get Hired Faster", "Every client resume", "What it does", "How it works", "Browse library", "Start a job match")]
     assert order == sorted(order)
     assert "Skip intro" in page and 'href="#story-end"' in page
-    assert "story-pending" in page  # head script that hides the sidebar until the end
+    # The head script that hides the sidebar until the end: before first paint, so not deferred.
+    assert '<script src="/static/story.js" data-staff></script>' in page
+    assert 'classList.add("story-pending")' in client.get("/static/story.js").get_data(as_text=True)
     # Other pages never hide the sidebar.
-    assert "story-pending" not in client.get("/recruiter/").get_data(as_text=True)
+    assert "story" not in client.get("/recruiter/").get_data(as_text=True).split("</head>")[0]

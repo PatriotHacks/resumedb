@@ -82,7 +82,7 @@ def value_pattern(value: str) -> str:
     """Finds a name or another identity value in simple_letters(text): as whole words, and a value of several words also
     joined, reversed or letter-spaced ("jordansynth", "Synth_Jordan", "J o r d a n"). The gate and redaction share it."""
     words = simple_letters(drop_invisible(value)).split()
-    forms = [rf"(?<!\w){r'\s+'.join(map(re.escape, words))}(?!\w)"]
+    forms = [r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)"]
     parts = [letters for letters in (re.sub(r"[\W\d_]", "", w) for w in words) if len(letters) >= 2]
     loose = []
     if len(parts) >= 2:
