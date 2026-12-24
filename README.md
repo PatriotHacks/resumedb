@@ -17,7 +17,8 @@ deliberately *not* wired up yet. See [What's mocked](#whats-mocked) and
 
 ## Run it
 
-Needs Python 3.11 or newer (`python3 --version`; the `python3` that comes with macOS is older).
+Needs Python 3.11 or 3.12, the versions the checks run on (`python3 --version`; the `python3` that comes with macOS is
+older). The commands are for macOS and Linux.
 
 ```bash
 python3 -m venv .venv
@@ -27,7 +28,8 @@ cp .env.example .env                            # optional; defaults work
 ```
 
 Open **http://127.0.0.1:5050**. (Port 5050 avoids macOS AirPlay, which often
-holds port 5000. `.venv/bin/python run.py` also works, on port 5000.)
+holds port 5000. `.venv/bin/python run.py` also works, on port 5000.) Other commands in the documentation leave out
+`.venv/bin/`: run `source .venv/bin/activate` first.
 
 On first start the app creates `instance/mockdb.json` and seeds it with **10
 fake sample resumes** plus a demo recruiter and admin. To reset, stop the
@@ -108,7 +110,7 @@ corner to preview each role:
 - **Deleting a saved result** is final: a copy of it from a page that is still open can't be saved again.
 - **Deleting a resume** erases its link and explanations from every saved result; only "Deleted candidate" with the rank and score stays.
   **Deleting a job** keeps its results, which have their own copy of the text. Resumes held back by the privacy check are counted, not listed.
-- **Shared access:** every recruiter and admin can see, change and delete all saved jobs and results; uploaders can't see any. **In preview
+- **Shared access:** every recruiter and admin can see and delete all saved jobs and results, and change saved jobs; uploaders can't see any. **In preview
   mode anyone can pick those roles and nobody is signed in, so there is no real access control and no author is recorded.** With an
   integrated identity, the verified `subject` of whoever created a job or saved a result is stored and shown, but doesn't limit who can change it.
 - Saved jobs and results are never given to an engine or AI, except the text of a job someone chooses to match.
@@ -153,7 +155,7 @@ when a file exists.
 - The raw file is always a download, sent with `nosniff` and a `sandbox` CSP.
 
 **Uploads are bounded and checked.** Files are untrusted, so reading one is capped
-(`app/services/parsing.py`, overridable with `PARSE_MAX_*` config keys):
+(`app/services/parsing.py`; the `PARSE_MAX_*` keys that change the limits are app settings passed to `create_app()`, not `.env` variables):
 - **Type:** checked from the file's own bytes, not only its name. A `.pdf` that
   is really a Word file is refused.
 - **Encrypted PDFs:** refused.
@@ -244,7 +246,8 @@ text similarity.
    - mechanical/civil/sales engineers and any manager title score 0.
 2. **Resumes are redacted first.** Before any scoring, the candidate's name,
    email, phone, street address, location and links are removed where the
-   patterns recognise them (see "Request and cookie security" for the limits).
+   patterns recognise them. Some details get through, especially when a line break splits them (see the
+   [limits](docs/security-and-reliability.md#privacy-and-redaction)).
    Photos never get in, because only text is extracted. Scoring code never
    receives the stored name, email, phone or location fields, and ranking ties are broken by score, then must-haves met,
    then record id, never by name. A test checks that the same resume under a
@@ -280,12 +283,13 @@ Safeguards:
   recognised forms of emails, phones, usernames, bank and ID numbers, street
   addresses, postal codes, links and lines about birth date, age, gender,
   nationality and similar are removed before anything is sent. It does not catch
-  everything, in particular unlabelled names of other people; the empty contact header is dropped; candidates are
+  everything, in particular unlabelled names of other people and details split over two lines; the empty contact header is dropped; candidates are
   labelled C1, C2 and so on, and only a headline, skills, years and the
   redacted text are sent.
 - **Privacy gate:** a candidate whose text still looks personal after redaction
   (an email, address, or their own name or phone) is not sent. They are scored
-  by the rules only. The job text is redacted the same way for every engine
+  by the rules only. The check is a separate pass that shares many patterns with
+  the redaction, so a format that both miss still gets through. The job text is redacted the same way for every engine
   (built-in, replacement or fallback); if it still looks personal it is sent
   nowhere and everyone is scored by the local rules. External AI is **off
   unless** `RESUMEDB_AI_ENABLED=true`; the fallback for a failed replacement
@@ -347,8 +351,7 @@ SDK would be an alternative for `app/services/matching/ai.py`.
    to it.
 4. **Choose the model (optional).**
    - Add a line like `ANTHROPIC_MODEL=claude-sonnet-5-5` to `.env`.
-   - The default is `claude-opus-5-5`, the most capable. `claude-sonnet-5-5`
-     costs about half as much and is a good everyday choice.
+   - The default is `claude-opus-5-5`. Compare models and prices on Anthropic's website.
    - Remove the line to go back to the default.
 
 **Cost:** every AI match is billed to the Anthropic account that owns the key,
@@ -374,12 +377,16 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 | `SECRET_KEY` | dev value | Signs the session cookie. **Set a long random value in any shared environment.** Production needs at least 32 characters, and the dev value is refused as soon as an identity function is set |
 | `RESUMEDB_TRUSTED_HOSTS` | `localhost, 127.0.0.1` in preview mode, any with an identity function | Host names the site answers to, separated by commas; others get a 400. **Set it to open the preview from another computer**, and to the public name in production |
 | `RESUMEDB_FRAME_ANCESTORS` | none | Sites that may show the app in a frame, separated by blanks, such as `https://portal.example` |
+| `RESUMEDB_COOKIE_SECURE`, `RESUMEDB_COOKIE_SAMESITE` | `Secure` in production only, `Lax` | Session cookie flags, see [Request and cookie security](#request-and-cookie-security) |
 | `ANTHROPIC_API_KEY` | — | Key for AI matching, which also needs `RESUMEDB_AI_ENABLED=true`. Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
 | `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`), `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds, shared by the engine and the fallback) and `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4). See docs/matcher-integration.md |
 | `RESUMEDB_AI_ENABLED` | off (unset) | **Fail-closed** switch for sending anything to Anthropic, independent of the key: only `true` (or 1/yes/on) turns it on; anything else keeps everything in-house (rule-based only). **Leave it off for real candidate data until your privacy review approves the provider**, and back it with a network egress rule (see docs/matcher-integration.md, section 6.2) |
 | `RESUMEDB_MATCH_FALLBACK_AI` | off (unset) | Lets the built-in fallback use AI when a replacement engine fails. Needs `RESUMEDB_AI_ENABLED=true` as well |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for AI matching |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | For the Supabase backend once implemented. Server-side only |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | — | What the Supabase stub reads today. Which credentials the finished backend uses is [not decided](ROADMAP.md#phase-8b-decisions-needed-first). The service-role key bypasses row-level security: never expose it to a browser |
+
+**Production mode can't start yet.** Its start-up check refuses the mock backend. With `RESUMEDB_BACKEND=supabase` the check can pass, but the app then
+stops because that backend is only a stub.
 
 ## Project layout
 
@@ -416,43 +423,52 @@ tests/                  unit, view and end-to-end tests (fake data only)
 
 | Area | Today | Real version |
 |---|---|---|
-| **Database** | `MockStore`: one JSON file + a folder of uploaded files in `instance/`. Single process, no encryption | Supabase Postgres + a private Storage bucket, via `SupabaseStore` |
-| **Sign-in** | None. The "Viewing as" dropdown lets *anyone* pick *any* role | Supabase Auth (or the client's SSO); role read from the signed-in user |
+| **Database** | `MockStore`: one JSON file + a folder of uploaded files in `instance/`. Single process, no encryption | Supabase Postgres and private file storage, via `SupabaseStore`; how the app connects is not decided |
+| **Sign-in** | None. The "Viewing as" dropdown lets *anyone* pick *any* role | Salam's verified identity, through the identity hook; the provider and where roles come from are not decided |
 | **Search** | Whole-word keyword search in Python | Postgres full-text search (`search` column in `schema.sql`) |
 | **Sample data** | 10 invented resumes (`example.com` emails, 555 phone numbers) | Real uploads |
 | **AI matching** | Off unless switched on and a key is set; rule-based otherwise | Same code; set both in the server environment |
 
 ### Switching to Supabase
 
-Everything outside `app/data/` talks to storage only through `get_store()`, so
-the swap is contained:
+Everything outside `app/data/` talks to storage only through `get_store()`, which
+keeps most of the work in one place. **Settle the open decisions in the [roadmap](ROADMAP.md#phase-8b-decisions-needed-first) first:** they
+affect the tables, the permissions and the way the app connects. In particular, **the service-role key bypasses row-level security**, so
+policies protect nothing on a connection that uses it.
 
-1. Create a Supabase project and run `supabase/schema.sql`. Create a
-   **private** Storage bucket named `resumes`.
-2. `pip install supabase` and add it to `requirements.txt`.
+`supabase/schema.sql` and the notes in `app/data/supabase_store.py` were written before these decisions. Read their comments about the SDK, the
+service-role key and who may see which rows as one earlier proposal, not as requirements.
+
+Once the decisions are made:
+
+1. **Adapt the schema.** Change `supabase/schema.sql` to the approved tenants, ownership and permissions, with the policies and grants
+   the chosen connection needs, and apply it to an empty test project. Keep the original files in storage that is not public.
+2. **Add the client that fits the approved connection,** and only that one to `requirements.txt`: a PostgreSQL driver for a direct connection, or
+   Supabase's SDK or HTTP interface if its Data API is used. File storage needs its own access and credentials either way.
 3. Implement every method in `app/data/supabase_store.py`, including
-   `get_resume_file` / `set_resume_file`. Store files in the bucket exactly as
+   `get_resume_file` / `set_resume_file`. Store files exactly as
    uploaded. The docstrings in `app/data/interface.py` define the expected
    behaviour. Return the same
    dataclasses (`Person.from_dict(row)` etc.).
-4. Run the test suite against a **test** project with
-   `RESUMEDB_BACKEND=supabase`, then set it in production.
-5. Replace the preview switcher with real auth: see the docstring at the top
-   of `app/auth.py`. `require_role` and the views don't need to change.
+4. Write store tests that run against an empty **test** project. The current suite always uses the mock store,
+   whatever `RESUMEDB_BACKEND` says.
+5. Connect real sign-in (see [Salam integration](#salam-integration-identity-versions-checks)). `require_role` stays as it is. It checks
+   the role only: approved rules about single records or tenants need further checks in the views and the store.
 
 ## Before real resumes are used
 
-Resumes are personal data. **Do not load real resumes until these are done:**
+Resumes are personal data. **Do not load real resumes until these are done**
+(the decisions behind them are listed in the [roadmap](ROADMAP.md#phase-8b-decisions-needed-first)):
 
 **Access and security**
 - [ ] **Real authentication** is in place, and the "Viewing as" switcher and
       `/preview-role` route are removed (`app/auth.py`, `templates/base.html`).
       Today anyone who can reach the app can act as an admin.
-- [ ] **Supabase backend implemented**, with **Row Level Security policies**
-      (uploaders see only their own records; recruiters read all; admins
-      manage people). The service-role key stays on the server only.
-- [ ] The resume Storage bucket is **private**; files are served only through
-      the app after a role check.
+- [ ] **Permissions are approved** for each role, kind of record and action, and for each tenant if there are several. Nothing about who sees
+      what is settled yet, including what uploaders may see and whether recruiters share one library.
+- [ ] **The database backend is implemented and enforces those permissions** on the connection the app really uses, tested with that
+      connection's own credentials. Row-level security doesn't apply to the service-role key. Secret credentials stay on the server.
+- [ ] **Resume files are not public.** Every download checks the approved permission for that record, and its tenant if any, not only the role.
 - [ ] **HTTPS only**, a strong `SECRET_KEY`, and the app is run with a production
       server (e.g. gunicorn), **not** `flask run --debug`.
 - [ ] Secrets live in the hosting provider's secret store, never in git (the
@@ -460,12 +476,12 @@ Resumes are personal data. **Do not load real resumes until these are done:**
 - [ ] Uploads are **malware-scanned**, and the 10 MB limit is kept.
 
 - [ ] **Ownership of shortlists, tags, notes, saved jobs, results and feedback** is decided: who may see, change and delete whose, whether they can be private or
-      limited to a client or team, what happens when a recruiter leaves, and whether changes are logged. Today any recruiter
-      or admin can change everything, and no creator is recorded for a shortlist.
+      limited to a client or team, what happens when a recruiter leaves, and whether changes are logged. Today they are shared
+      by all recruiters and admins, and no creator is recorded for a shortlist.
 
 **Privacy and compliance** (confirm with the client's legal/privacy contact)
-- [ ] Candidates are told how their data is used and **give consent** on the
-      upload page, with a privacy notice link.
+- [ ] Candidates are told how their data is used and **consent** is obtained in the agreed
+      way, also when staff submit the resume for them.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
       (deleting a resume removes its file, tags, notes, shortlist memberships, and explanations and feedback in saved results; removing a person keeps their
       resumes, so decide if that's right for erasure requests).
@@ -492,10 +508,33 @@ take its answer:
   switcher and `/preview-role` are gone, and form fields or headers the client sends can't
   change the role. `subject` must be a non-empty string that never changes for that user (convert
   numeric ids to text). A missing, empty or non-string subject, any answer that is not a dict, and a
-  function that raises all fail closed (**401**), whatever role they claim.
-  Still to agree with Salam: a stable user id on `Person` so uploads are owned by the verified
-  user and not by a typed email, and the exact permission matrix (today: uploaders upload,
-  recruiters read, tag, annotate, shortlist, compare, match and delete resumes, admins also manage people).
+  function that raises all fail closed (**401**), whatever role they claim. Pass the function in when the app is created:
+  ```python
+  # wsgi.py, not part of this repository
+  from app import create_app
+
+  def identity(request):
+      user = verified_user(request)          # your code: check the gateway's proof, never trust a plain header
+      if user is None or user.id in (None, ""):
+          return None                        # not signed in; str(None) would be a valid-looking id
+      return {"subject": str(user.id),       # must be text, so 42 becomes "42"
+              "role": user.role}             # "uploader", "recruiter" or "admin", as text
+
+  app = create_app({"RESUMEDB_IDENTITY": identity})
+  ```
+  It needs a `SECRET_KEY` other than the development defaults.
+  Still to agree with Salam: how a verified user is linked to an upload, which today depends on a typed
+  email, and the exact permission matrix. Today the role alone decides:
+
+  | Kind of record | Uploader | Recruiter | Admin |
+  |---|---|---|---|
+  | Resumes | Upload; sees what was read from their last upload | Read, download, delete all; can't upload | As a recruiter, and upload |
+  | Tags, notes, shortlists | - | Read, add, change and delete all | As a recruiter |
+  | Saved jobs | - | Read, add, change and delete all | As a recruiter |
+  | Saved results | - | Read, save and delete all; nobody can edit one | As a recruiter |
+  | Feedback, analytics | - | Read all; give, change and remove any feedback | As a recruiter |
+  | People and roles | - | No access (403) | Read, add, remove, change roles |
+
 - **Versions.** A resume record's text, preview and download always come from the same submission.
   If the same person uploaded again, an older record shows a "view the latest version" link.
 - **Caching.** Every page and file with candidate data is `private, no-store`. Static
@@ -545,7 +584,7 @@ labels are stand-ins, not a recruiter-reviewed benchmark; see
   same-origin referrer policy. Forms may only be sent to the app itself: a gateway that answers a form with a redirect to another
   site is blocked by some browsers.
 - Redaction before matching is pattern based. **It reduces personal details but does not guarantee anonymity**
-  (see docs/matcher-integration.md, section 6.0).
+  (see [the limits](docs/security-and-reliability.md#privacy-and-redaction)).
 
 ## Input limits
 
