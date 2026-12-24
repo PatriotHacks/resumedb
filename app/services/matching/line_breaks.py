@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from typing import Callable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Callable, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from .sensitive import (EXTRA_DETECTORS, IBAN_RE, PEOPLE, PUBLIC_DOTTED, TLDS, card_exempt, drop_invisible, is_ordinary_word,
                         shadow, simple_letters, skill_exempt, value_pattern, CARD_RE)
@@ -86,14 +86,14 @@ def _line_pairs(text: str) -> Iterator[_Part]:
             yield max(start, end - _WINDOW), end, "" if no_blank else " ", then, min(stop, then + _WINDOW)
 
 
-def _wider(text: str) -> Optional[str]:
-    """The text with a blank for every other break between narrow lines, so any three of them are two, or None. Offsets stay."""
-    lines, out = [m.span() for m in _LINE.finditer(text)], list(text)
+def _wider(text: str) -> Tuple[str, List[int]]:
+    """The text with a blank for every other break between narrow lines, so any three of them are two, and where. Offsets stay."""
+    lines, out, joined = [m.span() for m in _LINE.finditer(text)], list(text), []
     for (start, end), (then, stop) in list(zip(lines, lines[1:]))[::2]:
         if min(end - start, stop - then) <= _NARROW and text.count("\n", end, then) == 1 and not _BULLET.match(text, then):
-            out[text.index("\n", end)] = " "
-    wider = "".join(out)
-    return wider if wider != text else None
+            joined.append(text.index("\n", end))
+            out[joined[-1]] = " "
+    return "".join(out), joined
 
 
 def _broken_words(text: str) -> Iterator[_Part]:
@@ -217,10 +217,11 @@ _ONLY_HERE: List[Tuple[str, "re.Pattern", Optional[Callable], Callable]] = [
     ("card number", CARD_RE, card_exempt, _always), ("bank account number", IBAN_RE, None, _iban)]
 
 
-def _split_lines(text: str, detectors: list, wider: bool = False) -> List[Span]:
-    """`wider`: lines were joined by _wider(), so ordinary lines look like one more often, and more is asked of a name and a street."""
+def _split_lines(text: str, detectors: list, wider: Sequence[int] = ()) -> List[Span]:
+    """`wider`: where _wider() joined lines. Only pairs with such a line are read then. Ordinary lines look like one more often
+    there, so more is asked of a name and a street."""
     found: List[Span] = []
-    lines = _View(text, _line_pairs(text))
+    lines = _View(text, (pair for pair in _line_pairs(text) if not wider or bisect_right(wider, pair[0]) < bisect_right(wider, pair[4])))
     plain = shadow(lines.text)
     for label, rx, exempt, goes_on in [(*d, _RULES[d[0]]) for d in [*detectors, *EXTRA_DETECTORS] if d[0] in _RULES] + _ONLY_HERE:
         for part in lines.crossing(rx, plain):
@@ -239,9 +240,9 @@ def split_details(text: str, detectors: list, values: Optional[List[str]] = None
     """Where split details are in `text`, a result of drop_invisible(). `detectors` are those of redact.py, as
     (label, pattern, exempt(match) or None), and `values` identify the candidate."""
     found = _split_lines(text, detectors)
-    wider = _wider(text)
-    if wider:
-        found += [(label, start + m.start(), start + m.end()) for label, start, end in _split_lines(wider, detectors, wider=True)
+    wider, joined = _wider(text)
+    if joined:
+        found += [(label, start + m.start(), start + m.end()) for label, start, end in _split_lines(wider, detectors, joined)
                   for m in re.finditer(r"[^\n]+", text[start:end])]
     words = _View(text, _broken_words(text))
     for part in words.crossing(_EMAIL, shadow(words.text)):
