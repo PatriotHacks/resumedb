@@ -79,19 +79,16 @@ def simple_letters(text: str) -> str:
 
 
 def value_pattern(value: str) -> str:
-    """Finds a name or another identity value in simple_letters(text): as whole words, and a value of several words also
-    joined, reversed or letter-spaced ("jordansynth", "Synth_Jordan", "J o r d a n"). The gate and redaction share it."""
+    """Finds a name or another identity value in simple_letters(text): as whole words, and also joined or
+    letter-spaced ("jordansynth", "Jordan_Synth", "J o r d a n"). The gate and redaction share it."""
     words = simple_letters(drop_invisible(value)).split()
     forms = [r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)"]
     parts = [letters for letters in (re.sub(r"[\W\d_]", "", w) for w in words) if len(letters) >= 2]
-    loose = []
-    if len(parts) >= 2:
-        orders = {tuple(parts), (parts[0], parts[-1]), (parts[-1], parts[0])}
-        loose = [r"[\W_]{0,10}".join(r"[\W_]{0,2}".join(p) for p in order) for order in sorted(orders)
-                 if len("".join(order)) >= 6]
-    elif len(words) == 1 and len(value) >= 4 and words[0].isalpha():
-        loose = [r"[\W_]".join(words[0])]
-    return "|".join(forms + [rf"(?<![^\W\d_]){form}(?![^\W\d_])" for form in loose])
+    if len(parts) >= 2 and len("".join(parts)) >= 6:
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]{0,10}".join(r"[\W_]{0,2}".join(p) for p in parts) + r"(?![^\W\d_])")
+    elif len(words) == 1 and len(words[0]) >= 4 and words[0].isalpha():
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]".join(words[0]) + r"(?![^\W\d_])")
+    return "|".join(forms)
 
 
 # ---- email written to dodge scrapers -----------------------------------------------------------------

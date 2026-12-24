@@ -170,11 +170,17 @@ def strip_markers(text: str) -> str:
     return "\n".join(out).strip()
 
 
+def _name_orders(resume: Resume) -> List[str]:
+    """First and last name in both orders, for each name of the candidate: value_pattern() also finds these joined."""
+    names = [name.split() for name in [resume.candidate_name or ""] + header_names(resume)]
+    return [f"{a} {b}" for words in names if len(words) >= 2 for a, b in ((words[0], words[-1]), (words[-1], words[0]))]
+
+
 def identity_values(resume: Resume) -> List[str]:
     """Strings that identify this candidate: full name and its parts, email,
     phone, the location with its parts, and contact values found in the resume's header; spelled as in the text."""
     values = [resume.candidate_name, resume.email, resume.phone, resume.location]
-    values += contact_values(resume) + header_names(resume)
+    values += contact_values(resume) + header_names(resume) + _name_orders(resume)
     values += re.split(r"[\s,]+", resume.candidate_name or "")
     values += [p for p in (resume.location or "").split(",")]
     return [v for v in (drop_invisible(v or "").strip() for v in values) if len(v) >= 3]
@@ -202,12 +208,13 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
 
 
 def matched_part(text: str) -> str:
-    """The part of a resume's text that is matched: whole lines (words, if it is one line) up to MAX_MATCH_CHARS."""
+    """The part of a resume's text that is matched: up to MAX_MATCH_CHARS, without a line or word cut in half."""
     part = drop_invisible((text or "")[:MAX_MATCH_CHARS])                   # which can also make it longer
     if len(text or "") <= MAX_MATCH_CHARS and len(part) <= MAX_MATCH_CHARS:
         return part
-    part = part[:MAX_MATCH_CHARS]                     # may end inside a name or a number, so the last line goes
-    return part.rpartition("\n")[0] or part.rpartition(" ")[0]
+    part = part[:MAX_MATCH_CHARS]
+    end = part.rfind("\n", len(part) - 1000)          # half a phone number is not recognised, so end with a whole line
+    return part[:end if end >= 0 else max(part.rfind(" "), 0)]               # or, in a very long line, a whole word
 
 
 def _redact_for(resume: Resume, text: str) -> str:
@@ -221,7 +228,7 @@ def _redact_for(resume: Resume, text: str) -> str:
     if phones is not None:
         text = _replace(phones, None, text)
     return redact_text(text, names=[resume.candidate_name] + header_names(resume),
-                       literals=literals + contact_values(resume))
+                       literals=literals + contact_values(resume) + _name_orders(resume))
 
 
 def redact_resume(resume: Resume) -> str:

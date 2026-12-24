@@ -425,10 +425,15 @@ def test_the_matched_part_is_never_longer_than_the_limit(text):
     assert len(part) <= MAX_MATCH_CHARS and not part.endswith("wor") and drop_invisible(part) == part
 
 
+def test_a_heading_above_one_very_long_line_is_not_all_that_is_matched():
+    assert len(matched_part("Python\n" + "word " * 40_000)) > MAX_MATCH_CHARS - 1000
+
+
 @pytest.mark.parametrize("piece", ["1 ", "J o ", "A.", "12 Aa ", "jo", "a@", "\ufdfa"])
 def test_one_resume_can_not_take_long_to_prepare(piece):
     resume = Resume(candidate_name="Jo Synth", location="Austin, TX", text="Python\n" + (piece * 400_000)[:400_000])
-    assert seconds(lambda: pipeline._prepare([resume], time.monotonic() + 60)) < 4        # 0.6 s at most here
+    assert len(matched_part(resume.text)) > MAX_MATCH_CHARS / 2 or " " not in piece       # so it is measured on a full part
+    assert seconds(lambda: pipeline._prepare([resume], time.monotonic() + 60)) < 4
 
 
 # ---- M2: names in every spelling -----------------------------------------------------------------------------------------
@@ -497,6 +502,11 @@ def test_ordinary_words_that_contain_part_of_a_name_stay(name, text):
     resume = Resume(candidate_name=name, text=text)
     kept = [w for w in text.split() if w.lower().strip(",") not in {p.lower() for p in name.split()}]
     assert all(word in build_profile(resume).text for word in kept if not word.lower().startswith(("al-", "art-")))
+
+
+def test_only_names_are_found_in_reverse():
+    resume = Resume(candidate_name="Pat Fake", location="Remote Python Team", text="Team Python, Python remote work\nPython remote")
+    assert build_profile(resume).text == resume.text
 
 
 def test_simple_letters_keep_every_position():
