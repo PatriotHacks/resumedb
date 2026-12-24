@@ -16,20 +16,7 @@
   {# Home-page story: set the "before reveal" state before first paint so
      nothing flashes. app.js adds .story-live when it takes over; if it never
      does (script blocked or broken), everything is shown again after 2.5 s. #}
-  <script>
-    (function () {
-      try {
-        var d = document.documentElement;
-        if (!("IntersectionObserver" in window)) return;
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        d.classList.add("story-ready");
-        {% if staff %}if (sessionStorage.getItem("resumedb.storyDone") !== "1") d.classList.add("story-pending");{% endif %}
-        setTimeout(function () {
-          if (!d.classList.contains("story-live")) d.classList.remove("story-ready", "story-pending");
-        }, 2500);
-      } catch (e) {}
-    })();
-  </script>
+  <script src="{{ url_for('static', filename='story.js') }}"{% if staff %} data-staff{% endif %}></script>
   {% endif %}
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>

@@ -40,6 +40,7 @@ import os
 import threading
 import time
 import traceback
+from dataclasses import replace
 from typing import Dict, List, Optional
 
 from flask import current_app, has_app_context
@@ -55,8 +56,8 @@ from app.matching_engine.validation import MAX_JOB_CHARS, validate_request
 
 from . import ai
 from .builtin_engine import BuiltinEngine, ai_notice
-from .redact import (CandidateProfile, build_profile, compact_redacted, identity_values, privacy_findings,
-                     redact_text, strip_markers)
+from .redact import (MAX_MATCH_CHARS, CandidateProfile, build_profile, compact_redacted, identity_values, matched_part,
+                     privacy_findings, redact_text, strip_markers)
 from .report import MatchReport, ScoreTier, Withheld
 from .requirements import extract_requirements, prepare_job_text
 from .safety import looks_like_instructions
@@ -69,7 +70,8 @@ MAX_TIMEOUT_SECONDS = 600.0
 
 
 class EngineFailure(MatchEngineError):
-    """The configured engine failed and fallback is switched off (MATCH_ENGINE_FALLBACK=none)."""
+    """The configured engine failed and fallback is switched off (MATCH_ENGINE_FALLBACK=none),
+    or the time ran out before any engine could start."""
 
 
 class JobTooLong(ValueError):
@@ -116,7 +118,8 @@ def _max_concurrent() -> int:
 
 def match_job(job_text: str, resumes: List[Resume], top_n: int = 5, engine: Optional[MatchEngine] = None) -> MatchReport:
     """Rank `resumes` against `job_text` with the configured engine. Raises ValueError for an empty job text
-    (JobTooLong if it is over MAX_JOB_CHARS), EngineFailure if the engine fails and fallback is off.
+    (JobTooLong if it is over MAX_JOB_CHARS), EngineFailure if the engine fails and fallback is off, or if
+    the time is up before the resumes are prepared.
     Nothing else: any other problem with an engine becomes a fallback or an EngineFailure."""
     if len(job_text or "") > MAX_JOB_CHARS:
         raise JobTooLong(f"The job description is too long (max {MAX_JOB_CHARS:,} characters).")
@@ -135,7 +138,12 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5, engine: Opti
         engine, engine_error = None, MatchEngineError(ERROR_TEXT["not_configured"], "not_configured")
     if engine_error is not None:
         _log_failure("unconfigured", None, engine_error, None, 0)
-    return _run(job_text, resumes, top_n, engine, info, engine_error, deadline)
+    report = _run(job_text, resumes, top_n, engine, info, engine_error, deadline)
+    long = {r.id for r in resumes if len(r.text or "") > MAX_MATCH_CHARS}
+    for m in report.matches + [w.match for w in report.separate if w.match is not None]:
+        if m.resume_id in long:
+            m.note = f"{m.note} {LONG_RESUME_NOTE}".strip()
+    return report
 
 
 def _log_failure(engine_id, version, exc, seconds, candidates) -> None:
@@ -155,10 +163,10 @@ def running_engine_calls() -> int:
         return _running
 
 
-def _call(engine: MatchEngine, request: MatchRequest, seconds: float, engine_id: str = "?") -> EngineResponse:
-    """Run engine.match() in a daemon thread, waiting at most `seconds`.
+def _call(function, seconds: float, engine_id: str = "?"):
+    """Run function() in a daemon thread, waiting at most `seconds`.
 
-    The thread holds one of MATCH_ENGINE_MAX_CONCURRENT slots until match() really returns, so
+    The thread holds one of MATCH_ENGINE_MAX_CONCURRENT slots until the function really returns, so
     abandoned (timed-out) calls can't pile up: once the slots are full, new calls are refused
     ("busy") at once instead of starting more background work."""
     global _running
@@ -176,7 +184,7 @@ def _call(engine: MatchEngine, request: MatchRequest, seconds: float, engine_id:
     def work():
         global _running
         try:
-            box["value"] = engine.match(request)
+            box["value"] = function()
         except BaseException as exc:                       # reported to the caller, never re-raised here
             box["error"] = exc
         finally:
@@ -209,21 +217,31 @@ def _run_engine(engine: MatchEngine, info: EngineInfo, request: MatchRequest, de
         validate_request(request)
     except MatchEngineError:
         raise MatchEngineError(ERROR_TEXT["invalid_input"], "invalid_input") from None
+    # The engine works on its own copy. Frozen dataclasses can still be changed on purpose
+    # (object.__setattr__), and the original is needed intact for validation and the fallback.
+    own_copy = copy.deepcopy(request)
+
+    def match_and_read():                                  # reading the answer runs the engine's code too, so in time
+        return _read_response(request, engine.match(own_copy))
     try:
-        # The engine works on its own copy. Frozen dataclasses can still be changed on purpose
-        # (object.__setattr__), and the original is needed intact for validation and the fallback.
-        response = _call(engine, copy.deepcopy(request), deadline - time.monotonic(), info.engine_id)
+        answer = _call(match_and_read, deadline - time.monotonic(), info.engine_id)
     except BaseException as exc:                           # never show its text (may hold candidate data)
         raise without_engine_text(exc) from None
+    if isinstance(answer, MatchEngineError):
+        raise answer from None
+    return answer
+
+
+def _read_response(request: MatchRequest, response):
+    """The validated response, or the error to report. Returned, not raised: its text is ours, an engine's is not."""
     try:
         return validate_response(request, response)
     except EngineOutputError as exc:
         *_, (frame, _line) = traceback.walk_tb(exc.__traceback__)
-        if frame.f_globals is not vars(validation):        # raised by the engine's own object while it was read
-            raise without_engine_text(exc) from None
-        raise
+        # Otherwise raised by the engine's own object while it was read.
+        return exc if frame.f_globals is vars(validation) else without_engine_text(exc)
     except ENGINE_FAILURES:                                # a malformed object validation couldn't even read
-        raise EngineOutputError("the engine returned an object the website could not read") from None
+        return EngineOutputError("the engine returned an object the website could not read")
 
 
 def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse:
@@ -238,17 +256,28 @@ def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse
         raise EngineFailure(ERROR_TEXT["engine_failed"], "engine_failed") from None
 
 
-def _gate(resumes: List[Resume], profiles: Dict[str, CandidateProfile]) -> Dict[str, str]:
-    """resume id -> why it must not be handed to an engine (privacy gate + instruction check)."""
+def _prepare(resumes: List[Resume], deadline: float):
+    """(redacted profiles by resume id, resume id -> why it must not be handed to an engine: privacy gate and
+    instruction check). Raises EngineFailure once the search's time is up: long resumes take up to a second each."""
+    profiles: Dict[str, CandidateProfile] = {}
     withheld = {}
+
+    def check_time():
+        if time.monotonic() > deadline:
+            safelog.event("match_preparation_timeout", prepared=len(profiles), candidates=len(resumes))
+            raise EngineFailure("preparing the resumes took too long", "timeout")
+
     for r in resumes:
-        p = profiles[r.id]
-        text = f"{p.headline}\n{p.text}\n{' '.join(p.skills)}"
+        check_time()
+        r = replace(r, text=matched_part(r.text))
+        p = profiles[r.id] = build_profile(r)
+        text = "\n".join([p.headline, p.text, *p.skills])           # a line each: "R", "Scala" is not "R. Scala"
         if looks_like_instructions(text):
             withheld[r.id] = "instructions"
         elif privacy_findings(text, identity_values(r)):
             withheld[r.id] = "personal"
-    return withheld
+    check_time()                                      # the last one can be the slow one
+    return profiles, withheld
 
 
 def sanitise_job_text(job_text: str):
@@ -257,6 +286,8 @@ def sanitise_job_text(job_text: str):
     return clean, privacy_findings(clean, job=True)
 
 
+LONG_RESUME_NOTE = (f"The text of this resume is very long, so only about its first {MAX_MATCH_CHARS:,} characters were matched. "
+                    "The skills and years of experience on its profile were read from the whole resume.")
 WITHHELD_NOTE_BUILTIN = ("This resume was not sent to the AI (it contains text that looks like instructions, "
                         "or personal details the privacy check could not remove). It was scored by the rules "
                         "only, not by AI.")
@@ -273,8 +304,7 @@ def _run(job_text, resumes, top_n, engine, info, engine_error, deadline) -> Matc
     job_redacted = redact_text(job_text, job=True).count("[redacted]") > job_text.count("[redacted]")
     if not safe_job.strip():
         raise ValueError("Please paste a job description or upload a file.")
-    profiles = {r.id: build_profile(r) for r in resumes}
-    withheld = _gate(resumes, profiles)
+    profiles, withheld = _prepare(resumes, deadline)
     ordered = [r for r in sorted(resumes, key=lambda r: r.id) if r.id not in withheld]
     ids = {f"cand-{i:04d}": r.id for i, r in enumerate(ordered, start=1)}       # opaque id -> resume id
     request = MatchRequest(

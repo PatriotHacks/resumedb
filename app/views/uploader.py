@@ -22,8 +22,8 @@ from app.auth import context, current_role, require_role
 from app.data import DuplicateFile, NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
+from app.services.document_reader import read_document
 from app.services.duplicates import is_version_of, possible_duplicates
-from app.services.resume_fields import extract_fields
 from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
@@ -125,9 +125,8 @@ def _read_resume(form, filename, data) -> Resume:
     Resumes must be a real document (PDF or .docx), checked from the file's own bytes, and within
     the parsing limits. Nothing is stored until this passes."""
     file_type = parsing.file_type_for(filename, allowed=tuple(UPLOAD_TYPES))
-    text = parsing.extract_text(filename, data, limits=parsing.ParseLimits.from_config(current_app.config),
-                                allowed=tuple(UPLOAD_TYPES))
-    fields = extract_fields(text, headline=form["headline"], name=form["name"])
+    text, fields = read_document(filename, data, parsing.ParseLimits.from_config(current_app.config),
+                                 allowed=tuple(UPLOAD_TYPES), fields_for={"headline": form["headline"], "name": form["name"]})
     return Resume(
         candidate_name=form["name"],
         email=form["email"],

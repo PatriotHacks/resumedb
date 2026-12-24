@@ -26,6 +26,12 @@ MAX_YEARS = 80             # experience filter
 MAX_JOB_CHARS = 200_000    # job descriptions (pasted + uploaded text); the engine contract's limit too
 
 
+def valid_unicode(text: str) -> str:
+    """`text` with every lone surrogate replaced by U+FFFD. A PDF can produce them, and a page that holds one can't
+    be sent. Two halves of the same character are joined, so emoji and rare letters survive."""
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
 def clamp_query(value: str) -> str:
     """A search box value, trimmed and cut to MAX_QUERY characters."""
     return (value or "").strip()[:MAX_QUERY]
@@ -75,6 +81,8 @@ def note_error(body: str) -> str:
 def filename_error(filename: str) -> str:
     if filename and len(filename) > MAX_FILENAME:
         return f"The file name is too long (max {MAX_FILENAME} characters). Rename the file and try again."
+    if re.search(r"[\x00-\x1f\x7f]", filename or ""):
+        return "The file name contains characters that can't be stored. Rename the file and try again."
     return ""
 
 

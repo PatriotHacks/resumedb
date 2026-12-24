@@ -12,6 +12,7 @@ kept is always the original text.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Callable, List, Optional, Tuple
 
 from app.services.resume_fields import SKILLS as RESUME_SKILLS, shorten_blanks
@@ -25,15 +26,69 @@ _PLAIN.update({c: " " for c in (0x00A0, 0x1680, *range(0x2000, 0x200B), 0x202F, 
 _PLAIN.update({c: chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F) if c != 0xFF0D})      # full-width ASCII
 
 
+# Not basic Latin, so no "ª" and "µ"; and not the two ligatures that stand for whole phrases of up to 18 characters.
+_LATER_LETTERS = re.compile("[^\\W\\d_\x00-\u02ff\ufdfa\ufdfb]+")
+
+
+def same_letters(text: str) -> str:
+    """One spelling for letters Unicode can write in several ways: "é" as one character or as "e" and an accent, "ﬁ"
+    as a ligature or as "fi". Names must be compared in this form. Signs such as "™" stay what they are."""
+    if text.isascii():
+        return text
+    text = _LATER_LETTERS.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
+    return unicodedata.normalize("NFC", text)
+
+
 def drop_invisible(text: str) -> str:
-    """Remove zero-width and text-direction characters, which can split a number or an address, and shorten
-    very long blank runs."""
-    return shorten_blanks(_INVISIBLE.sub("", text))
+    """The form of a text in which personal details are looked for, and which engines get: without zero-width and
+    text-direction characters, which can split a number, a name or an address; letters in one spelling; and very
+    long blank runs shortened."""
+    return shorten_blanks(same_letters(_INVISIBLE.sub("", text)))
 
 
 def shadow(text: str) -> str:
     """`text` with look-alike characters made plain. Always the same length as `text`."""
     return text.translate(_PLAIN)
+
+
+# ---- names, however they are typed -------------------------------------------------------------------
+# Letters of other alphabets that look like a Latin one, and Latin letters whose stroke is not an accent. Lower case only.
+_LOOKS_LIKE = dict(zip("авекмнорстухіјѕԁһӏԛԝ" "αβεζηικμνορτυχϲ" "øłđðħıŧſɑɡ",
+                       "abekmhopctyxijsdhlqw" "abezhikmnoptyxc" "olddhitsag", strict=True))
+
+
+class _Simple(dict):
+    """Character code -> its simple form, worked out when first needed."""
+
+    def __missing__(self, code: int) -> str:
+        char = chr(code).lower()[0]
+        base, *marks = unicodedata.normalize("NFD", char)
+        if marks and base < "\u0530" and all(map(unicodedata.combining, marks)):      # Latin, Greek and Cyrillic accents
+            char = base
+        self[code] = char = {"ς": "σ", "µ": "m"}.get(char) or _LOOKS_LIKE.get(char, char)
+        return char
+
+
+_SIMPLE = _Simple(_PLAIN)
+
+
+def simple_letters(text: str) -> str:
+    """`text` in lower case, without accents, and with look-alike letters as Latin ones, so "Núñez", "NUNEZ" and a
+    "Nunez" with a Cyrillic "e" are equal. Always the same length as `text`. Only for finding names, never kept."""
+    return text.translate(_SIMPLE)
+
+
+def value_pattern(value: str) -> str:
+    """Finds a name or another identity value in simple_letters(text): as whole words, and also joined or
+    letter-spaced ("jordansynth", "Jordan_Synth", "J o r d a n"). The gate and redaction share it."""
+    words = simple_letters(drop_invisible(value)).split()
+    forms = [r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)"]
+    parts = [letters for letters in (re.sub(r"[\W\d_]", "", w) for w in words) if len(letters) >= 2]
+    if len(parts) >= 2 and len("".join(parts)) >= 6:
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]{0,10}".join(r"[\W_]{0,2}".join(p) for p in parts) + r"(?![^\W\d_])")
+    elif len(words) == 1 and len(words[0]) >= 4 and words[0].isalpha():
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]".join(words[0]) + r"(?![^\W\d_])")
+    return "|".join(forms)
 
 
 # ---- email written to dodge scrapers -----------------------------------------------------------------
@@ -73,6 +128,37 @@ def domain_exempt(match: "re.Match") -> bool:
 
 # ---- social and messaging usernames ------------------------------------------------------------------
 _SKILL_WORDS = {w.lower() for d in (SKILLS, RESUME_SKILLS, CERTIFICATIONS) for k, v in d.items() for w in (k, *v)}
+_TERMS_WITH = {}                                                       # "power" -> {"power bi", ...}
+for _term in _SKILL_WORDS:
+    for _word in re.findall(r"\w+", _term):
+        _TERMS_WITH.setdefault(_word, set()).add(_term)
+_TITLE = r"mr|mrs|ms|miss|mx|dr|prof"
+
+
+def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[["re.Match"], bool]]:
+    """For matches of value_pattern(value) in simple_letters(text): which of them are a skill, not the name? Someone called
+    "Scála" can know Scala. Only for a one-word value that is itself spelled differently from the skill, so that a name is
+    always removed as it is on file. The skill has to be written as in the skill lists, and not next to a title or an
+    initial from `values` ("Z. Scala"); full names are values of their own. None if nothing can be exempt."""
+    word = drop_invisible(value).strip().lower()
+    simple = simple_letters(word)
+    if simple == word or simple not in _TERMS_WITH:
+        return None
+    terms = "|".join(map(re.escape, sorted(_TERMS_WITH[simple], key=len, reverse=True)))
+    in_skill = {i for m in re.finditer(rf"(?<!\w)(?:{terms})(?!\w)", text, re.I) for i in range(*m.span())}
+    full = [re.findall(r"[^\W\d_]+", simple_letters(drop_invisible(v))) for v in values if len(v.split()) > 1]
+    initials = {w[0] for words in full if simple in words for w in words if w != simple}
+    before = re.compile(rf"(?<!\w)(?:{'|'.join([_TITLE, *sorted(initials)])})\.?[ \t]*\Z")
+    after = re.compile(rf",?[ \t]*(?:{'|'.join(sorted(initials))})\.") if initials else None
+
+    def exempt(match: "re.Match") -> bool:
+        start, end = match.span()
+        return (start in in_skill and end - 1 in in_skill
+                and not before.search(match.string, max(0, start - 8), start)
+                and not (after and after.match(match.string, end)))
+    return exempt
+
+
 # Words that follow a platform name when the platform is the SKILL ("GitHub: Actions"), and Java, Python,
 # TypeScript and CSS "@words". Closed lists: anything else after the label is treated as a username.
 _PLATFORM_WORDS = set("""actions copilot enterprise pages workflows administration recruiter ads advertising marketing

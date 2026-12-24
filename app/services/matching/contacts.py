@@ -29,7 +29,7 @@ def _header(resume: Resume) -> str:
 
 
 def _name_parts(resume: Resume) -> List[str]:
-    return [p.lower() for p in re.split(r"[\s,-]+", resume.candidate_name or "") if len(p) >= 3]
+    return [p.lower() for p in re.split(r"[\s,-]+", drop_invisible(resume.candidate_name or "")) if len(p) >= 3]
 
 
 def _mailboxes(resume: Resume, header: str) -> List[str]:

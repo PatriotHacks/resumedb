@@ -333,7 +333,10 @@ Set `RESUMEDB_MATCH_ENGINE_FALLBACK=none` to show an error page instead (HTTP 50
 
 ### 6.0 The sanitised input contract
 
-What `request.job.text` and each candidate's `headline` / `text` have been through:
+What `request.job.text` and each candidate's `headline` / `text` have been through. Text is in Unicode NFC, so `é` is
+one character, and compatibility letters are plain ones, such as the ligature `ﬁ` and full-width `Ａ`. Signs (`™`, `½`, `²`) and two Arabic phrase
+ligatures are left as they are, so don't expect NFKC. Of a very long resume you get about the first 100,000
+characters of text; `skills` and `years_experience` come from the whole resume:
 
 | Removed (pattern based) | Examples |
 |---|---|
@@ -343,7 +346,7 @@ What `request.job.text` and each candidate's `headline` / `text` have been throu
 | Street addresses, PO boxes, postal codes | (resumes also: `Location:` / `City:` lines) |
 | Identification and bank numbers | US SSN format, UK National Insurance, labelled passport / licence / national ID, IBANs, payment card numbers |
 | Lines about birth date, age, gender, nationality and similar | |
-| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again |
+| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again. Names also without accents, joined, reversed, letter-spaced, or with common Cyrillic and Greek look-alike letters. A listed skill spelled almost like the name is kept (Scala for a candidate called "Scála") |
 | Other people's names **only where labelled**, in capitals too | `Name: ...`, `Hiring manager: ...`, `Reports to ...`, `References: ...`, `Dr. ...` |
 
 - **Job text contains no placeholders**: `[redacted]` markers are removed, so you can treat every word as written.
@@ -363,7 +366,9 @@ What `request.job.text` and each candidate's `headline` / `text` have been throu
 
 - One **deadline per search** (`RESUMEDB_MATCH_ENGINE_TIMEOUT`, default 150 s, capped at 600 s; nonsense values use the
   default) is shared by your engine and the fallback. If your engine uses up the time, the fallback gets only what is left:
-  its rules always run (they are local and fast), but it starts no AI call without enough time.
+  its rules always run (they are local and fast), but it starts no AI call without enough time. Redacting the resumes counts
+  too: if the time is up before that is done, the page shows an error and no engine is called. So does reading and validating your
+  answer, which happens in the same thread as `match()`: return plain lists, not objects that compute their items when read.
 - Your `match()` runs in a **daemon thread**. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4, 1 to 64) calls
   can be running at once. When every slot is taken, a new search does not start another thread: it is answered by the
   fallback straight away with the reason `busy`.

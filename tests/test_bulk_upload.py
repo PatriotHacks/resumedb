@@ -322,7 +322,7 @@ def test_admin_single_upload_skips_an_exact_repeat_but_allows_corrections(client
 
 
 def test_single_upload_unexpected_error_is_a_503(uploader, store, monkeypatch):
-    monkeypatch.setattr("app.views.uploader.extract_fields", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr("app.views.uploader.read_document", lambda *a, **k: 1 / 0)
     assert single(uploader, pdf("Ann Fake")).status_code == 503 and uploaded(store) == []
 
 

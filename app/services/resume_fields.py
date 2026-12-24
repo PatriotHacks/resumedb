@@ -10,6 +10,7 @@ Main entry point: `extract_fields(text, headline="", name="")`.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -194,8 +195,9 @@ _US_STATES = {
 _LOCATION_LABEL_RE = re.compile(
     r"^\s*(?:location|address|based in|city)\s*[:\-]\s*(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE)
-# "Austin, TX" (city words in Title Case, then a 2-letter US state code)
-_CITY_STATE_RE = re.compile(r"\b([A-Z][a-zA-Z.']+(?:[ -][A-Z][a-zA-Z.']+){0,3}),\s*([A-Z]{2})\b")
+# "Austin, TX" (city words in Title Case, then a 2-letter US state code). Words have a maximum length: "A.A.A.A."
+# can start a word at every letter, and each start would read the rest of the line.
+_CITY_STATE_RE = re.compile(r"\b([A-Z][a-zA-Z.']{1,40}(?:[ -][A-Z][a-zA-Z.']{1,40}){0,3}),\s*([A-Z]{2})\b")
 # How many lines from the top we look at for an unlabelled "City, ST".
 _HEADER_LINES = 15
 
@@ -343,19 +345,16 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
         if kinds[i]:
             section = kinds[i]
             continue
-        for start, end in _RANGE_RE.findall(line):
+        if has_headings and section != "work":
+            continue                                 # education, projects, skills, ...
+        found = _RANGE_RE.findall(line)
+        # Once per line, not per range: one line can hold thousands of ranges.
+        if not found or _SCHOOL_WORDS.search(line if section == "work" else " ".join(lines[max(0, i - 1):i + 2])):
+            continue
+        for start, end in found:
             start_year = int(start)
             end_year = int(end) if end.isdigit() else now
-            if not (start_year <= end_year <= now):
-                continue
-            nearby = " ".join(lines[max(0, i - 1):i + 2])
-            if section == "work":
-                counted = not _SCHOOL_WORDS.search(line)
-            elif has_headings:
-                counted = False                      # education, projects, skills, ...
-            else:
-                counted = not _SCHOOL_WORDS.search(nearby)
-            if counted:
+            if start_year <= end_year <= now:
                 ranges.append((start_year, end_year))
     return ranges
 
@@ -373,10 +372,15 @@ def find_years_experience(text: str, current_year: Optional[int] = None) -> Opti
     """
     text = text or ""
     explicit = []
+    breaks = [i for i, c in enumerate(text) if c == "\n"]
+    school = {}                                      # (first, last) line of a match -> is school mentioned there?
     for rx in _EXPLICIT_RES:
         for m in rx.finditer(text):
-            line = text[text.rfind("\n", 0, m.start()) + 1:(text.find("\n", m.end()) if "\n" in text[m.end():] else len(text))]
-            if _SCHOOL_WORDS.search(line) or is_negated(text, m.start(), m.end()):
+            lines = first, last = bisect_left(breaks, m.start()), bisect_left(breaks, m.end())
+            if lines not in school:                  # one line can hold thousands of matches
+                school[lines] = bool(_SCHOOL_WORDS.search(
+                    text, breaks[first - 1] + 1 if first else 0, breaks[last] if last < len(breaks) else len(text)))
+            if school[lines] or is_negated(text, m.start(), m.end()):
                 continue
             n = float(m.group(1))
             if 0 < n <= _MAX_YEARS:

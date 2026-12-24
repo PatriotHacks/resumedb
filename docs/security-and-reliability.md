@@ -29,14 +29,26 @@ Section 6.0 of the integration guide lists what is removed and kept.
 
 **Limits.** Redaction is pattern based and **is not anonymisation**. It misses, among others, unlabelled names of other people, less
 common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unusual
-separators and ID formats, unlisted web endings, other alphabets, and details split across lines. Ten plain digits straight after a
+separators and ID formats, unlisted web endings, other alphabets, and details split across lines. The name on file is also recognised without its accents, joined
+or reversed ("JordanSynth", "synth_jordan"), with separated letters, and with the common Cyrillic and Greek look-alike letters. It is missed
+when transliterated ("Mueller" for "Müller"), abbreviated or a nickname, joined to other letters ("JordanSynthCV"), with look-alikes from other
+alphabets or digits for letters, or when the name typed at upload is not the one in the resume. A name that differs from a listed skill
+only by accents or look-alike letters ("Scála" and Scala) doesn't remove the skill. A lone "Scala" stays then, even where it means the person;
+the name as it is on file, the full name, and the surname after a title or an initial are still removed. A name spelled exactly like a skill
+does remove it, and with that skill on the profile the resume is held back from replacement engines. Ten plain digits straight after a
 "Job ID" label are kept. It can also remove harmless text, such as some company domains or "GitHub: Issues and code review".
 
 **Performance.** The patterns run on up to 200,000 characters. Runs of 20 or more blanks are shortened first, because patterns with
 several optional gaps become very slow on long blank runs. Timing tests cover known hostile inputs; they do not prove a bound for
-every input, and redaction has no time limit of its own.
+every input. Only about the first 100,000 characters of a resume (some 30 full pages) are matched, and the result says so; the rest is kept,
+shown and searched as before. Skills and years of experience were read from the whole text at upload, and still count. Preparing one resume takes at most about 0.6 seconds on a development machine. A search stops with an error page
+when its time is up before all resumes are prepared, so hundreds of very long resumes can still keep searches from finishing.
 
-Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`.
+**Instructions in resumes.** Text that reads like instructions to an AI is kept from engines, also over line breaks. This is a list of known
+phrasings, so other wordings get through. Engine output is validated, and a person has to read the result.
+
+Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`, `tests/test_phase8c.py`,
+`tests/test_phase8c_low.py`.
 
 ## Identity, roles and requests
 
@@ -50,17 +62,26 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
 - **Limit: no sign-out revocation.** Contexts are a user and a role, not one sign-in. An unexpired save token, or an old session cookie,
   works again once the same user is back in the same role. Ending that needs a sign-in id from the gateway or sessions kept on the server.
 - **Cookies.** `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
-- **Production guard.** `RESUMEDB_ENV=production` refuses the default `SECRET_KEY`, the mock backend, sample data, a missing identity
+- **Browser headers.** Every page: a Content-Security-Policy with scripts only from the app's own files, no framing unless
+  `RESUMEDB_FRAME_ANCESTORS` names a site, `nosniff`, and a same-origin referrer policy.
+- **Host names.** Preview mode answers only to `localhost` and `127.0.0.1`, so another site can't reach it by pointing its own name here.
+  `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted: set it, or have the gateway check.
+  IPv6 addresses can't be listed.
+- **Production guard.** `RESUMEDB_ENV=production` refuses a default or short `SECRET_KEY`, the mock backend, sample data, a missing identity
   function, disabled CSRF or insecure cookies. Unknown values stop the app.
 
 Code: `app/auth.py`, `app/csrf.py`, `app/__init__.py`.
 Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_phase5b_boundary.py`,
-`tests/test_session_identity.py`.
+`tests/test_session_identity.py`, `tests/test_phase8c_low.py`.
 
 ## Uploads and document viewing
 
 - File type is checked from the bytes. Encrypted, image-only, corrupt and mislabelled files are rejected.
-- Pages, text length, unpacked Word size, compression ratio, zip entries and parsing time are bounded (`app/services/parsing.py`).
+- Pages, text length, unpacked Word size, its XML, compression ratio and zip entries are bounded (`app/services/parsing.py`). Table
+  cells are read once each, so the width a cell claims costs nothing.
+- Text and fields are read in a separate process (`app/services/document_reader.py`) that is stopped at a time or memory limit,
+  whatever it is doing, so one file can't hold up other requests. It gets no keys, and what the PDF library prints about a file is dropped.
+- Text that can't be sent in a page (lone surrogates) is replaced before anything is stored. The mock store mends older records at startup.
 - A failed save leaves no file, record or new person behind. Files without records are never served and are removed at
   startup.
 - PDF.js runs with `isEvalSupported: false`. Word output is cleaned and shown in a sandboxed frame. The detail page has a strict
@@ -79,12 +100,14 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 
 **Limit.** A phone number is read from the resume text, so a shared or referee's number can cause a false warning, and a person with a new
 email and phone number is not recognised. A re-saved copy of the same document has different bytes and is stored as a new version.
-A batch runs inside one request, so it can occupy a worker for about 80 seconds.
+A batch runs inside one request, so it can occupy a worker for about 85 seconds, or 105 when it also has to wait for a reader.
 
-**Limit.** The parsing time limit is checked between pages and paragraphs, so one pathological page can run past it. A hard limit needs a
-worker process.
+**Limit.** At most four files are read at once per server process, and nothing limits how many a person uploads. On Linux the
+system refuses the reader memory over its limit. Lower soft or hard limits the server itself runs under are kept. On macOS the reader checks itself every 20 ms, so a single large allocation can pass the limit
+briefly. On Windows only the time limit applies. In production add a container limit for the server and its readers together.
 
-Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`.
+Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,
+`tests/test_phase8c.py`.
 
 ## Matching engines
 

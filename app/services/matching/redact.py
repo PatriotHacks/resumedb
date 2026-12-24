@@ -20,9 +20,10 @@ from app.data.models import Resume
 
 from .contacts import contact_values, header_names, phone_pattern
 from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_named_person, phone_exempt, postal_exempt,
-                        redact_named_people, shadow)
+                        redact_named_people, shadow, simple_letters, skill_exempt, value_pattern)
 
 REDACTED = "[redacted]"
+MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes a second at most
 
 # Patterns here run on untrusted text of up to 200,000 characters, so none may blow up on it: a match may
 # only START at the beginning of a word run (the lookbehinds), and line rules never skip across lines.
@@ -82,19 +83,22 @@ CONTACT_LABEL_RE = re.compile(
     + r"(?=[^\n]*[\d@])).*$", re.I | re.M)
 
 
-def _redact_literal(text: str, value: str) -> str:
-    """Remove an exact value (case-insensitive, whole-word) if present."""
-    value = (value or "").strip()
+def _redact_literal(text: str, value: str, values: List[str]) -> str:
+    """Remove a value (in any case, whole-word, see value_pattern) if present, but not a skill that is spelled almost like
+    it (see skill_exempt). `values` are all of the candidate's. `text` is a result of drop_invisible()."""
+    value = drop_invisible(value or "").strip()
     if len(value) < 2:
         return text
-    body = r"\s+".join(re.escape(p) for p in value.split())
-    return re.sub(rf"(?<!\w){body}(?!\w)", REDACTED, text, flags=re.I)
+    skill = skill_exempt(value, values, text)
+    # Right after a marker it is the rest of a longer name.
+    exempt = skill and (lambda m: skill(m) and not m.string.endswith(REDACTED + " ", 0, m.start()))
+    return _replace(re.compile(value_pattern(value)), exempt, text, simple_letters)
 
 
-def _replace(rx, exempt, text: str) -> str:
+def _replace(rx, exempt, text: str, view=shadow) -> str:
     """Redact what `rx` finds in the plain-character shadow of `text`, keeping everything else as it was."""
     out, last = [], 0
-    for m in rx.finditer(shadow(text)):
+    for m in rx.finditer(view(text)):
         if not (exempt and exempt(m)):
             out += [text[last:m.start()], REDACTED]
             last = m.end()
@@ -116,8 +120,9 @@ def redact_text(text: str, names: Optional[List[str]] = None,
     text = (HOME_LINE_RE if job else LOCATION_LINE_RE).sub(REDACTED, text)
     text = PROTECTED_LINE_RE.sub(REDACTED, text)
     text = CONTACT_LABEL_RE.sub(REDACTED, text)
+    values = [v for v in [*(names or []), *(literals or [])] if v]
     for value in literals or []:
-        text = _redact_literal(text, value)
+        text = _redact_literal(text, value, values)
     for rx in (STREET_RE, STREET_FIRST_RE, PO_BOX_RE, UNIT_RE):
         text = rx.sub(REDACTED, text)
     text = _replace(POSTAL_RE, postal_exempt, text)
@@ -126,13 +131,13 @@ def redact_text(text: str, names: Optional[List[str]] = None,
     text = _replace(PHONE_RE, phone_exempt, text)
     text = redact_named_people(text, REDACTED)
     for name in names or []:
-        text = _redact_literal(text, name)  # full name first
+        text = _redact_literal(text, name, values)  # full name first
         for part in re.split(r"[\s,]+", name or ""):
             # Each name part on its own (e.g. a surname used later in the text).
             # Hyphenated surnames are also split so "Mbeki" alone is caught.
             for sub in {part, *part.split("-")}:
                 if len(sub) >= 2:
-                    text = _redact_literal(text, sub)
+                    text = _redact_literal(text, sub, values)
     return text
 
 
@@ -170,14 +175,23 @@ def strip_markers(text: str) -> str:
     return "\n".join(out).strip()
 
 
+def _name_orders(resume: Resume) -> List[str]:
+    """Each name of the candidate, then first and last name and neighbouring names in both orders: value_pattern() also
+    finds these joined. The whole name goes first, so that no part of it is left over."""
+    names = [name.split() for name in [resume.candidate_name or ""] + header_names(resume)]
+    pairs = [pair for words in names if len(words) >= 2 for pair in [(words[0], words[-1]), *zip(words, words[1:])]]
+    return list(dict.fromkeys([" ".join(words) for words in names if len(words) >= 2]
+                              + [f"{a} {b}" for pair in pairs for a, b in (pair, pair[::-1])]))
+
+
 def identity_values(resume: Resume) -> List[str]:
     """Strings that identify this candidate: full name and its parts, email,
-    phone, the location with its parts, and contact values found in the resume's header."""
+    phone, the location with its parts, and contact values found in the resume's header; spelled as in the text."""
     values = [resume.candidate_name, resume.email, resume.phone, resume.location]
-    values += contact_values(resume) + header_names(resume)
+    values += contact_values(resume) + header_names(resume) + _name_orders(resume)
     values += re.split(r"[\s,]+", resume.candidate_name or "")
     values += [p for p in (resume.location or "").split(",")]
-    return [v.strip() for v in values if v and len(v.strip()) >= 3]
+    return [v for v in (drop_invisible(v or "").strip() for v in values) if len(v) >= 3]
 
 
 def privacy_findings(text: str, identities: Optional[List[str]] = None, job: bool = False) -> List[str]:
@@ -195,11 +209,24 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
             found.append(label)
     if has_named_person(text):
         found.append("named person")
+    simple = simple_letters(text)
     for value in identities or []:
-        body = r"\s+".join(re.escape(p) for p in value.split())
-        if re.search(rf"(?<!\w){body}(?!\w)", text, re.I) and "name or contact value" not in found:
+        exempt = skill_exempt(value, identities, text)
+        if any(not (exempt and exempt(m)) for m in re.finditer(value_pattern(value), simple)):
             found.append("name or contact value")
+            break
     return found
+
+
+def matched_part(text: str) -> str:
+    """The part of a resume's text that is matched: up to MAX_MATCH_CHARS, without a line or word cut in half."""
+    part = drop_invisible((text or "")[:MAX_MATCH_CHARS])                   # which can also make it longer
+    if len(text or "") <= MAX_MATCH_CHARS and len(part) <= MAX_MATCH_CHARS:
+        return part
+    part = part[:MAX_MATCH_CHARS]
+    # Half a phone number is not recognised, so end with a whole line, or in a very long line with a whole word.
+    ends = [end for end in (part.rfind(blank, len(part) - 1000) for blank in "\n ") if end >= 0]
+    return part[:ends[0]] if ends else part           # no blanks at all, as in Chinese or Japanese
 
 
 def _redact_for(resume: Resume, text: str) -> str:
@@ -213,7 +240,7 @@ def _redact_for(resume: Resume, text: str) -> str:
     if phones is not None:
         text = _replace(phones, None, text)
     return redact_text(text, names=[resume.candidate_name] + header_names(resume),
-                       literals=literals + contact_values(resume))
+                       literals=literals + contact_values(resume) + _name_orders(resume))
 
 
 def redact_resume(resume: Resume) -> str:

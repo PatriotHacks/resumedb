@@ -5,6 +5,9 @@ bounded (see ParseLimits): the type is checked from the file's own bytes, not
 just its name; page count, expanded size, extracted text and processing time
 are capped; and encrypted or unreadable files are rejected with a clear
 message. A rejected file leaves nothing behind (the caller stores nothing).
+
+The checks here run between steps, so one slow step can overrun them. The website
+therefore calls this through document_reader.py, which runs it in a process it can stop.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass
+
+from app.validation import valid_unicode
 
 ALLOWED_EXTENSIONS = {".pdf": "pdf", ".docx": "docx", ".txt": "text"}
 CONTENT_TYPES = {
@@ -33,13 +38,16 @@ class UnsupportedFile(ValueError):
 class ParseLimits:
     """Resource caps for reading one uploaded document. Override per app with
     config keys PARSE_MAX_PAGES, PARSE_MAX_TEXT_CHARS, PARSE_MAX_SECONDS,
-    PARSE_MAX_UNCOMPRESSED_BYTES (DOCX), PARSE_MAX_ZIP_ENTRIES."""
+    PARSE_MAX_UNCOMPRESSED_BYTES (DOCX), PARSE_MAX_XML_BYTES (DOCX),
+    PARSE_MAX_ZIP_ENTRIES, PARSE_MAX_MEMORY_BYTES."""
     max_pages: int = 60                       # a resume is a few pages; this is generous
     max_text_chars: int = 400_000
     max_seconds: float = 20.0                 # checked between pages / paragraphs
     max_uncompressed_bytes: int = 60 * 1024 * 1024   # whole .docx once unzipped
+    max_xml_bytes: int = 5 * 1024 * 1024      # its XML parts alone: they take some 60 times their size in memory
     max_zip_entries: int = 3000
     max_compression_ratio: int = 200          # one entry larger than this ratio looks like a zip bomb
+    max_memory_bytes: int = 512 * 1024 * 1024 # of the reader process (document_reader.py)
 
     @classmethod
     def from_config(cls, config) -> "ParseLimits":
@@ -49,7 +57,9 @@ class ParseLimits:
             max_text_chars=int(config.get("PARSE_MAX_TEXT_CHARS", base.max_text_chars)),
             max_seconds=float(config.get("PARSE_MAX_SECONDS", base.max_seconds)),
             max_uncompressed_bytes=int(config.get("PARSE_MAX_UNCOMPRESSED_BYTES", base.max_uncompressed_bytes)),
+            max_xml_bytes=int(config.get("PARSE_MAX_XML_BYTES", base.max_xml_bytes)),
             max_zip_entries=int(config.get("PARSE_MAX_ZIP_ENTRIES", base.max_zip_entries)),
+            max_memory_bytes=int(config.get("PARSE_MAX_MEMORY_BYTES", base.max_memory_bytes)),
         )
 
 
@@ -76,6 +86,24 @@ class _Deadline:
             raise UnsupportedFile("This file took too long to read, so it was rejected. Please upload a simpler file.")
 
 
+class _TextLimit:
+    """Counts the text that will be returned while it is read. extract_text() strips blanks from both ends, and Word
+    ends every table with an empty paragraph, so blanks count only once there is other text on both sides."""
+
+    def __init__(self, limit: int, kind: str):
+        self._limit, self._kind, self._total, self._blanks = limit, kind, 0, 0
+
+    def add(self, text: str) -> None:
+        body = text.rstrip()
+        if body:
+            self._total += self._blanks + len(body) if self._total else len(body.lstrip())
+            self._blanks = len(text) - len(body)
+        else:
+            self._blanks += len(text)
+        if max(self._total, self._blanks) > self._limit:
+            raise UnsupportedFile(f"This {self._kind} contains too much text to process.")
+
+
 def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     if b"%PDF-" not in data[:1024]:
         raise UnsupportedFile("This file isn't a PDF, even though its name says so.")
@@ -86,15 +114,19 @@ def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     pages = len(reader.pages)
     if pages > limits.max_pages:
         raise UnsupportedFile(f"This PDF has {pages} pages; the limit is {limits.max_pages}.")
-    parts, total = [], 0
+    parts, length = [], _TextLimit(limits.max_text_chars, "PDF")
     for page in reader.pages:
         deadline.check()
         chunk = page.extract_text() or ""
-        total += len(chunk)
-        if total > limits.max_text_chars:
-            raise UnsupportedFile("This PDF contains too much text to process.")
+        length.add("\n" + chunk if parts else chunk)
         parts.append(chunk)
     return "\n".join(parts)
+
+
+def _looks_like_xml(head: bytes) -> bool:
+    """Judged by content: a part's name doesn't decide whether it is parsed as XML. Anything doubtful counts."""
+    head = head.replace(b"\x00", b"").lstrip(b"\xef\xbb\xbf\xfe\xff \t\r\n")          # UTF-16, byte order marks, blanks
+    return not head or head.startswith((b"<", b"\x4c\x6f\xa7\x94"))                  # the latter is EBCDIC
 
 
 def _check_docx_zip(data: bytes, limits: ParseLimits) -> None:
@@ -119,27 +151,36 @@ def _check_docx_zip(data: bytes, limits: ParseLimits) -> None:
                 raise UnsupportedFile("This Word file expands abnormally and was rejected.")
         if total > limits.max_uncompressed_bytes:
             raise UnsupportedFile("This Word file is too large once unpacked.")
+        if total > limits.max_xml_bytes:
+            xml = 0
+            for info in infos:
+                with zf.open(info) as part:
+                    xml += info.file_size if _looks_like_xml(part.read(64)) else 0
+            if xml > limits.max_xml_bytes:
+                raise UnsupportedFile("This Word file is too complex to process. Please save it as a PDF and upload that.")
 
 
 def _read_docx(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     _check_docx_zip(data, limits)
     import docx
+    from docx.table import _Cell
     doc = docx.Document(io.BytesIO(data))
-    parts, total = [], 0
-    for paragraph in doc.paragraphs:
+    parts, length = [], _TextLimit(limits.max_text_chars, "Word file")
+
+    def read(item, separator: str) -> str:
         deadline.check()
-        parts.append(paragraph.text)
-        total += len(paragraph.text)
-        if total > limits.max_text_chars:
-            raise UnsupportedFile("This Word file contains too much text to process.")
+        text = item.text
+        length.add(separator + text)
+        return text
+
+    for paragraph in doc.paragraphs:
+        parts.append(read(paragraph, "\n" if parts else ""))
     for table in doc.tables:
         for row in table.rows:
-            deadline.check()
-            line = " | ".join(cell.text for cell in row.cells)
-            parts.append(line)
-            total += len(line)
-            if total > limits.max_text_chars:
-                raise UnsupportedFile("This Word file contains too much text to process.")
+            # The cells really in the file, each once. row.cells repeats a merged cell for every column it says it
+            # spans, and that number is up to the file.
+            length.add("\n" if parts else "")
+            parts.append(" | ".join([read(_Cell(tc, table), " | " if i else "") for i, tc in enumerate(row._tr.tc_lst)]))
     return "\n".join(parts)
 
 
@@ -168,11 +209,12 @@ def extract_text(filename: str, data: bytes, limits: ParseLimits = None, allowed
             text = _read_docx(data, limits, deadline)
         else:
             text = _read_text(data, limits)
-    except UnsupportedFile:
+    except (UnsupportedFile, MemoryError):            # out of memory says nothing about the file being corrupt
         raise
     except Exception as exc:  # corrupt / not really that type
         raise UnsupportedFile(f"Couldn't read this {kind.upper()} file.") from exc
-    text = text.replace("\x00", "").strip()
+    deadline.check()                              # the last page or cell can be the slow one
+    text = valid_unicode(text).replace("\x00", "").strip()
     if not text:
         raise UnsupportedFile("No text found in the file. Scanned image PDFs aren't supported yet.")
     return text

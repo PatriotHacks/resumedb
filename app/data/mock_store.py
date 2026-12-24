@@ -14,7 +14,7 @@ import threading
 from dataclasses import asdict
 from typing import Dict, List, Optional, Tuple
 
-from app.validation import MAX_SHORTLIST, MAX_TAGS
+from app.validation import MAX_SHORTLIST, MAX_TAGS, valid_unicode
 
 from .interface import DataStore, DuplicateFile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
 from .models import (ASSESSMENTS, Feedback, Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
@@ -33,6 +33,7 @@ class MockStore(DataStore):
             if seed:
                 from app.seed import seed_store
                 seed_store(self)
+        self._repair_text()
         self.purge_orphans()
         self._hash_older_files()
 
@@ -56,6 +57,15 @@ class MockStore(DataStore):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(db, f, indent=2)
             os.replace(tmp, self.db_path)
+
+    def _repair_text(self) -> None:
+        """Mend text stored before extraction replaced lone surrogates: one such record broke every page that
+        listed it. Runs at startup, so it needs no page to work; does nothing once all is well."""
+        with self._lock:
+            stored = json.dumps(self._read(), ensure_ascii=False)
+            mended = valid_unicode(stored)
+            if mended != stored:
+                self._write(json.loads(mended))
 
     # ---- people ---------------------------------------------------------
     def list_people(self) -> List[Person]:

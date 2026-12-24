@@ -18,8 +18,9 @@ from app.auth import context, current_author, require_role
 from app.data import FeedbackChanged, NotFound, ResultDeleted, get_store
 from app.data.models import ASSESSMENTS, Role, SavedCandidate, SavedJob, SavedMatch
 from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
-from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, job_title_error
-from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
+from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, filename_error, job_title_error
+from app.services.document_reader import ReaderFailed, read_document
+from app.services.parsing import ParseLimits, UnsupportedFile
 
 bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
 
@@ -65,10 +66,15 @@ def index():
         parts = [job_text] if job_text else []
         if upload and upload.filename:
             try:
-                parts.append(extract_text(upload.filename, upload.read(),
-                                          limits=ParseLimits.from_config(current_app.config)))
+                if filename_error(upload.filename):
+                    raise UnsupportedFile(filename_error(upload.filename))
+                parts.append(read_document(upload.filename, upload.read(),
+                                           ParseLimits.from_config(current_app.config))[0])
             except UnsupportedFile as exc:
                 error, status = str(exc), 400
+            except (ReaderFailed, OSError):               # OSError: no process could be started
+                error, status = ("The file couldn't be read because of a problem on our side. Your job description is "
+                                 "kept below; please try again in a moment."), 503
         if not error:
             full_text = "\n\n".join(parts)
             # Validate what will actually be matched (after links and citation markers are
