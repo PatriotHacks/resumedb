@@ -4,7 +4,7 @@ The website never trusts an engine: ids must be ones it sent, each at most once;
 be finite numbers from 0 to 100; reasons must be well-formed; and the order must match the
 scores (unless the engine says `ranking="as_given"`). Anything else raises EngineOutputError and
 the website falls back (or shows an error, depending on MATCH_ENGINE_FALLBACK).
-Text fields are length-limited and stripped of control characters. The website HTML-escapes
+Text fields are length-limited, stripped of control characters and free of lone surrogates. The website HTML-escapes
 everything it shows, so engines should return plain text.
 """
 from __future__ import annotations
@@ -13,6 +13,8 @@ import math
 import numbers
 import re
 from typing import List, Optional
+
+from app.validation import valid_unicode
 
 from .errors import EngineOutputError
 from .types import CandidateInput, CandidateResult, Criterion, EngineResponse, JobInput, MatchReason, MatchRequest
@@ -37,7 +39,7 @@ def clean_text(value, limit: int, what: str) -> str:
         return ""
     if not isinstance(value, str):
         raise EngineOutputError(f"{what} must be text, not {type(value).__name__}")
-    value = _CONTROL.sub(" ", value).strip()
+    value = valid_unicode(_CONTROL.sub(" ", value)).strip()
     return value[:limit]
 
 

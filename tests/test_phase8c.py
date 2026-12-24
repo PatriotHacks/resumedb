@@ -15,7 +15,7 @@ import pytest
 
 from app import create_app
 from app.data.models import Resume, StoredFile
-from app.matching_engine import EngineResponse, MatchEngine
+from app.matching_engine import CandidateResult, EngineResponse, MatchEngine
 from app.services import document_reader, resume_fields
 from app.services.document_reader import ReaderFailed, read_document
 from app.services.matching import EngineFailure, match_job, pipeline
@@ -99,6 +99,20 @@ def test_records_stored_with_broken_text_are_mended_at_startup(tmp_path):
     before = os.stat(store.db_path).st_mtime_ns
     create_app(config)                                   # nothing left to mend, nothing written
     assert os.stat(store.db_path).st_mtime_ns == before
+
+
+def test_text_from_an_engine_is_mended_too(app, client, monkeypatch):
+    class Broken(MatchEngine):
+        engine_id, display_name, version, external = "broken", "Broken text", "1", False
+
+        def match(self, request):
+            return EngineResponse(results=[CandidateResult(request.candidates[0].candidate_id, 50.0, note=f"Note {LONE}")],
+                                  summary=f"Summary {LONE}")
+    monkeypatch.setattr(pipeline, "load_engine", lambda *a, **k: Broken())
+    as_role(client, "recruiter")
+    r = client.post("/recruiter/match/", data={"job_text": "Python developer required"})
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and f"Summary {MENDED}" in page and f"Note {MENDED}" in page
 
 
 # ---- H2: Word files ---------------------------------------------------------------------------------------------
