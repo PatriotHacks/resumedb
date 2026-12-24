@@ -26,6 +26,7 @@ resumes are used" in the [README](README.md).
 | 7A | Saved jobs, matching history saved on request, erasure of deleted resumes from saved results | `54fb278`, `72a5b6c`, `3f930df` |
 | 7B | Recruiter feedback on saved results, descriptive analytics | `6ff8d37`, `dd6d813` |
 | 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
+| Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7` |
 
 ## Upcoming
 
