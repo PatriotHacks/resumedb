@@ -13,7 +13,7 @@ import pytest
 
 from app import create_app, processes
 from app.data.models import Resume
-from app.matching_engine import process
+from app.matching_engine import process, registry
 from app.services.matching import match_job, pipeline, running_engine_calls
 from tests.engines import SkillCountEngine, make
 
@@ -189,13 +189,15 @@ def test_the_process_ends_with_the_website():
     assert eventually(lambda: not alive(done.stdout))
 
 
-def test_creating_an_engine_object_is_limited_too(monkeypatch):
+@pytest.mark.parametrize("registered", [False, True])
+def test_creating_an_engine_object_is_limited_too(monkeypatch, registered):
     class Slow(SkillCountEngine):
         def __init__(self):
             time.sleep(1.5)
+    monkeypatch.setitem(registry._REGISTRY, "slow-to-start", Slow)
     monkeypatch.setenv("RESUMEDB_MATCH_ENGINE_TIMEOUT", "0.3")
     start = time.monotonic()
-    assert match_job(JOB, PEOPLE, engine=Slow).engine_error["code"] == "timeout"
+    assert match_job(JOB, PEOPLE, engine="slow-to-start" if registered else Slow).engine_error["code"] == "timeout"
     assert time.monotonic() - start < 1.2 and eventually(lambda: running_engine_calls() == 0)
 
 

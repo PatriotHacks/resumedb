@@ -51,7 +51,7 @@ from app.matching_engine import (CandidateInput, EngineResponse, JobInput, Match
                                  MatchEngineError, MatchRequest, load_engine, validate_response)
 from app.matching_engine.errors import ERROR_TEXT, without_engine_text
 from app.matching_engine.process import SECRETS, RemoteEngine
-from app.matching_engine.registry import EngineInfo, engine_info, is_module_spec, is_reserved_label
+from app.matching_engine.registry import EngineInfo, engine_info, is_module_spec, is_registered, is_reserved_label
 from app.matching_engine.validation import MAX_JOB_CHARS, read_response, validate_request
 
 from . import ai
@@ -102,7 +102,8 @@ def _load(spec, deadline: float) -> tuple:
         except BaseException:
             engine.close()
             raise
-    if isinstance(spec, (str, MatchEngine)) or hasattr(spec, "match") and not isinstance(spec, type):
+    if isinstance(spec, MatchEngine) or isinstance(spec, str) and not is_registered(spec) or (
+            hasattr(spec, "match") and not isinstance(spec, type)):
         engine = load_engine(spec, check=False)                # the website's own, or an object the app was given
     else:
         engine = _call(lambda: load_engine(spec, check=False), deadline - time.monotonic(), "unconfigured")

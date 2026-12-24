@@ -4,7 +4,8 @@ Setting (app.config["MATCH_ENGINE"] or the RESUMEDB_MATCH_ENGINE environment var
     "builtin"                      the existing rules + AI matcher (default)
     "template"                     the placeholder engine in template_engine.py
     "package.module:Name"          your engine: a MatchEngine subclass, an instance, or a
-                                   zero-argument function that returns an instance
+                                   zero-argument function that returns an instance. The website runs it in a
+                                   process of its own (process.py)
     a MatchEngine instance         (app.config only; used by tests)
 Engines registered with `register_engine()` can be selected by their short name.
 """
@@ -92,9 +93,14 @@ def check_engine(engine) -> MatchEngine:
     return engine
 
 
+def is_registered(spec) -> bool:
+    """True for the short name of an engine that register_engine() made known."""
+    return isinstance(spec, str) and spec.strip() in _REGISTRY
+
+
 def is_module_spec(spec) -> bool:
     """True for "package.module:Name", unless that is the short name of a registered engine."""
-    return isinstance(spec, str) and ":" in spec and spec.strip() not in _REGISTRY
+    return isinstance(spec, str) and ":" in spec and not is_registered(spec)
 
 
 def _build(obj, check: bool = True) -> MatchEngine:
