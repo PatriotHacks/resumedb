@@ -34,6 +34,7 @@ separate process or service if hard cancellation is needed (docs/matcher-integra
 from __future__ import annotations
 
 import copy
+import hashlib
 import logging
 import math
 import os
@@ -41,7 +42,7 @@ import threading
 import time
 import traceback
 from dataclasses import replace
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 from flask import current_app, has_app_context
 
@@ -56,8 +57,8 @@ from app.matching_engine.validation import MAX_JOB_CHARS, validate_request
 
 from . import ai
 from .builtin_engine import BuiltinEngine, ai_notice
-from .redact import (MAX_MATCH_CHARS, CandidateProfile, build_profile, compact_redacted, identity_values, matched_part,
-                     privacy_findings, redact_text, strip_markers)
+from .redact import (MAX_MATCH_CHARS, REDACTED, CandidateProfile, build_profile, compact_redacted, identity_values, matched_part,
+                     own_skills, privacy_findings, redact_text, strip_markers)
 from .report import MatchReport, ScoreTier, Withheld
 from .requirements import extract_requirements, prepare_job_text
 from .safety import looks_like_instructions
@@ -257,9 +258,61 @@ def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse
         raise EngineFailure(ERROR_TEXT["engine_failed"], "engine_failed") from None
 
 
+class _Prepared(NamedTuple):
+    """A resume that is ready for an engine. Its fields as uploaded are not kept, only a fingerprint of them."""
+    made_from: bytes
+    profile: CandidateProfile
+    withheld: Optional[str]
+
+
+# Redacting a resume costs far more than scoring it and gives the same result until the resume changes, so it is kept: redacted
+# text only, in this process's memory, for resumes that exist. shortcut: the first resumes up to this many characters are
+# kept (some 5,000 ordinary ones), so a larger library prepares the rest again for every search.
+KEEP_PREPARED_CHARS = 20_000_000
+_prepared: Dict[str, _Prepared] = {}
+_prepared_chars = 0
+_prepared_lock = threading.Lock()
+
+
+def _keep_prepared(resume_id: str, made: Optional[_Prepared]) -> None:
+    """Keep `made` for this resume if there is room, in place of what was kept before. None only drops that."""
+    global _prepared_chars
+    with _prepared_lock:
+        old = _prepared.pop(resume_id, None)
+        _prepared_chars -= len(old.profile.text) if old else 0
+        if made and _prepared_chars + len(made.profile.text) <= KEEP_PREPARED_CHARS:
+            _prepared[resume_id] = made
+            _prepared_chars += len(made.profile.text)
+
+
+def forget_prepared(resume_id: Optional[str] = None) -> None:
+    """Drop what is kept of a deleted resume, or of all. (Another server process drops it at its next search.)"""
+    for rid in [resume_id] if resume_id else list(_prepared):
+        _keep_prepared(rid, None)
+
+
+def _prepare_one(r: Resume) -> _Prepared:
+    fields = (r.candidate_name, r.email, r.phone, r.location, r.headline, r.skills, r.years_experience, r.text)
+    made_from = hashlib.sha256(repr(fields).encode("utf-8", "backslashreplace")).digest()
+    kept = _prepared.get(r.id)
+    if kept is not None and kept.made_from == made_from:
+        return kept
+    part = replace(r, text=matched_part(r.text))
+    p = build_profile(part)
+    if len(r.text or "") > MAX_MATCH_CHARS:
+        p.skills = own_skills(r)                              # a skill can be named after the part that is matched
+    # A line each: "R", "Scala" is not "R. Scala". Words of the skill lists tell nothing about a person.
+    text = "\n".join([p.headline, p.text, *(s for s in p.skills if not is_known_skill(s))])
+    why = "instructions" if looks_like_instructions(text) else "personal" if privacy_findings(text, identity_values(part)) else None
+    made = _Prepared(made_from, p, why)
+    _keep_prepared(r.id, made)
+    return made
+
+
 def _prepare(resumes: List[Resume], deadline: float):
     """(redacted profiles by resume id, resume id -> why it must not be handed to an engine: privacy gate and
-    instruction check). Raises EngineFailure once the search's time is up: long resumes take up to a second each."""
+    instruction check). Raises EngineFailure once the search's time is up: a long resume takes up to a second the first
+    time. What was prepared by then is kept, so a second try gets further."""
     profiles: Dict[str, CandidateProfile] = {}
     withheld = {}
 
@@ -268,24 +321,28 @@ def _prepare(resumes: List[Resume], deadline: float):
             safelog.event("match_preparation_timeout", prepared=len(profiles), candidates=len(resumes))
             raise EngineFailure("preparing the resumes took too long", "timeout")
 
+    for deleted in set(_prepared) - {r.id for r in resumes}:
+        forget_prepared(deleted)
     for r in resumes:
         check_time()
-        r = replace(r, text=matched_part(r.text))
-        p = profiles[r.id] = build_profile(r)
-        # A line each: "R", "Scala" is not "R. Scala". Words of the skill lists tell nothing about a person.
-        text = "\n".join([p.headline, p.text, *(s for s in p.skills if not is_known_skill(s))])
-        if looks_like_instructions(text):
-            withheld[r.id] = "instructions"
-        elif privacy_findings(text, identity_values(r)):
-            withheld[r.id] = "personal"
+        made = _prepare_one(r)
+        profiles[r.id] = made.profile
+        if made.withheld:
+            withheld[r.id] = made.withheld
     check_time()                                      # the last one can be the slow one
     return profiles, withheld
 
 
 def sanitise_job_text(job_text: str):
     """(redacted job text, what is still detected as personal after redaction). Shared by every engine."""
-    clean = compact_redacted(strip_markers(redact_text(job_text, job=True)))
-    return clean, privacy_findings(clean, job=True)
+    return _sanitise_job(job_text)[:2]
+
+
+def _sanitise_job(job_text: str):
+    """The same, and whether anything was redacted."""
+    redacted = redact_text(job_text, job=True)
+    clean = compact_redacted(strip_markers(redacted))
+    return clean, privacy_findings(clean, job=True), redacted.count(REDACTED) > job_text.count(REDACTED)
 
 
 LONG_RESUME_NOTE = (f"The text of this resume is very long, so only about its first {MAX_MATCH_CHARS:,} characters were matched. "
@@ -302,8 +359,7 @@ JOB_WITHHELD_NOTE = ("The job description still looked like it contained persona
 
 
 def _run(job_text, resumes, top_n, engine, info, engine_error, deadline) -> MatchReport:
-    safe_job, job_findings = sanitise_job_text(job_text)
-    job_redacted = redact_text(job_text, job=True).count("[redacted]") > job_text.count("[redacted]")
+    safe_job, job_findings, job_redacted = _sanitise_job(job_text)
     if not safe_job.strip():
         raise ValueError("Please paste a job description or upload a file.")
     profiles, withheld = _prepare(resumes, deadline)

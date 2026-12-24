@@ -4,6 +4,7 @@ import pytest
 
 from app import create_app
 from app.data import get_store
+from app.services.matching import forget_prepared
 
 
 @pytest.fixture(autouse=True)
@@ -20,6 +21,12 @@ def _ai_switch_opted_in(monkeypatch, request):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "ai_default: run with RESUMEDB_AI_ENABLED unset (the fail-closed default)")
+
+
+@pytest.fixture(autouse=True)
+def _nothing_prepared():
+    """Tests reuse resume ids, and some replace the redaction."""
+    forget_prepared()
 
 
 @pytest.fixture

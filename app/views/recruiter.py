@@ -19,6 +19,7 @@ from app.auth import current_author, require_role
 from app.data import NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.duplicates import is_version_of, possible_duplicates
+from app.services.matching import forget_prepared
 from app.services.matching.text import skill_aliases
 from app.services.resume_fields import find_education
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
@@ -253,6 +254,7 @@ def resume_delete(resume_id):
     store = get_store()
     try:
         store.delete_resume(resume_id)
+        forget_prepared(resume_id)
     except NotFound:
         abort(404)
     flash("Deleted the resume.", "success")

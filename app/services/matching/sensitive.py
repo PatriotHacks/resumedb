@@ -328,7 +328,7 @@ _IBAN_LENGTHS = {
     "NO": 15, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "SA": 24, "SC": 31, "SE": 24,
     "SI": 19, "SK": 24, "SM": 27, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24,
     "XK": 20}
-IBAN_RE = re.compile(r"\b(?:" + "|".join(
+IBAN_RE = re.compile(r"\b(?=[A-Z]{2}[ -]?\d{2})(?:" + "|".join(
     rf"{cc}[ -]?\d{{2}}(?:[ .-]?[A-Z0-9]){{{n - 4}}}" for cc, n in _IBAN_LENGTHS.items()) + r")(?![A-Z0-9])", re.I)
 # After the word IBAN the length isn't checked, so a mistyped or shortened one goes too.
 LABELLED_IBAN_RE = re.compile(r"\b(?i:iban)\b[ \t]*(?i:no\.?|number|code)?[ \t]*[:#=-]?[ \t]*"
