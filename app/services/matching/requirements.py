@@ -483,7 +483,8 @@ _NOT_A_WAIVER = r"(?:(?:doubt|question|matter|problem|limit)\b|(?:less|fewer|mor
 _LINKS_CLAUSE = r"(?:which|meaning|so|hence|thus|therefore|then|because|since|although|though|while|whereas|where|however|instead)\b"
 _NEW_CLAUSE = rf"(?:{_LINKS_CLAUSE}|(?:just|only|we|you|they|there|this|that)\b)"
 # Not "Python with no supervision is essential", "(in no particular order) are essential" or "no other essential skills".
-_NO = rf"(?<!\bwith )(?<!\bto )(?<!\bin )(?<!\bunder )\bno\s+(?!{_NOT_A_WAIVER})(?:(?!{_LINKS_CLAUSE}){_LISTED}){{1,20}}?"
+# "no no no ..." starts at its last "no": trying each one is slow.
+_NO = rf"(?<!\bwith )(?<!\bto )(?<!\bin )(?<!\bunder )\bno\s+(?!no\s|{_NOT_A_WAIVER})(?:(?!{_LINKS_CLAUSE}){_LISTED}){{1,20}}?"
 _NOT_IS = r"(?<!\bis )(?<!\bare )"
 _WAIVER = re.compile(
     rf"(?:\bnot|n['’]t)\s+{_ASKED}{_LINKED}|\bneither\s+{_LISTED}{{0,20}}?{_ASKED}{_LINKED}|\bunnecessary\b|"

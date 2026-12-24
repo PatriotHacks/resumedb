@@ -211,6 +211,8 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
     ("Python required; there is no Docker, Kubernetes or Terraform skill that is mandatory", ["Python"]),
     ("Python required; Docker is no longer mandatory", ["Python"]),
     ("Python 3, SQL, neither of these skills is required", []),
+    ("Python required; no SQL access with no Kubernetes access is expected", ["Python"]),
+    ("Python required; no Docker or no Kubernetes is mandatory", ["Python"]),
     ("Python required; no Docker training, degree or certification is required", ["Python"]),
 ])
 def test_a_waiver_covers_only_what_it_names(line, must):
