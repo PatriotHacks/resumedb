@@ -213,8 +213,9 @@ def matched_part(text: str) -> str:
     if len(text or "") <= MAX_MATCH_CHARS and len(part) <= MAX_MATCH_CHARS:
         return part
     part = part[:MAX_MATCH_CHARS]
-    end = part.rfind("\n", len(part) - 1000)          # half a phone number is not recognised, so end with a whole line
-    return part[:end if end >= 0 else max(part.rfind(" "), 0)]               # or, in a very long line, a whole word
+    # Half a phone number is not recognised, so end with a whole line, or in a very long line with a whole word.
+    ends = [end for end in (part.rfind(blank, len(part) - 1000) for blank in "\n ") if end >= 0]
+    return part[:ends[0]] if ends else part           # no blanks at all, as in Chinese or Japanese
 
 
 def _redact_for(resume: Resume, text: str) -> str:

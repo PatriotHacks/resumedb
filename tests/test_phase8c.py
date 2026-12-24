@@ -425,14 +425,15 @@ def test_the_matched_part_is_never_longer_than_the_limit(text):
     assert len(part) <= MAX_MATCH_CHARS and not part.endswith("wor") and drop_invisible(part) == part
 
 
-def test_a_heading_above_one_very_long_line_is_not_all_that_is_matched():
-    assert len(matched_part("Python\n" + "word " * 40_000)) > MAX_MATCH_CHARS - 1000
+@pytest.mark.parametrize("line", ["word " * 40_000, "\u540d\u524d" * 80_000])                     # the second has no blanks
+def test_a_heading_above_one_very_long_line_is_not_all_that_is_matched(line):
+    assert len(matched_part("Python\n" + line)) > MAX_MATCH_CHARS - 1010
 
 
 @pytest.mark.parametrize("piece", ["1 ", "J o ", "A.", "12 Aa ", "jo", "a@", "\ufdfa"])
 def test_one_resume_can_not_take_long_to_prepare(piece):
     resume = Resume(candidate_name="Jo Synth", location="Austin, TX", text="Python\n" + (piece * 400_000)[:400_000])
-    assert len(matched_part(resume.text)) > MAX_MATCH_CHARS / 2 or " " not in piece       # so it is measured on a full part
+    assert len(matched_part(resume.text)) > MAX_MATCH_CHARS - 1010                         # so it is measured on a full part
     assert seconds(lambda: pipeline._prepare([resume], time.monotonic() + 60)) < 4
 
 
