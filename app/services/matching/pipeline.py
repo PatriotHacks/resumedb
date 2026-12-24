@@ -62,6 +62,7 @@ from .report import MatchReport, ScoreTier, Withheld
 from .requirements import extract_requirements, prepare_job_text
 from .safety import looks_like_instructions
 from .scoring import CandidateMatch, Reason, rank_key, score_candidate, whole_score
+from .sensitive import is_known_skill
 
 BUILTIN_INFO = EngineInfo("builtin", BuiltinEngine.display_name, BuiltinEngine.version, False)
 DEFAULT_TIMEOUT_SECONDS = 150.0
@@ -271,7 +272,8 @@ def _prepare(resumes: List[Resume], deadline: float):
         check_time()
         r = replace(r, text=matched_part(r.text))
         p = profiles[r.id] = build_profile(r)
-        text = "\n".join([p.headline, p.text, *p.skills])           # a line each: "R", "Scala" is not "R. Scala"
+        # A line each: "R", "Scala" is not "R. Scala". Words of the skill lists tell nothing about a person.
+        text = "\n".join([p.headline, p.text, *(s for s in p.skills if not is_known_skill(s))])
         if looks_like_instructions(text):
             withheld[r.id] = "instructions"
         elif privacy_findings(text, identity_values(r)):

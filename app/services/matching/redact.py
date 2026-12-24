@@ -23,6 +23,7 @@ from .contacts import contact_values, header_names, phone_pattern
 from .line_breaks import split_details
 from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_named_person, phone_exempt, postal_exempt,
                         redact_named_people, shadow, simple_letters, skill_exempt, value_pattern)
+from .text import find_any, skill_aliases
 
 REDACTED = "[redacted]"
 MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes a second at most
@@ -149,6 +150,11 @@ def _merged(spans) -> List[Tuple[int, int]]:
     return out
 
 
+def _name_parts(name: Optional[str]) -> List[str]:
+    """Each part of a name on its own (e.g. a surname used later in the text), and both halves of a hyphenated one."""
+    return [sub for part in re.split(r"[\s,]+", name or "") for sub in dict.fromkeys([part, *part.split("-")])]
+
+
 def redact_text(text: str, names: Optional[List[str]] = None, literals: Optional[List[str]] = None, job: bool = False,
                 phones: Optional["re.Pattern"] = None) -> str:
     """Generic redaction: emails, URLs, phones, street addresses and postal codes,
@@ -158,10 +164,7 @@ def redact_text(text: str, names: Optional[List[str]] = None, literals: Optional
     does not guarantee anonymity. `job=True` for job descriptions, `phones` for the candidate's own numbers."""
     text = drop_invisible(text or "")
     values = [v for v in [*(names or []), *(literals or [])] if v]
-    # Each name part on its own (e.g. a surname used later in the text). Hyphenated surnames are also split so
-    # "Mbeki" alone is caught.
-    parts = {name: [sub for part in re.split(r"[\s,]+", name or "") for sub in dict.fromkeys([part, *part.split("-")])
-                    if len(sub) >= 2] for name in names or []}
+    parts = {name: [part for part in _name_parts(name) if len(part) >= 2] for name in names or []}
     # First, while a detail that goes on in the next line still has both its parts.
     text = _redact_split(text, [*values, *(sub for subs in parts.values() for sub in subs)], job)
     text = _replace(EMAIL_RE, None, text)
@@ -239,10 +242,12 @@ def identity_values(resume: Resume) -> List[str]:
     """Strings that identify this candidate: full name and its parts, email,
     phone, the location with its parts, and contact values found in the resume's header; spelled as in the text."""
     values = [resume.candidate_name, resume.email, resume.phone, resume.location]
-    values += contact_values(resume) + header_names(resume) + _name_orders(resume)
-    values += re.split(r"[\s,]+", resume.candidate_name or "")
+    values += contact_values(resume) + _name_orders(resume)
+    for name in [resume.candidate_name or "", *header_names(resume)]:
+        values += [name, *_name_parts(name)]
     values += [p for p in (resume.location or "").split(",")]
-    return [v for v in (drop_invisible(v or "").strip() for v in values) if len(v) >= 3]
+    values = [drop_invisible(v or "").strip() for v in values]
+    return [v for v in dict.fromkeys(values) if len(v) >= 3 or v > "\u2e80"]            # a Chinese name can have two letters
 
 
 def privacy_findings(text: str, identities: Optional[List[str]] = None, job: bool = False) -> List[str]:
@@ -293,6 +298,20 @@ def redact_resume(resume: Resume) -> str:
     return _redact_for(resume, resume.text)
 
 
+def own_skills(resume: Resume, redacted: Optional[str] = None) -> List[str]:
+    """The resume's skills, without any that its text names only as part of the candidate's name or address: someone called
+    Ruby is not a Ruby developer. `redacted` is redact_resume(resume), if the caller has it."""
+    skills = list(resume.skills or [])
+    own = {word for value in identity_values(resume) for word in re.findall(r"\w+", simple_letters(value))}
+    shared = [s for s in skills if own.intersection(re.findall(r"\w+", simple_letters(" ".join(skill_aliases(s)))))]
+    if not shared:
+        return skills
+    redacted = redact_resume(resume) if redacted is None else redacted
+    text = drop_invisible(resume.text or "")
+    only_a_name = {s for s in shared if find_any(text, skill_aliases(s)) and not find_any(redacted, skill_aliases(s))}
+    return [s for s in skills if s not in only_a_name]
+
+
 @dataclass
 class CandidateProfile:
     """What scoring is allowed to see about a candidate. No identity fields."""
@@ -304,10 +323,11 @@ class CandidateProfile:
 
 
 def build_profile(resume: Resume) -> CandidateProfile:
+    text = redact_resume(resume)
     return CandidateProfile(
         resume_id=resume.id,
-        text=redact_resume(resume),
+        text=text,
         headline=_redact_for(resume, resume.headline),
-        skills=list(resume.skills or []),
+        skills=own_skills(resume, text),
         years_experience=resume.years_experience,
     )

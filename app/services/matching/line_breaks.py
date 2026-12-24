@@ -20,11 +20,11 @@ _Part = Tuple[int, int, str, int, int]          # a stretch before the break, wh
 _WINDOW = 120                                   # of each line: longer than any detail
 _LINE = re.compile(r"\S(?:[^\n]*\S)?")
 _BULLET = re.compile(r"[•·▪●○◦‣▸►➢✓*–—-][ \t]")
-_HEADINGS = set("""summary profile objective education academic background history employment work career experience expertise
+HEADINGS = set("""summary profile objective education academic background history employment work career experience expertise
 skills competencies strengths highlights achievements accomplishments responsibilities duties projects certifications
 certificates licenses licences qualifications requirements training courses coursework publications awards honors honours
 interests hobbies activities languages references volunteer volunteering key core technical professional personal relevant
-selected additional about overview remote""".split())
+selected additional about overview remote curriculum vitae resume cv information details contact""".split())
 _VERBS = set("""built led ran wrote taught grew drove won oversaw set made held kept managed worked designed developed created
 implemented helped supported served shipped trained migrated maintained improved introduced reduced increased joined mentored
 coordinated delivered owned launched moved cut using including""".split())                    # they start a line of their own
@@ -99,7 +99,7 @@ _ENDS_NAME = re.compile(_ENDS.pattern + r"|[ \t]+(?:and|or|who|at|in|from|of|for
 def _ordinary(text: str) -> bool:
     """True if there is a skill, a job word or a word of a heading in it."""
     words = [w.strip(".'’-").lower() for w in re.findall(r"[^\W\d_][\w.'’+#-]*", text)]
-    return any(is_ordinary_word(part) or part in _HEADINGS for word in words for part in {word, *word.split("-")})
+    return any(is_ordinary_word(part) or part in HEADINGS for word in words for part in {word, *word.split("-")})
 
 
 def _always(found: _Found) -> bool:

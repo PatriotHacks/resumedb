@@ -78,16 +78,38 @@ def simple_letters(text: str) -> str:
     return text.translate(_SIMPLE)
 
 
+# Letters that are also written as two, and two that may stand for such a letter: "Müller" and "Mueller". Digits in place of
+# letters: "J0rdan". Only in names of five letters or more, where nothing else looks the same.
+_TWO_LETTERS = {"ä": "ae", "ö": "oe", "ü": "ue", "å": "aa", "ø": "oe", "æ": "ae", "œ": "oe", "ß": "ss"}
+_IN_NAMES = {"ae": "(?:ae|a|æ)", "oe": "(?:oe|o|œ)", "ue": "(?:ue|u)", "aa": "(?:aa|a)", "ss": "(?:ss|s|ß)", "o": "[o0]", "i": "[i1]",
+             "l": "[l1]", "e": "[e3]", "a": "[a4]", "s": "[s5]", "t": "[t7]", "b": "[b8]"}
+_NAME_LETTER = re.compile("ae|oe|ue|aa|ss|.")
+
+
+def _letters(word: str) -> List[str]:
+    """A pattern for each letter of a word, in simple_letters(text): as it is, or for a longer name also in its other spellings."""
+    simple = simple_letters(word)
+    if not set(word) & set(_TWO_LETTERS) and not (len(word) >= 5 and simple.isalpha() and simple.isascii()):
+        return [re.escape(c) for c in simple]
+    written = simple_letters("".join(_TWO_LETTERS.get(c, c) for c in word))
+    return [_IN_NAMES.get(m, re.escape(m)) for m in _NAME_LETTER.findall(written)]
+
+
 def value_pattern(value: str) -> str:
     """Finds a name or another identity value in simple_letters(text): as whole words, and also joined or
     letter-spaced ("jordansynth", "Jordan_Synth", "J o r d a n"). The gate and redaction share it."""
-    words = simple_letters(drop_invisible(value)).split()
-    forms = [r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)"]
-    parts = [letters for letters in (re.sub(r"[\W\d_]", "", w) for w in words) if len(letters) >= 2]
-    if len(parts) >= 2 and len("".join(parts)) >= 6:
+    words = drop_invisible(value).lower().split()
+    letters = [_letters(w) for w in words]
+    if words and all(c > "\u2e80" for w in words for c in w):                       # no blanks between Chinese or Japanese words
+        return r"\s*".join(map("".join, letters))
+    forms = [r"(?<!\w)" + r"\s+".join(map("".join, letters)) + r"(?!\w)"]
+    parts = [part for part in ([p for p in word if re.search(r"[^\W\d_]", p)] for word in letters) if len(part) >= 2]
+    if len(parts) >= 2 and sum(map(len, parts)) >= 6:
         forms.append(r"(?<![^\W\d_])" + r"[\W_]{0,10}".join(r"[\W_]{0,2}".join(p) for p in parts) + r"(?![^\W\d_])")
+        if sum(map(len, parts)) >= 8:
+            forms.append("".join(map("".join, parts)))                          # "JordanSynthCV"
     elif len(words) == 1 and len(words[0]) >= 4 and words[0].isalpha():
-        forms.append(r"(?<![^\W\d_])" + r"[\W_]".join(words[0]) + r"(?![^\W\d_])")
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]".join(letters[0]) + r"(?![^\W\d_])")
     return "|".join(forms)
 
 
@@ -123,7 +145,13 @@ PUBLIC_DOTTED = {"asp.net", "ado.net", "vb.net", "ml.net", "entity.net", "java.n
 
 def domain_exempt(match: "re.Match") -> bool:
     word = match.group("word")
-    return match.group().lower() in PUBLIC_DOTTED or bool(word and not word.islower())
+    return match.group().lower() in PUBLIC_DOTTED or bool(word and not word.islower()) or is_brand(match.group())
+
+
+def is_brand(domain: str) -> bool:
+    """True for "Shopify.com": written like the name of a company, as people don't write the address of their own site. One
+    that holds the candidate's name is found by the name."""
+    return bool(re.fullmatch(r"[A-Z][a-z]{2,}\.(?:com|org|net|io|ai)", domain))
 
 
 # ---- social and messaging usernames ------------------------------------------------------------------
@@ -135,17 +163,66 @@ for _term in _SKILL_WORDS:
 _TITLE = r"mr|mrs|ms|miss|mx|dr|prof"
 
 
+# What shows that a word which is a name as well as a skill is meant as the skill: "Ruby 3.2", "Ruby (5 years)", "in Ruby".
+_SKILL_NEXT = re.compile(r"[ \t]*(?:v?\d{1,2}(?:\.\d+)*(?![\w-])|[(:–-]+[ \t]*\d{1,2}\+?[ \t]*(?:years?|yrs?)\b)", re.I)
+_NEXT_WORD = re.compile(r"[ \t]+([^\W\d_]+)")
+_SKILL_NOUNS = set("""programmer programming language code codebase script scripts scripting gem gems framework frameworks application
+applications app apps microservice microservices library libraries module modules package packages backend backends api apis test tests
+job jobs pipeline pipelines expert administration expertise skill projects tooling stack certified certification certificate""".split())
+_SKILL_LABEL = (r"(?:skills?|languages?|technolog(?:y|ies)|tools?|stack|frameworks?|environments?|competenc(?:y|ies)|"
+                r"expertise|proficienc(?:y|ies))")
+_SKILL_BEFORE = re.compile(
+    r"\b(?:in|of|using|via|with|write|writes|wrote|writing|code|codes|coded|coding|know|knows|learn|learned|learnt|learning|use|uses|"
+    r"used|certified|senior|junior|lead|regional|national|vp)[ \t]+\Z"
+    rf"|^\W*(?:\w+[ \t]+){{0,2}}{_SKILL_LABEL}\b[^\n:]{{0,30}}:[^\n]*\Z", re.I | re.M)
+_SKILL_HEADING = re.compile(rf"(?:.*\W)?{_SKILL_LABEL}\W*", re.I)
+_LIST_ITEMS = re.compile(r"[,;/|•·&+()]|\.(?=\s|\Z)|\b(?:and|or)\b|[ \t][-–—][ \t]")
+
+
+def _items(line: str) -> List[str]:
+    return [item.strip(" \t.*-–—•·").lower() for item in _LIST_ITEMS.split(line)]
+
+
+def _starts_with_skill(item: str) -> bool:
+    words = item.rsplit(":", 1)[-1].split()                            # "Backend: Python"
+    return words == ["go"] or any(" ".join(words[:n]) in _SKILL_WORDS for n in range(1, min(len(words), 3) + 1))
+
+
+def _meant_as_skill(text: str, start: int, end: int) -> bool:
+    """True if the words around text[start:end], a word that is a name as well as a skill, show that the skill is meant. In a
+    list, or in a line below or above others, it is if a known skill stands beside it."""
+    line, stop = text.rfind("\n", 0, start) + 1, text.find("\n", end)
+    stop = len(text) if stop < 0 else stop
+    before, after = text[max(line, start - 200):start], text[end:min(stop, end + 200)]
+    word = _NEXT_WORD.match(after)
+    if (_SKILL_NEXT.match(after) or _SKILL_BEFORE.search(before)
+            or word and word.group(1).lower() in _NOT_A_NAME | _SKILL_NOUNS):                 # "Ruby developer", "Sales Manager"
+        return True
+    left, right = _items(before), _items(after)
+    others = left[:-1] + right[1:]
+    if others:
+        left[-1] = left[-1].rsplit(":", 1)[-1]                         # "Backend: Ruby, Rails"
+    if (left[-1] + right[0]).strip():
+        return False
+    if not others:
+        above = text[max(0, line - 200):line].rstrip().rsplit("\n", 1)[-1]
+        others = [*_items(above), *_items(text[stop:stop + 200].lstrip().split("\n", 1)[0])]
+        if _SKILL_HEADING.fullmatch(above.strip()):
+            return True
+    return any(map(_starts_with_skill, others))
+
+
 def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[["re.Match"], bool]]:
     """For matches of value_pattern(value) in simple_letters(text): which of them are a skill, not the name? Someone called
-    "Scála" can know Scala. Only for a one-word value that is itself spelled differently from the skill, so that a name is
-    always removed as it is on file. The skill has to be written as in the skill lists, and not next to a title or an
-    initial from `values` ("Z. Scala"); full names are values of their own. None if nothing can be exempt."""
+    "Ruby" or "Scála" can know Ruby or Scala. The skill has to be written as in the skill lists, and not next to a title or
+    an initial from `values` ("Z. Scala"); full names are values of their own. A name spelled exactly like the skill is taken
+    for the name unless the words around it say otherwise. None if nothing can be exempt."""
     word = drop_invisible(value).strip().lower()
     simple = simple_letters(word)
-    if simple == word or simple not in _TERMS_WITH:
+    if simple not in _TERMS_WITH:
         return None
     terms = "|".join(map(re.escape, sorted(_TERMS_WITH[simple], key=len, reverse=True)))
-    in_skill = {i for m in re.finditer(rf"(?<!\w)(?:{terms})(?!\w)", text, re.I) for i in range(*m.span())}
+    in_skill = {i: len(m.group()) for m in re.finditer(rf"(?<!\w)(?:{terms})(?!\w)", text, re.I) for i in range(*m.span())}
     full = [re.findall(r"[^\W\d_]+", simple_letters(drop_invisible(v))) for v in values if len(v.split()) > 1]
     initials = {w[0] for words in full if simple in words for w in words if w != simple}
     # Over a line break only with its "." or ",": "R" above "Scala" is a list of skills, and "MS" a degree.
@@ -156,8 +233,18 @@ def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[
         start, end = match.span()
         return (start in in_skill and end - 1 in in_skill
                 and not before.search(match.string, max(0, start - 24), start)
-                and not (after and after.match(match.string, end)))
+                and not (after and after.match(match.string, end))
+                and (simple != word or in_skill[start] > end - start or _meant_as_skill(text, start, end)))     # "Ruby on Rails"
     return exempt
+
+
+def is_known_skill(name: str) -> bool:
+    return name.strip().lower() in _SKILL_WORDS
+
+
+def can_be_a_name(word: str) -> bool:
+    """False for job words and the like. Skills can be names: people are called Ruby."""
+    return not is_ordinary_word(word) or (is_known_skill(word) and word.lower() not in _NOT_A_NAME)
 
 
 # Words that follow a platform name when the platform is the SKILL ("GitHub: Actions"), and Java, Python,
@@ -165,7 +252,9 @@ def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[
 _PLATFORM_WORDS = set("""actions copilot enterprise pages workflows administration recruiter ads advertising marketing
 campaigns analytics api apis integration integrations management experience required preferred processing integrity
 analysis conditioning optional profile account navigator learning development engagement strategy content provisioning
-pipelines pull merge ci runner repositories and or for with of to the is""".split())
+pipelines pull merge ci runner repositories and or for with of to the is issues discussions projects packages codespaces wiki
+branches branching commits review reviews code version source sourcing outreach messaging posts stories channels automation security
+insights groups company basic intermediate advanced beginner bonus mandatory must essential desired desirable nice plus""".split())
 _AT_WORDS = set("""component autowired override transactional entity service repository controller restcontroller bean
 configuration springbootapplication test mock mockbean inject injectable ngmodule input output viewchild media import
 keyframes supports include mixin extend property dataclass staticmethod classmethod value table column id query
@@ -190,8 +279,13 @@ PROFILE_PATH_RE = re.compile(r"(?<!\w)/in/[\w-]{3,}|\blinkedin[ :]{1,3}in/[\w-]{
 
 
 def handle_exempt(match: "re.Match") -> bool:
-    user = match.group("user").rstrip(".").lower()
-    return "@" not in match.group() and (user in _PLATFORM_WORDS or user in _SKILL_WORDS)
+    user = match.group("user").rstrip(".")
+    if "@" in match.group():
+        return False
+    if user.lower() in _PLATFORM_WORDS or user.lower() in _SKILL_WORDS:
+        return True
+    # "GitHub: Reviews of code": a sentence goes on, where a username would end the item or be followed by "and".
+    return bool(re.fullmatch(r"[A-Z][a-z]+", user) and re.match(r"[ \t]+(?!and\b|or\b)[a-z]", match.string[match.end():match.end() + 9]))
 
 
 def at_handle_exempt(match: "re.Match") -> bool:
