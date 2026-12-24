@@ -364,7 +364,7 @@ _TITLE_PATTERNS = [
     re.compile(r"(?i:\b(?:hiring|looking\s+for|seeking|recruiting)\s+(?:for\s+)?(?:an?|the)\s+)" + _T),
     re.compile(r"(?i:\b(?:position|role|opening|vacancy)\s+(?:of|as)\s+(?:an?\s+|the\s+)?)" + _T),
 ]
-_NOT_TITLE_WORDS = re.compile(r"\b(?:you|we|our|us|your|will|are|is)\b", re.I)
+_NOT_TITLE_WORDS = re.compile(r"^(?:no|neither)\s|\b(?:you|we|our|us|your|will|are|is)\b", re.I)
 
 
 def _guess_title(job_text: str) -> str:
@@ -392,7 +392,7 @@ def _guess_title(job_text: str) -> str:
         seen += 1
         if seen > 3:
             break
-        first = re.split(r"[,.;:|(–—]| - ", line, maxsplit=1)[0]
+        first = re.split(rf"(?!{_DOT})[,.;:|(–—]| - ", line, maxsplit=1, flags=re.I)[0]
         first = _TITLE_PREFIX.sub("", first).strip()
         if (first and not is_section_heading(first) and not is_section_heading(line)
                 and not _classify_heading(first) and not _is_condition(first) and _own_mark(first)[0] != WAIVED
@@ -426,7 +426,7 @@ def _is_skill_item(line: str, extra_words: int = 2) -> bool:
         rest = rest[:start] + " " + rest[end:]
     rest = re.sub(r"\([^)]*\)", " ", rest)
     rest = _LIST_WORDS.sub(" ", rest)
-    return len(re.findall(r"[A-Za-z0-9]+", rest)) <= extra_words
+    return len(re.findall(r"[A-Za-z0-9]+", rest)) <= extra_words or not re.search(r"[A-Za-z]", rest)      # "Python 3.12"
 
 
 def _merge_choice_lists(raw_lines):
@@ -475,31 +475,44 @@ _ASKED = (r"(?:(?:strictly|absolutely|necessarily|currently|really|even)\s+)?(?:
 # One "not" or "neither" covers the markers linked to it: "not required, expected or preferred", "nor is it preferred".
 _LINKED = rf"(?:(?:\s*,\s*{_ASKED})*\s*(?:/|,?\s*\b(?:or|nor)\s+(?:(?:is|are)\s+(?:it|they)\s+)?){_ASKED})*"
 _LINK_MARK = re.compile(rf"\s*(?:,|/(?=\s*{_ASKED}))\s*(?:n?or\b\s*)?", re.I)
-_DOT = r"\.(?=(?:js|net)\b|\d)"                      # "Node.js", ".NET", "Python 3.12": not the end of a sentence
+_DOT = r"(?:\.(?=(?:js|net)\b)|(?<=\d)\.(?=\d))"       # "Node.js", ".NET", "Python 3.12": not the end of a sentence
 _LISTED = rf"(?:(?!(?:but|and|while|so)\b)(?:[^\s,;.:]|{_DOT})+\s+)"
 # "no" that waives nothing: "no less than 3 years of Python is a must", "no doubt Python is essential".
 _NOT_A_WAIVER = r"(?:(?:doubt|question|matter|problem|limit)\b|(?:less|fewer|more)\s+than\b)"
+# These start a new clause: "no Docker access, meaning that Python is a must". After a comma, so do "just", "we" and "that".
+_LINKS_CLAUSE = r"(?:which|meaning|so|hence|thus|therefore|then|because|since|although|though|while|whereas|where|however|instead)\b"
+_NEW_CLAUSE = rf"(?:{_LINKS_CLAUSE}|(?:just|only|we|you|they|there|this|that)\b)"
+# Not "Python with no supervision is essential", "(in no particular order) are essential" or "no other essential skills".
+_NO = rf"(?<!\bwith )(?<!\bto )(?<!\bin )(?<!\bunder )\bno\s+(?!{_NOT_A_WAIVER})(?:(?!{_LINKS_CLAUSE}){_LISTED}){{1,20}}?"
+_NOT_IS = r"(?<!\bis )(?<!\bare )"
 _WAIVER = re.compile(
     rf"(?:\bnot|n['’]t)\s+{_ASKED}{_LINKED}|\bneither\s+{_LISTED}{{0,20}}?{_ASKED}{_LINKED}|\bunnecessary\b|"
-    rf"\bno\s+{_LISTED}{{1,20}}?(?:required|needed|necessary)\b{_LINKED}|"
-    # Not "Python with no supervision is essential", "(in no particular order) are essential" or "no other essential skills".
-    rf"(?<!\bwith )(?<!\bto )(?<!\bin )(?<!\bunder )\bno\s+(?!{_NOT_A_WAIVER}){_LISTED}{{1,20}}?"
-    rf"(?:(?:is|are)\s+{_ASKED}|(?:mandatory|essential)(?=\s*(?:n?or\b|[,;.)]|$))){_LINKED}|"
+    rf"\bno\s+{_LISTED}{{1,20}}?{_NOT_IS}(?:required|needed|necessary)\b{_LINKED}|"
+    rf"{_NO}(?:(?:that|which)\s+(?:is|are)\s+{_ASKED}|{_NOT_IS}(?:mandatory|essential)(?=\s*(?:n?or\b|[,;.)]|$))){_LINKED}|"
+    # "There is no QA team" is complete, so what follows it is not waived: "there is no QA team Python testing is expected".
+    rf"{_NOT_IS}(?<!['’]s )(?<!\bhave )(?<!\bhas ){_NO}(?:is|are)\s+{_ASKED}{_LINKED}|"
     r"\b(?:do(?:es)?\s+not|don['’]t|doesn['’]t|no)\s+need(?:\s+(?:for|to))?\b|"
     r"\b(?:is|are)(?:\s+not|n['’]t)(?:\s+either)?(?=\s*(?:[,.;)—]|$))", re.I)
 # "No Docker, Kubernetes or Terraform required", "neither Docker, Kubernetes nor Terraform": one waiver, so its commas don't end it.
 _LIST_ITEMS = (r"\s(?:(?!\b(?:required|needed|necessary|mandatory|essential|expected|preferred|optional|but)\b)"
-               rf"(?:[^;.\n]|{_DOT})){{0,200}}?\s")
+               rf"(?:[^,;.\n]|,(?!\s*{_NEW_CLAUSE})|{_DOT})){{0,200}}?\s")
 _WAIVED_LIST = re.compile(
     rf"\b(?:no|neither){_LIST_ITEMS}n?or\s(?:(?!\b(?:preferred|optional|but)\b)(?:[^,;.\n]|{_DOT})){{0,80}}?"
     rf"\b(?:required|needed|necessary|mandatory|essential|expected|(?:is|are)\s+{_ASKED})\b|\bneither{_LIST_ITEMS}nor\b", re.I)
 
 
 def _join_waived(m) -> str:
-    """One waived list as one item, except where "No travel, Python or SQL is essential" may start a new thought."""
-    clear = re.search(r"^neither|(?:required|needed|necessary)$", m[0], re.I) or (
-        _recognised(m[0].split(",")[0]) and not re.match(rf"no\s+{_NOT_A_WAIVER}", m[0], re.I))
-    return m[0].replace(",", " or ") if clear else m[0]
+    """One waived list as one item, unless its first item is a statement of its own: "no Docker access, Python or SQL is essential"."""
+    first, joined = m[0].split(",")[0], m[0].replace(",", " or ")
+    if re.search(r"\b(?:is|are)\b|^neither\b.*\bnor\b", first, re.I) and not re.search(r",\s*n?or\b", m[0], re.I):
+        return m[0]                                                   # "neither remote nor hybrid, Python or SQL is essential"
+    if first.lower().startswith("neither"):
+        return joined
+    if not _WAIVER.search(m.string[max(0, m.start() - 9):m.start()] + joined):
+        return m[0]                                                   # "there is no Docker, Python or SQL is essential"
+    spans = _skill_spans(first, with_go=True)
+    after = re.sub(r"\b(?:experience|knowledge|skills?|certifications?)\b|[\W\d]", "", first[spans[-1][1]:], flags=re.I) if spans else ""
+    return joined if _recognised(first) and not after or re.search(r"(?:required|needed|necessary)$", m[0], re.I) else m[0]
 
 
 # "no degree required" names what it waives. These have no subject of their own, so they are about the items before them, as

@@ -198,9 +198,68 @@ def test_a_waived_list_covers_every_word_for_required(names, asked, linked):
     ("There is no dress code here so Python is essential", ["Python"]),
     ("No travel, Python or SQL essential", ["Python or SQL"]),
     ("No travel, Python or SQL is essential", ["Python or SQL"]),
+    ("Neither remote nor hybrid, Python or SQL is essential", ["Python or SQL"]),
+    ("Neither role is remote, Python or SQL is a must", ["Python or SQL"]),
+    ("No laptop is provided, Python or SQL is required", ["Python or SQL"]),
+    ("No less than 3 years of Python, Java or SQL is required", ["Python", "Java or SQL"]),
+    ("Python with no supervision is required", ["Python"]),
+    ("Python required; no IT support, Docker or Kubernetes is required", ["Python"]),
+    ("Python required; no Amazon Web Services, Docker or Kubernetes is a must", ["Python"]),
+    ("Python required; no prior Docker experience, Kubernetes or Terraform is a must", ["Python"]),
+    ("Python required; neither Docker, nor Kubernetes, nor Terraform is a must", ["Python"]),
+    ("Python required; there is no Docker, Kubernetes or Terraform required", ["Python"]),
+    ("Python required; there is no Docker, Kubernetes or Terraform skill that is mandatory", ["Python"]),
+    ("Python required; Docker is no longer mandatory", ["Python"]),
+    ("Python 3, SQL, neither of these skills is required", []),
+    ("Python required; no Docker training, degree or certification is required", ["Python"]),
 ])
 def test_a_waiver_covers_only_what_it_names(line, must):
     assert read(line) == (must, [])
+
+
+# ---- a finished "no ..." clause does not waive the requirement after it -------------------
+@pytest.mark.parametrize("asked", ["a must", "required", "essential", "expected", "preferred"])
+@pytest.mark.parametrize("link", [", meaning that", ", which means that", ", which is why", ", so", ",", ", because", ", just", ";", " because", " which means"])
+@pytest.mark.parametrize("start", ["There is no", "No", "We have no"])
+def test_a_statement_is_not_joined_to_the_requirement_after_it(start, link, asked):
+    if (start, link, asked) == ("No", ",", "required"):
+        link = ";"                        # with a comma it reads like the waiver "no Docker training, degree or certification is required"
+    must, nice = read(f"{start} Docker access{link} Python or SQL is {asked}")
+    assert "Python or SQL" in (nice if asked == "preferred" else must)
+
+
+@pytest.mark.parametrize("start", ["since there is no QA team", "as there's no QA team", "there are no testers", "we have no testers", "the team has no testers"])
+@pytest.mark.parametrize("asked", ["expected", "required", "needed", "mandatory", "essential", "a must"])
+def test_a_run_on_statement_keeps_the_requirement_after_it(start, asked):
+    assert read(f"{start} Python testing is {asked}") == (["Python"], [])
+    assert read(f"{start} Python testing is {asked}; Docker preferred") == (["Python"], ["Docker"])
+    assert read(f"{start} Kubernetes knowledge is a plus") == ([], ["Kubernetes"])
+
+
+@pytest.mark.parametrize("line, title", [
+    ("Node.js and Docker, neither of these skills is required", ""),
+    ("ASP.NET and Docker, neither is required", ""),
+    ("Python 3.12 and SQL, neither is required", ""),
+    ("No Python 3.12 required, SQL essential", ""),
+    ("no Docker, Kubernetes or Terraform is a must", ""),
+    ("Node.js Developer, SQL required", "Node.js Developer"),
+    ("NODE.JS Developer. No degree required", "NODE.JS Developer"),
+    ("Python 3.12 Developer. SQL required", "Python 3.12 Developer"),
+    ("Backend Engineer.5+ years of Python", "Backend Engineer"),
+    ("No-code Developer, SQL required", "No-code Developer"),
+])
+def test_a_title_keeps_its_dots_and_is_never_a_waived_skill(line, title):
+    assert extract_requirements(line).title == title
+
+
+def test_statements_and_dotted_titles_in_the_ranking():
+    for job in ("There is no Docker access, meaning that Python or SQL is a must", "since there is no QA team Python testing is expected"):
+        assert "Python" in [n for n, _ in ranked(job, "Excel", "Python")]
+        fixed = ai._apply_rule_structure(ai.JobRequirements(must_have_skills=["Python"]), job)
+        assert "Python" in " ".join(fixed.must_have_skills)
+    for job, headline in (("Node.js and Docker, neither of these skills is required", "Node.js Developer"), ("No Python 3.12 required, SQL essential", "Python Developer")):
+        person = Resume("Synthetic Person", f"Synthetic Person\n{headline}\nSKILLS\n{headline.split()[0]}\n", id="r1", skills=[headline.split()[0]])
+        assert match_job(job, [person]).matches == []
 
 
 def test_no_problem_is_not_a_waiver():
