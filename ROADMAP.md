@@ -36,7 +36,7 @@ resumes are used" in the [README](README.md).
 
 | Phase | Scope | Commits |
 |---|---|---|
-| 8E | Details split over lines and names that are also skills in redaction, waivers read clause by clause, prepared resumes kept in memory, replacement engines in a process of their own, duplicate and batch uploads, document reader on Linux, hashed lock files, edit conflicts, accessibility and error pages | `81f7f0c` to `f74d1eb` |
+| 8E | Details split over lines and names that are also skills in redaction, waivers read clause by clause, prepared resumes kept in memory, replacement engines in a process of their own, duplicate and batch uploads, document reader on Linux, hashed lock files, edit conflicts, accessibility and error pages | `81f7f0c` to `a7a6cf8` |
 
 ## Upcoming
 
