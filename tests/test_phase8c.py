@@ -22,8 +22,8 @@ from app.matching_engine import CandidateResult, EngineResponse, MatchEngine
 from app.services import document_reader, resume_fields
 from app.services.document_reader import ReaderFailed, read_document
 from app.services.matching import EngineFailure, match_job, pipeline
-from app.services.matching.redact import build_profile, identity_values, privacy_findings
-from app.services.matching.sensitive import drop_invisible
+from app.services.matching.redact import MAX_MATCH_CHARS, build_profile, identity_values, matched_part, privacy_findings
+from app.services.matching.sensitive import drop_invisible, simple_letters
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 from app.services.resume_fields import extract_fields, find_location, find_years_experience
 from app.views import recruiter
@@ -397,6 +397,40 @@ def test_preparing_resumes_ends_with_the_time_of_the_search(app, client, monkeyp
     assert r.status_code == 503 and "preparing the resumes took too long" in page and "Python developer kept" in page
 
 
+def test_the_last_resume_counts_towards_the_time_too(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(pipeline.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(pipeline, "build_profile", lambda r: now.__setitem__(0, 9.0) or build_profile(r))
+    with pytest.raises(EngineFailure, match="took too long"):
+        pipeline._prepare([Resume(candidate_name="Pat Fake", text="Python")], deadline=5.0)
+
+
+def test_only_the_first_part_of_a_very_long_resume_is_matched():
+    engine = Recorder()
+    line = "Python developer, call 555 010 4477 or Pat Fake\n"
+    long = Resume(id="long", candidate_name="Pat Fake", text=line * (2 * MAX_MATCH_CHARS // len(line)) + "Kubernetes")
+    short = Resume(id="short", candidate_name="Lee Fake", text="Python developer")
+    match_job("Python developer required", [long, short], engine=engine)
+    text = max((text for _, text in engine.seen), key=len)
+    assert len(text) <= MAX_MATCH_CHARS and "Kubernetes" not in text and "developer" in text
+    assert not any(part in text for part in ("Pat", "555", "4477"))              # nothing is cut in half and missed
+    report = match_job("Python developer required", [long, short])
+    notes = {m.resume_id: m.note for m in report.matches}
+    assert "very long" in notes["long"] and "very long" not in notes["short"]
+
+
+@pytest.mark.parametrize("text", ["a" * 5 + " " + "word " * 40_000, "\ufb03 " * 60_000, "\ufdfa" * 100_000 + "\nPython", "x" * 200_000, "", None])
+def test_the_matched_part_is_never_longer_than_the_limit(text):
+    part = matched_part(text)
+    assert len(part) <= MAX_MATCH_CHARS and not part.endswith("wor") and drop_invisible(part) == part
+
+
+@pytest.mark.parametrize("piece", ["1 ", "J o ", "A.", "12 Aa ", "jo", "a@", "\ufdfa"])
+def test_one_resume_can_not_take_long_to_prepare(piece):
+    resume = Resume(candidate_name="Jo Synth", location="Austin, TX", text="Python\n" + (piece * 400_000)[:400_000])
+    assert seconds(lambda: pipeline._prepare([resume], time.monotonic() + 60)) < 4        # 0.6 s at most here
+
+
 # ---- M2: names in every spelling -----------------------------------------------------------------------------------------
 
 class Recorder(MatchEngine):
@@ -438,6 +472,36 @@ def test_other_identity_values_are_compared_the_same_way():
                     text=f"{nfd}\nPython\nMoved to {unicodedata.normalize('NFD', 'Málaga')} with Zoe\u0308")
     text = unicodedata.normalize("NFC", build_profile(resume).text)
     assert "Málaga" not in text and "Zoë" not in text and "Python" in text       # "Zoë" is known from the header only
+
+
+@pytest.mark.parametrize("name,written", [
+    ("Zoë Núñez", "Zoe Nunez"), ("Zoe Nunez", "ZOË NÚÑEZ"), ("Łukasz Sørby", "Lukasz Sorby"),
+    ("Jordan Synth", "JordanSynth"), ("Jordan Synth", "jordan_synth"), ("Jordan Synth", "SynthJordan"),
+    ("Jordan Synth", "J o r d a n   S y n t h"), ("Jordan Synth", "J.O.R.D.A.N. S.Y.N.T.H."), ("Jordan Synth", "J O R D A N"),
+    ("Jordan Q. Synth", "jordansynth92"), ("Zoë Núñez", "zoenunez"),
+    ("Anna Synth", "\u0410nn\u0430 S\u0443nth"), ("Иван Петров", "ИВАН ПЕТРОВ"), ("Παύλος Synth", "ΠΑΥΛΟΣ Synth")])
+def test_a_name_is_removed_and_noticed_in_other_forms(name, written):
+    resume = Resume(candidate_name=name, headline=f"{written} Engineer", text=f"Python developer\nLed by {written}: SQL")
+    assert privacy_findings(resume.text, identity_values(resume)) == ["name or contact value"]
+    profile = build_profile(resume)
+    left = re.sub(r"\[redacted\]|Python developer|Led by|SQL|Engineer|[\W\d_]", "", profile.text + profile.headline)
+    assert left == "" and "Python developer" in profile.text and "SQL" in profile.text
+    assert privacy_findings(profile.text, identity_values(resume)) == []
+
+
+@pytest.mark.parametrize("name,text", [
+    ("Al In", "Al-Insights analytics, online calling"), ("Ann Otto", "annotation of planned data"),
+    ("Dev Rao", "DevOps and development"), ("Jordan Synth", "Synthesis, Jordanian market, J2EE, S y n c"),
+    ("Art Mark", "smart marketing, art-directed market"), ("Zoë Núñez", "Zoom, naïve café Müller")])
+def test_ordinary_words_that_contain_part_of_a_name_stay(name, text):
+    resume = Resume(candidate_name=name, text=text)
+    kept = [w for w in text.split() if w.lower().strip(",") not in {p.lower() for p in name.split()}]
+    assert all(word in build_profile(resume).text for word in kept if not word.lower().startswith(("al-", "art-")))
+
+
+def test_simple_letters_keep_every_position():
+    text = "İstanbul ß ﬁ Ǆ \U0001D400 한글 が é e\u0301 naïve–x"
+    assert len(simple_letters(text)) == len(text) and "naive-x" in simple_letters(text)
 
 
 def test_ligatures_and_letter_variants_are_one_spelling_and_signs_stay():

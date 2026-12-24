@@ -20,9 +20,10 @@ from app.data.models import Resume
 
 from .contacts import contact_values, header_names, phone_pattern
 from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_named_person, phone_exempt, postal_exempt,
-                        redact_named_people, shadow)
+                        redact_named_people, shadow, simple_letters, value_pattern)
 
 REDACTED = "[redacted]"
+MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes a second at most
 
 # Patterns here run on untrusted text of up to 200,000 characters, so none may blow up on it: a match may
 # only START at the beginning of a word run (the lookbehinds), and line rules never skip across lines.
@@ -83,18 +84,17 @@ CONTACT_LABEL_RE = re.compile(
 
 
 def _redact_literal(text: str, value: str) -> str:
-    """Remove an exact value (case-insensitive, whole-word) if present. `text` is a result of drop_invisible()."""
+    """Remove a value (in any case, whole-word, see value_pattern) if present. `text` is a result of drop_invisible()."""
     value = drop_invisible(value or "").strip()
     if len(value) < 2:
         return text
-    body = r"\s+".join(re.escape(p) for p in value.split())
-    return re.sub(rf"(?<!\w){body}(?!\w)", REDACTED, text, flags=re.I)
+    return _replace(re.compile(value_pattern(value)), None, text, simple_letters)
 
 
-def _replace(rx, exempt, text: str) -> str:
+def _replace(rx, exempt, text: str, view=shadow) -> str:
     """Redact what `rx` finds in the plain-character shadow of `text`, keeping everything else as it was."""
     out, last = [], 0
-    for m in rx.finditer(shadow(text)):
+    for m in rx.finditer(view(text)):
         if not (exempt and exempt(m)):
             out += [text[last:m.start()], REDACTED]
             last = m.end()
@@ -195,11 +195,19 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
             found.append(label)
     if has_named_person(text):
         found.append("named person")
-    for value in identities or []:
-        body = r"\s+".join(re.escape(p) for p in value.split())
-        if re.search(rf"(?<!\w){body}(?!\w)", text, re.I) and "name or contact value" not in found:
-            found.append("name or contact value")
+    simple = simple_letters(text)
+    if any(re.search(value_pattern(value), simple) for value in identities or []):
+        found.append("name or contact value")
     return found
+
+
+def matched_part(text: str) -> str:
+    """The part of a resume's text that is matched: whole lines (words, if it is one line) up to MAX_MATCH_CHARS."""
+    part = drop_invisible((text or "")[:MAX_MATCH_CHARS])                   # which can also make it longer
+    if len(text or "") <= MAX_MATCH_CHARS and len(part) <= MAX_MATCH_CHARS:
+        return part
+    part = part[:MAX_MATCH_CHARS]                     # may end inside a name or a number, so the last line goes
+    return part.rpartition("\n")[0] or part.rpartition(" ")[0]
 
 
 def _redact_for(resume: Resume, text: str) -> str:

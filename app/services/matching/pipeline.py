@@ -40,6 +40,7 @@ import os
 import threading
 import time
 import traceback
+from dataclasses import replace
 from typing import Dict, List, Optional
 
 from flask import current_app, has_app_context
@@ -55,8 +56,8 @@ from app.matching_engine.validation import MAX_JOB_CHARS, validate_request
 
 from . import ai
 from .builtin_engine import BuiltinEngine, ai_notice
-from .redact import (CandidateProfile, build_profile, compact_redacted, identity_values, privacy_findings,
-                     redact_text, strip_markers)
+from .redact import (MAX_MATCH_CHARS, CandidateProfile, build_profile, compact_redacted, identity_values, matched_part,
+                     privacy_findings, redact_text, strip_markers)
 from .report import MatchReport, ScoreTier, Withheld
 from .requirements import extract_requirements, prepare_job_text
 from .safety import looks_like_instructions
@@ -137,7 +138,12 @@ def match_job(job_text: str, resumes: List[Resume], top_n: int = 5, engine: Opti
         engine, engine_error = None, MatchEngineError(ERROR_TEXT["not_configured"], "not_configured")
     if engine_error is not None:
         _log_failure("unconfigured", None, engine_error, None, 0)
-    return _run(job_text, resumes, top_n, engine, info, engine_error, deadline)
+    report = _run(job_text, resumes, top_n, engine, info, engine_error, deadline)
+    long = {r.id for r in resumes if len(r.text or "") > MAX_MATCH_CHARS}
+    for m in report.matches + [w.match for w in report.separate if w.match is not None]:
+        if m.resume_id in long:
+            m.note = f"{m.note} {LONG_RESUME_NOTE}".strip()
+    return report
 
 
 def _log_failure(engine_id, version, exc, seconds, candidates) -> None:
@@ -242,19 +248,25 @@ def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse
 
 def _prepare(resumes: List[Resume], deadline: float):
     """(redacted profiles by resume id, resume id -> why it must not be handed to an engine: privacy gate and
-    instruction check). Raises EngineFailure once the search's time is up: long resumes take a second each."""
+    instruction check). Raises EngineFailure once the search's time is up: long resumes take up to a second each."""
     profiles: Dict[str, CandidateProfile] = {}
     withheld = {}
-    for r in resumes:
+
+    def check_time():
         if time.monotonic() > deadline:
             safelog.event("match_preparation_timeout", prepared=len(profiles), candidates=len(resumes))
             raise EngineFailure("preparing the resumes took too long", "timeout")
+
+    for r in resumes:
+        check_time()
+        r = replace(r, text=matched_part(r.text))
         p = profiles[r.id] = build_profile(r)
         text = f"{p.headline}\n{p.text}\n{' '.join(p.skills)}"
         if looks_like_instructions(text):
             withheld[r.id] = "instructions"
         elif privacy_findings(text, identity_values(r)):
             withheld[r.id] = "personal"
+    check_time()                                      # the last one can be the slow one
     return profiles, withheld
 
 
@@ -264,6 +276,7 @@ def sanitise_job_text(job_text: str):
     return clean, privacy_findings(clean, job=True)
 
 
+LONG_RESUME_NOTE = f"This resume is very long: only about the first {MAX_MATCH_CHARS:,} characters were matched."
 WITHHELD_NOTE_BUILTIN = ("This resume was not sent to the AI (it contains text that looks like instructions, "
                         "or personal details the privacy check could not remove). It was scored by the rules "
                         "only, not by AI.")
