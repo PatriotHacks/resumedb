@@ -243,7 +243,7 @@
   /* Bulk upload: one name and email per chosen file, in the same order the browser sends the files.
      Batches over a limit are stopped here so nothing typed is lost; the server checks again.
      What was typed for a file comes back when a file of that name is chosen again, also after the server refused the batch. */
-  var typed = {};
+  var typed = Object.create(null);            // a file can be called "constructor"
   function remember(name, person, email) { if (person || email) (typed[name] = typed[name] || []).push([person, email]); }
   function showBatch(input, out) {
     var files = Array.prototype.slice.call(input.files || []);

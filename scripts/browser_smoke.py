@@ -126,6 +126,16 @@ def main():
         back = [page.get_by_label(label).nth(1).input_value() for label in ("Full name", "Email")]
         check(kept == "Late Viewer" and back == ["Late Viewer 4", "late4@example.com"] and not bulk_errors,
               f"names typed for files come back when the files are chosen again, also after a refused batch {kept} {back}")
+        # Names that every JavaScript object already has something under.
+        odd = [{"name": name, "mimeType": octet, "buffer": b"x"} for name in ("constructor", "toString", "__proto__")]
+        page.set_input_files("#resumes", files=odd)
+        shown = page.locator("[data-file-rows] fieldset").count()
+        for i in range(shown):
+            page.get_by_label("Full name").nth(i).fill(f"Odd Viewer {i}")
+        page.set_input_files("#resumes", files=odd[::-1])
+        back = [page.get_by_label("Full name").nth(i).input_value() for i in range(page.locator("[data-file-rows] fieldset").count())]
+        check(back == ["Odd Viewer 2", "Odd Viewer 1", "Odd Viewer 0"] and not bulk_errors,
+              f"files called like a built-in property keep their names too {back} {bulk_errors[:2]}")
         page.evaluate("""() => { const d = new DataTransfer(), i = document.getElementById("resumes");
           for (let n = 0; n < 5; n++) d.items.add(new File([new Uint8Array(10 * 1024 * 1024)], n + ".pdf"));
           i.files = d.files; i.dispatchEvent(new Event("change")); }""")
