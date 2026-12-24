@@ -16,7 +16,7 @@ from flask import (Blueprint, abort, flash, make_response, redirect, render_temp
 from markupsafe import Markup, escape
 
 from app.auth import current_author, require_role
-from app.data import NotFound, get_store
+from app.data import EditedMeanwhile, NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching import forget_prepared
@@ -309,12 +309,16 @@ def note_save(resume_id, note_id: Optional[str] = None):
     body = clean_note(request.form.get("body", ""))
     error = note_error(body)
     if error:
-        return _detail_page(resume, 400, note_error=error, note_draft=body, note_id=note_id)
+        return _detail_page(resume, 400, note_error=error, note_draft=body, note_id=note_id, note_version=request.form.get("version"))
     try:
         if note_id:
-            store.update_note(resume_id, note_id, body, current_author())
+            store.update_note(resume_id, note_id, body, current_author(), seen=request.form.get("version"))
         else:
             store.add_note(resume_id, body, current_author())
+    except EditedMeanwhile:                     # the page shows both texts, and saving again replaces the other one
+        return _detail_page(resume, 409, note_draft=body, note_id=note_id,
+                            note_error="Someone else changed this note after you opened it, so your text is not saved yet. "
+                                       "Saving it now replaces theirs, which is shown above.")
     except NotFound:
         abort(404)
     return _back_to_detail(resume_id, "notes")

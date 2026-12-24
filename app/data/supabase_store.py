@@ -25,7 +25,8 @@ Suggested mapping:
   search_page       -> rows and total from one statement or one repeatable-read transaction
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
   notes             -> table `resume_notes`
-  saved jobs        -> table `saved_jobs`
+  saved jobs        -> table `saved_jobs`. For both, `seen` is one more WHERE condition of the update (updated_at is not
+                       distinct from it); if no row was updated, read it to tell EditedMeanwhile from NotFound
   matching history  -> tables `saved_matches`, `saved_match_candidates` and `saved_match_evidence` (the link to a
                        resume and what quotes it, deleted with it). add_saved_match is one transaction that starts with
                        insert into `saved_match_ids` on conflict do nothing. If that inserted nothing, return the
@@ -146,7 +147,7 @@ class SupabaseStore(DataStore):
     def add_note(self, resume_id: str, body: str, author: str = "") -> Note:
         raise NotImplementedError(_MSG)
 
-    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "", seen: Optional[str] = None) -> Note:
         raise NotImplementedError(_MSG)
 
     def delete_note(self, resume_id: str, note_id: str) -> None:
@@ -182,7 +183,7 @@ class SupabaseStore(DataStore):
     def add_job(self, job: SavedJob) -> SavedJob:
         raise NotImplementedError(_MSG)
 
-    def update_job(self, job_id: str, title: str, description: str) -> None:
+    def update_job(self, job_id: str, title: str, description: str, seen: Optional[str] = None) -> None:
         raise NotImplementedError(_MSG)
 
     def delete_job(self, job_id: str) -> None:

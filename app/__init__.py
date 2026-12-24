@@ -99,7 +99,8 @@ MIN_KEY_LENGTH = 32
 
 def _trusted_hosts(app: Flask):
     """Host names the site answers to: RESUMEDB_TRUSTED_HOSTS (comma separated), else only this computer's own names in
-    preview mode, where anyone who reaches the site can act as an admin. With real identity and no setting: any."""
+    preview mode, where anyone who reaches the site can act as an admin. With real identity and no setting: any, except in
+    production, which needs the setting."""
     names = [name.strip() for name in os.environ.get("RESUMEDB_TRUSTED_HOSTS", "").split(",") if name.strip()]
     return names or (None if callable(app.config.get("RESUMEDB_IDENTITY")) else ["localhost", "127.0.0.1"])
 
@@ -131,6 +132,8 @@ def _check_production(app: Flask) -> None:
         problems.append("CSRF protection is off (CSRF_ENABLED is false, or TESTING is set)")
     if not app.config.get("SESSION_COOKIE_SECURE"):
         problems.append("session cookies would be sent over plain http; unset RESUMEDB_COOKIE_SECURE")
+    if not (app.config["TRUSTED_HOSTS"] or os.environ.get("RESUMEDB_TRUSTED_HOSTS", "").replace(",", " ").strip()):
+        problems.append("the site would answer to any host name; set RESUMEDB_TRUSTED_HOSTS to its public name")
     if problems:
         raise RuntimeError("Refusing to start in production: " + "; ".join(problems) + ".")
 

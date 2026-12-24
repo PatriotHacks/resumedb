@@ -18,7 +18,7 @@
         <p><strong class="up-status">{{ labels[row.status] }}</strong> <span class="up-filename">{{ row.filename or "No file" }}</span></p>
         {% if row.resume %}
         <p>For {% if is_admin %}<a href="{{ url_for('recruiter.resume_detail', resume_id=row.resume.id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}
-          ({{ row.resume.email }}){{ ", as a newer version of their resume" if row.newer_version }}.</p>
+          ({{ row.resume.email }}){{ ", as a newer version (same name and email)" if row.newer_version }}.</p>
         {% else %}
         <p>{{ row.message }}</p>
         {% endif %}

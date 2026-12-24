@@ -140,6 +140,7 @@
         <details class="confirm" {% if failed %}open{% endif %}>
           <summary class="btn btn-secondary btn-small">Edit</summary>
           <form class="confirm-body" method="post" action="{{ url_for('recruiter.note_save', resume_id=resume.id, note_id=n.id, **args) }}">{{ csrf_field() }}
+            <input type="hidden" name="version" value="{{ note_version if failed and note_version is string else n.updated_at }}">
             {% if failed %}<p class="flash flash-error" role="alert">{{ note_error }}</p>{% endif %}
             <textarea class="rec-note-input" name="body" maxlength="{{ max_note }}" required aria-label="Edit note">{{ note_draft if failed else n.body }}</textarea>
             <button class="btn btn-small" type="submit">Save changes</button>
@@ -178,7 +179,7 @@
   <p class="flash flash-info rec-doc-reason" role="status" data-doc-reason {% if not doc_reason %}hidden{% endif %}>{{ doc_reason }}</p>
   {% if newer_version %}
   <p class="muted rec-doc-note">
-    This is the version uploaded {{ resume.uploaded_at[:10] }}. A newer version from the same person was uploaded
+    This is the version uploaded {{ resume.uploaded_at[:10] }}. A newer version, with the same name and email, was uploaded
     {{ newer_version.uploaded_at[:10] }}: <a href="{{ url_for('recruiter.resume_detail', resume_id=newer_version.id, **args) }}">view the latest version</a>.
   </p>
   {% endif %}

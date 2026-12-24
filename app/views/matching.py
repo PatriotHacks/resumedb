@@ -15,7 +15,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from app import safelog
 from app.auth import context, current_author, require_role
-from app.data import FeedbackChanged, NotFound, ResultDeleted, get_store
+from app.data import EditedMeanwhile, FeedbackChanged, NotFound, ResultDeleted, get_store
 from app.data.models import ASSESSMENTS, Role, SavedCandidate, SavedJob, SavedMatch
 from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
 from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, filename_error, job_title_error
@@ -150,10 +150,11 @@ def jobs():
 
 def _job_form(job=None):
     """Show or save the form for a new job (`job` is None) or an existing one."""
-    title, description = (job.title, job.description) if job else ("", "")
-    errors = {}
+    title, description, version = (job.title, job.description, job.updated_at) if job else ("", "", "")
+    errors, status = {}, 400
     if request.method == "POST":
         title, description = clean_label(request.form.get("title", "")), clean_note(request.form.get("description", ""))
+        version = request.form.get("version")             # None: a page without it, such as one opened before an update
         if job_title_error(title):
             errors["title"] = job_title_error(title)
         if len(description) > MAX_JOB_CHARS:
@@ -165,15 +166,20 @@ def _job_form(job=None):
             store = get_store()
             if job:
                 try:
-                    store.update_job(job.id, title, description)
+                    store.update_job(job.id, title, description, seen=version)
+                except EditedMeanwhile:
+                    # Saving again is then a choice: the page now carries the version that would be replaced.
+                    errors["changed"], status = True, 409
+                    version = _get_or_404(store.get_job, job.id).updated_at
                 except NotFound:                      # deleted by someone else a moment ago
                     abort(404)
             else:
                 job = store.add_job(SavedJob(title=title, description=description, created_by=current_author()))
-            flash("Job saved.", "success")
-            return redirect(url_for("matching.job", job_id=job.id))
+            if not errors:
+                flash("Job saved.", "success")
+                return redirect(url_for("matching.job", job_id=job.id))
     return render_template("matching/job_form.html", title="Edit job" if job else "New job", job=job, job_title=title,
-                           description=description, errors=errors, max_title=MAX_JOB_TITLE), 400 if errors else 200
+                           description=description, version=version, errors=errors, max_title=MAX_JOB_TITLE), status if errors else 200
 
 
 @bp.route("/jobs/new", methods=["GET", "POST"])

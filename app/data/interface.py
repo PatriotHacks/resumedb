@@ -28,6 +28,10 @@ class FeedbackChanged(ValueError):
     """Someone changed or removed this feedback after the page that sent the change was opened."""
 
 
+class EditedMeanwhile(ValueError):
+    """Someone saved another text after the page that sent this one was opened."""
+
+
 class NotFound(LookupError):
     """Raised when a requested record does not exist."""
 
@@ -162,9 +166,10 @@ class DataStore(ABC):
         """Raises NotFound if the resume doesn't exist."""
 
     @abstractmethod
-    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
-        """Replace a note's text and set updated_at. The author and created_at never change.
-        Raises NotFound, also when the note belongs to another resume."""
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "", seen: Optional[str] = None) -> Note:
+        """Replace a note's text and set updated_at. The author and created_at never change. `seen` is the updated_at
+        of the version that was edited: if the note has another one by now, raises EditedMeanwhile and changes nothing,
+        unless it already says the same. None: replace whatever is there. One atomic step. Raises NotFound, also when the note belongs to another resume."""
 
     @abstractmethod
     def delete_note(self, resume_id: str, note_id: str) -> None:
@@ -217,9 +222,9 @@ class DataStore(ABC):
         """Store a job. Titles need not be unique."""
 
     @abstractmethod
-    def update_job(self, job_id: str, title: str, description: str) -> None:
+    def update_job(self, job_id: str, title: str, description: str, seen: Optional[str] = None) -> None:
         """Replace the title and description and set updated_at. Saved results keep the text they were
-        matched with. Raises NotFound."""
+        matched with. `seen` as in update_note. Raises NotFound and EditedMeanwhile."""
 
     @abstractmethod
     def delete_job(self, job_id: str) -> None:

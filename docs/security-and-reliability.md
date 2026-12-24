@@ -84,7 +84,7 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
 - **Browser headers.** Every page: a Content-Security-Policy with scripts only from the app's own files, no framing unless
   `RESUMEDB_FRAME_ANCESTORS` names a site, `nosniff`, and a same-origin referrer policy.
 - **Host names.** Preview mode answers only to `localhost` and `127.0.0.1`, so another site can't reach it by pointing its own name here.
-  `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted: set it, or have the gateway check.
+  `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted in development; in production the app doesn't start without it.
   IPv6 addresses can't be listed.
 - **Production guard.** `RESUMEDB_ENV=production` refuses a default or short `SECRET_KEY`, the mock backend, sample data, a missing identity
   function, disabled CSRF or insecure cookies. Unknown values stop the app. The mock

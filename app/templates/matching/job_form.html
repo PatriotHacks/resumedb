@@ -9,6 +9,9 @@
 <div class="page-head"><div><span class="eyebrow">Saved job</span><h1>{{ "Edit job" if job else "New job" }}</h1></div></div>
 {{ section_nav("jobs") }}
 <form class="card card-tint stack match-form" method="post" enctype="multipart/form-data">{{ csrf_field() }}
+  {% if job and version is not none %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+  {% if errors.changed %}<p class="flash flash-error" role="alert">Someone else changed this job after you opened it, so your changes are not saved yet.
+    They are still below. <a href="{{ url_for('matching.job', job_id=job.id) }}" target="_blank" rel="noopener">See the job as it is now (new tab)</a>; saving here replaces it.</p>{% endif %}
   <div class="field">
     <label for="title">Job title</label>
     {% if errors.title %}<p class="field-error" id="title-error" role="alert">{{ errors.title }}</p>{% endif %}
