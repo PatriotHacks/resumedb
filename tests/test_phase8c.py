@@ -5,10 +5,13 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import unicodedata
 import zipfile
+from types import SimpleNamespace
 
 import docx
 import pytest
@@ -154,6 +157,18 @@ def test_the_text_limit_stops_within_a_row(monkeypatch):
     assert len(reads) == 2
 
 
+@pytest.mark.parametrize("name,data,text", [
+    ("a.docx", saved(table_docx(1, 2)[0]), "r0c0 | r0c1"), ("a.docx", saved(table_docx(2, 1)[0]), "r0c0\nr1c0"),
+    ("a.docx", make_docx("ab\ncd\nef"), "ab\ncd\nef"), ("a.pdf", make_pdf("\n" * 60 + "second page"), None)])
+def test_the_text_limit_counts_separators(name, data, text, monkeypatch):
+    if name == "a.pdf":
+        monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: "ab")
+        text = "ab\nab"
+    assert extract_text(name, data, ParseLimits(max_text_chars=len(text) + 1)) == text       # +1: a table follows no paragraph
+    with pytest.raises(UnsupportedFile, match="too much text"):
+        extract_text(name, data, ParseLimits(max_text_chars=len(text) - 1))
+
+
 @pytest.mark.parametrize("name,data", [("a.docx", saved(table_docx(1, 1)[0])), ("a.pdf", make_pdf("one page"))])
 def test_a_slow_last_step_counts(name, data, monkeypatch):
     from docx.table import _Cell
@@ -205,6 +220,51 @@ def test_a_reader_is_stopped_when_its_time_or_memory_is_up(slots, monkeypatch):
     monkeypatch.setattr(document_reader, "_STARTUP_SECONDS", 0)
     with pytest.raises(UnsupportedFile, match="took too long"):
         read_document("a.txt", b"Python", ParseLimits(max_seconds=0.01))
+
+
+def in_a_process(code):
+    """Runs code that changes the limits of its own process."""
+    return subprocess.run([sys.executable, "-c", "import resource\nfrom app.services import document_reader as reader\n"
+                           "from app.services.parsing import ParseLimits\n" + code], capture_output=True, text=True, timeout=30)
+
+
+def test_a_lower_limit_the_server_runs_under_is_kept():
+    done = in_a_process("resource.setrlimit(resource.RLIMIT_CPU, (8, 8))\n"
+                        "print(reader.read_document('a.txt', b'Python', ParseLimits()))\n"
+                        "reader._enforce(ParseLimits())\nprint(resource.getrlimit(resource.RLIMIT_CPU))")
+    assert done.stdout.splitlines() == ["('Python', None)", "(8, 8)"], done.stderr
+
+
+@pytest.mark.parametrize("inherited,expected", [(-1, 300), (100, 100), (900, 300)])
+def test_on_linux_the_system_is_told_the_memory_limit(inherited, expected, monkeypatch):
+    told = {}
+    monkeypatch.setitem(sys.modules, "resource", SimpleNamespace(
+        RLIMIT_CPU="cpu", RLIMIT_DATA="data", RLIM_INFINITY=-1, getrlimit=lambda kind: (inherited, inherited),
+        setrlimit=told.__setitem__))
+    monkeypatch.setattr(document_reader.threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(sys, "platform", "linux")
+    document_reader._enforce(ParseLimits(max_memory_bytes=300))
+    assert told["data"] == (expected, expected)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has this limit")
+def test_linux_refuses_memory_over_the_limit_without_the_watching_thread():
+    done = in_a_process("reader._memory_used = lambda: 0\nreader._enforce(ParseLimits(max_memory_bytes=200 << 20))\n"
+                        "kept = bytearray(50 << 20)\ntry:\n    bytearray(400 << 20)\nexcept MemoryError:\n    print('refused')")
+    assert done.stdout.strip() == "refused", done.stderr
+
+
+@pytest.mark.parametrize("function", ["extract_text", "extract_fields"])
+def test_running_out_of_memory_is_never_reported_as_a_corrupt_file(function, monkeypatch):
+    def full(*args, **kwargs):
+        raise MemoryError
+    job = json.dumps({"filename": "a.docx", "limits": vars(ParseLimits()), "allowed": ["docx"],
+                      "fields_for": {"headline": "", "name": ""}}).encode() + b"\n" + make_docx("Python")
+    monkeypatch.setattr(document_reader, "_enforce", lambda limits: None)              # not on the test process
+    monkeypatch.setattr(document_reader.sys, "stdin", io.TextIOWrapper(io.BytesIO(job)))
+    monkeypatch.setattr("docx.Document" if function == "extract_text" else "app.services.document_reader.extract_fields", full)
+    with pytest.raises(MemoryError):                                                   # exit code 77, "too complex"
+        document_reader._main()
 
 
 def test_a_reader_that_cannot_work_is_not_blamed_on_the_file(slots, monkeypatch):

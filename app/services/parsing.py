@@ -100,7 +100,7 @@ def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     for page in reader.pages:
         deadline.check()
         chunk = page.extract_text() or ""
-        total += len(chunk)
+        total += len(chunk) + bool(parts)             # and the line break before it
         if total > limits.max_text_chars:
             raise UnsupportedFile("This PDF contains too much text to process.")
         parts.append(chunk)
@@ -149,23 +149,24 @@ def _read_docx(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     import docx
     from docx.table import _Cell
     doc = docx.Document(io.BytesIO(data))
-    total = 0
+    parts, total = [], 0
 
-    def read(item) -> str:
+    def read(item, separator: str) -> str:
         nonlocal total
         deadline.check()
         text = item.text
-        total += len(text)
+        total += len(separator) + len(text)           # the limit is on what is returned, separators included
         if total > limits.max_text_chars:
             raise UnsupportedFile("This Word file contains too much text to process.")
         return text
 
-    parts = [read(paragraph) for paragraph in doc.paragraphs]
+    for paragraph in doc.paragraphs:
+        parts.append(read(paragraph, "\n"))
     for table in doc.tables:
         for row in table.rows:
             # The cells really in the file, each once. row.cells repeats a merged cell for every column it says it
             # spans, and that number is up to the file.
-            parts.append(" | ".join([read(_Cell(tc, table)) for tc in row._tr.tc_lst]))
+            parts.append(" | ".join([read(_Cell(tc, table), " | " if i else "\n") for i, tc in enumerate(row._tr.tc_lst)]))
     return "\n".join(parts)
 
 
@@ -194,7 +195,7 @@ def extract_text(filename: str, data: bytes, limits: ParseLimits = None, allowed
             text = _read_docx(data, limits, deadline)
         else:
             text = _read_text(data, limits)
-    except UnsupportedFile:
+    except (UnsupportedFile, MemoryError):            # out of memory says nothing about the file being corrupt
         raise
     except Exception as exc:  # corrupt / not really that type
         raise UnsupportedFile(f"Couldn't read this {kind.upper()} file.") from exc

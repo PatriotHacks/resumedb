@@ -83,21 +83,31 @@ def _memory_used() -> int:
         return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
+def _limit(resource, kind: int, value: int) -> None:
+    """Have the system hold this process to `value`, or to the lower limit the server itself was started with."""
+    hard = resource.getrlimit(kind)[1]
+    if hard != resource.RLIM_INFINITY:
+        value = min(value, hard)                      # raising it would be refused
+    resource.setrlimit(kind, (value, value))
+
+
 def _enforce(limits: ParseLimits) -> None:
-    """End this process when it is over a limit. A thread watches the memory, because macOS ignores a memory limit
-    set by the system's own means."""
+    """End this process when it is over a limit. On Linux the system itself refuses memory over the limit, which ends
+    in a MemoryError. macOS has no such limit, so a thread watches the memory as well."""
     try:
         import resource
     except ImportError:                               # Windows: only the time limit of read_document() applies
         return
-    seconds = int(limits.max_seconds) + _STARTUP_SECONDS
-    resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds))          # holds even if the server is gone
+    _limit(resource, resource.RLIMIT_CPU, int(limits.max_seconds) + _STARTUP_SECONDS)     # even if the server is gone
 
     def watch():
         while _memory_used() <= limits.max_memory_bytes:
             time.sleep(0.02)
         os._exit(_TOO_MUCH_MEMORY)
     threading.Thread(target=watch, daemon=True).start()
+    # Private memory only (RLIMIT_DATA, not RLIMIT_AS): libraries reserve far more addresses than they use.
+    if sys.platform == "linux":
+        _limit(resource, resource.RLIMIT_DATA, limits.max_memory_bytes)
 
 
 def _main() -> None:
@@ -110,10 +120,15 @@ def _main() -> None:
         answer = {"text": text, "fields": fields}
     except UnsupportedFile as exc:
         answer = {"rejected": str(exc)}
+    except MemoryError:
+        raise
     except Exception as exc:                          # never its message: it may quote the file
         answer = {"error": type(exc).__name__, "at": safelog.error_at(exc)}
     sys.stdout.write(json.dumps(answer))
 
 
 if __name__ == "__main__":
-    _main()
+    try:
+        _main()
+    except MemoryError:
+        os._exit(_TOO_MUCH_MEMORY)
