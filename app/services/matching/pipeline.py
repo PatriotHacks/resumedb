@@ -163,10 +163,10 @@ def running_engine_calls() -> int:
         return _running
 
 
-def _call(engine: MatchEngine, request: MatchRequest, seconds: float, engine_id: str = "?") -> EngineResponse:
-    """Run engine.match() in a daemon thread, waiting at most `seconds`.
+def _call(function, seconds: float, engine_id: str = "?"):
+    """Run function() in a daemon thread, waiting at most `seconds`.
 
-    The thread holds one of MATCH_ENGINE_MAX_CONCURRENT slots until match() really returns, so
+    The thread holds one of MATCH_ENGINE_MAX_CONCURRENT slots until the function really returns, so
     abandoned (timed-out) calls can't pile up: once the slots are full, new calls are refused
     ("busy") at once instead of starting more background work."""
     global _running
@@ -184,7 +184,7 @@ def _call(engine: MatchEngine, request: MatchRequest, seconds: float, engine_id:
     def work():
         global _running
         try:
-            box["value"] = engine.match(request)
+            box["value"] = function()
         except BaseException as exc:                       # reported to the caller, never re-raised here
             box["error"] = exc
         finally:
@@ -217,21 +217,31 @@ def _run_engine(engine: MatchEngine, info: EngineInfo, request: MatchRequest, de
         validate_request(request)
     except MatchEngineError:
         raise MatchEngineError(ERROR_TEXT["invalid_input"], "invalid_input") from None
+    # The engine works on its own copy. Frozen dataclasses can still be changed on purpose
+    # (object.__setattr__), and the original is needed intact for validation and the fallback.
+    own_copy = copy.deepcopy(request)
+
+    def match_and_read():                                  # reading the answer runs the engine's code too, so in time
+        return _read_response(request, engine.match(own_copy))
     try:
-        # The engine works on its own copy. Frozen dataclasses can still be changed on purpose
-        # (object.__setattr__), and the original is needed intact for validation and the fallback.
-        response = _call(engine, copy.deepcopy(request), deadline - time.monotonic(), info.engine_id)
+        answer = _call(match_and_read, deadline - time.monotonic(), info.engine_id)
     except BaseException as exc:                           # never show its text (may hold candidate data)
         raise without_engine_text(exc) from None
+    if isinstance(answer, MatchEngineError):
+        raise answer from None
+    return answer
+
+
+def _read_response(request: MatchRequest, response):
+    """The validated response, or the error to report. Returned, not raised: its text is ours, an engine's is not."""
     try:
         return validate_response(request, response)
     except EngineOutputError as exc:
         *_, (frame, _line) = traceback.walk_tb(exc.__traceback__)
-        if frame.f_globals is not vars(validation):        # raised by the engine's own object while it was read
-            raise without_engine_text(exc) from None
-        raise
+        # Otherwise raised by the engine's own object while it was read.
+        return exc if frame.f_globals is vars(validation) else without_engine_text(exc)
     except ENGINE_FAILURES:                                # a malformed object validation couldn't even read
-        raise EngineOutputError("the engine returned an object the website could not read") from None
+        return EngineOutputError("the engine returned an object the website could not read")
 
 
 def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse:

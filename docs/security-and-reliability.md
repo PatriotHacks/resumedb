@@ -29,17 +29,23 @@ Section 6.0 of the integration guide lists what is removed and kept.
 
 **Limits.** Redaction is pattern based and **is not anonymisation**. It misses, among others, unlabelled names of other people, less
 common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unusual
-separators and ID formats, unlisted web endings, other alphabets, and details split across lines. A name is recognised in every Unicode spelling of the same letters (composed or
-decomposed accents, ligatures), but not when it is spelled differently from the one on file: without its accents, joined
-("JordanSynth"), with spaces between the letters, or with look-alike letters of another alphabet. Ten plain digits straight after a
+separators and ID formats, unlisted web endings, other alphabets, and details split across lines. The name on file is also recognised without its accents, joined
+or reversed ("JordanSynth", "synth_jordan"), with separated letters, and with the common Cyrillic and Greek look-alike letters. It is missed
+when transliterated ("Mueller" for "Müller"), abbreviated or a nickname, joined to other letters ("JordanSynthCV"), with look-alikes from other
+alphabets or digits for letters, or when the name typed at upload is not the one in the resume. Ten plain digits straight after a
 "Job ID" label are kept. It can also remove harmless text, such as some company domains or "GitHub: Issues and code review".
 
 **Performance.** The patterns run on up to 200,000 characters. Runs of 20 or more blanks are shortened first, because patterns with
 several optional gaps become very slow on long blank runs. Timing tests cover known hostile inputs; they do not prove a bound for
-every input. Redacting and checking 400,000 characters of such input takes about 2 seconds. A search stops with an error page when its
-time is up before all resumes are prepared, checked between resumes, so many very long resumes can keep searches from finishing.
+every input. Only about the first 100,000 characters of a resume (some 30 full pages) are matched, and the result says so; the rest is kept,
+shown and searched as before. Preparing one resume takes at most about 0.6 seconds on a development machine. A search stops with an error page
+when its time is up before all resumes are prepared, so hundreds of very long resumes can still keep searches from finishing.
 
-Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`, `tests/test_phase8c.py`.
+**Instructions in resumes.** Text that reads like instructions to an AI is kept from engines, also over line breaks. This is a list of known
+phrasings, so other wordings get through. Engine output is validated, and a person has to read the result.
+
+Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`, `tests/test_phase8c.py`,
+`tests/test_phase8c_low.py`.
 
 ## Identity, roles and requests
 
@@ -53,12 +59,17 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
 - **Limit: no sign-out revocation.** Contexts are a user and a role, not one sign-in. An unexpired save token, or an old session cookie,
   works again once the same user is back in the same role. Ending that needs a sign-in id from the gateway or sessions kept on the server.
 - **Cookies.** `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
-- **Production guard.** `RESUMEDB_ENV=production` refuses the default `SECRET_KEY`, the mock backend, sample data, a missing identity
+- **Browser headers.** Every page: a Content-Security-Policy with scripts only from the app's own files, no framing unless
+  `RESUMEDB_FRAME_ANCESTORS` names a site, `nosniff`, and a same-origin referrer policy.
+- **Host names.** Preview mode answers only to `localhost` and `127.0.0.1`, so another site can't reach it by pointing its own name here.
+  `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted: set it, or have the gateway check.
+  IPv6 addresses can't be listed.
+- **Production guard.** `RESUMEDB_ENV=production` refuses a default or short `SECRET_KEY`, the mock backend, sample data, a missing identity
   function, disabled CSRF or insecure cookies. Unknown values stop the app.
 
 Code: `app/auth.py`, `app/csrf.py`, `app/__init__.py`.
 Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_phase5b_boundary.py`,
-`tests/test_session_identity.py`.
+`tests/test_session_identity.py`, `tests/test_phase8c_low.py`.
 
 ## Uploads and document viewing
 
@@ -88,9 +99,9 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 email and phone number is not recognised. A re-saved copy of the same document has different bytes and is stored as a new version.
 A batch runs inside one request, so it can occupy a worker for about 85 seconds, or 105 when it also has to wait for a reader.
 
-**Limit.** At most four files are read at once per server process, and nothing limits how many a person uploads. The memory limit is checked
-every 20 ms by the reader itself, so a single large allocation can pass it briefly; back it with a container limit in production. On Windows only
-the time limit applies.
+**Limit.** At most four files are read at once per server process, and nothing limits how many a person uploads. On Linux the
+system refuses the reader memory over its limit. On macOS the reader checks itself every 20 ms, so a single large allocation can pass the limit
+briefly. On Windows only the time limit applies. In production add a container limit for the server and its readers together.
 
 Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,
 `tests/test_phase8c.py`.

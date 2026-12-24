@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import numbers
 import re
+from itertools import islice
 from typing import List, Optional
 
 from app.validation import valid_unicode
@@ -82,15 +83,21 @@ def validate_request(request: MatchRequest) -> None:
         seen.add(c.candidate_id)
 
 
+def _items(value, limit: int, not_a_list: str, too_many: str) -> list:
+    """At most `limit` items of a list or tuple, counted while reading: an engine's own list class can lie about its length."""
+    if not isinstance(value, (list, tuple)):
+        raise EngineOutputError(not_a_list)
+    items = list(islice(iter(value), limit + 1))
+    if len(items) > limit:
+        raise EngineOutputError(too_many)
+    return items
+
+
 def _reasons(items, what: str) -> List[MatchReason]:
     if items is None:
         return []
-    if not isinstance(items, (list, tuple)):
-        raise EngineOutputError(f"{what} must be a list")
-    if len(items) > MAX_REASONS:
-        raise EngineOutputError(f"{what} has more than {MAX_REASONS} entries")
     out = []
-    for r in items:
+    for r in _items(items, MAX_REASONS, f"{what} must be a list", f"{what} has more than {MAX_REASONS} entries"):
         if not isinstance(r, MatchReason):
             raise EngineOutputError(f"{what} entries must be MatchReason objects")
         requirement = clean_text(r.requirement, MAX_REQUIREMENT_CHARS, f"{what} requirement")
@@ -110,12 +117,8 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
     """Return a cleaned copy of `response`, or raise EngineOutputError."""
     if not isinstance(response, EngineResponse):
         raise EngineOutputError("match() must return an EngineResponse")
-    results = response.results
-    if not isinstance(results, (list, tuple)):
-        raise EngineOutputError("results must be a list")
+    results = _items(response.results, len(request.candidates), "results must be a list", "more results than candidates")
     ranking = _own(response.ranking, RANKINGS, "ranking must be 'by_score' or 'as_given'")
-    if len(results) > len(request.candidates):
-        raise EngineOutputError("more results than candidates")
     allowed = {c.candidate_id: c.candidate_id for c in request.candidates}       # -> the request's own id
     seen, cleaned = set(), []
     for r in results:
@@ -140,12 +143,8 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
             if b.score > a.score + SCORE_TOLERANCE:
                 raise EngineOutputError("results are not in best-first order by score "
                                         "(sort them, or return ranking='as_given')")
-    notes = response.notes
-    if not isinstance(notes, (list, tuple)) or len(notes) > MAX_NOTES:
-        raise EngineOutputError(f"notes must be a list of at most {MAX_NOTES} items")
-    criteria = response.criteria
-    if not isinstance(criteria, (list, tuple)) or len(criteria) > MAX_CRITERIA:
-        raise EngineOutputError(f"criteria must be a list of at most {MAX_CRITERIA} items")
+    notes = _items(response.notes, MAX_NOTES, *[f"notes must be a list of at most {MAX_NOTES} items"] * 2)
+    criteria = _items(response.criteria, MAX_CRITERIA, *[f"criteria must be a list of at most {MAX_CRITERIA} items"] * 2)
     clean_criteria = []
     for c in criteria:
         if not isinstance(c, Criterion):

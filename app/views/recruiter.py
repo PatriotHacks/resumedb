@@ -165,25 +165,9 @@ def library():
                            first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
 
 
-# Content-Security-Policy for the resume detail page. Scripts only from our
-# own static files (no inline scripts), no plugins, and resume documents are
-# drawn by PDF.js / docx-preview, so nothing from inside a file can execute.
-DETAIL_CSP = "; ".join([
-    "default-src 'self'",
-    "script-src 'self'",
-    "worker-src 'self'",
-    "style-src 'self' 'unsafe-inline'",   # docx-preview injects <style> for document formatting
-    "img-src 'self' data: blob:",
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "frame-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-])
 # The raw file is only ever downloaded or fetched as bytes by the viewer; if a
 # browser is ever tricked into rendering it, it gets no scripts and no origin.
-FILE_CSP = "default-src 'none'; sandbox"
+FILE_CSP = "default-src 'none'; sandbox; frame-ancestors 'none'"
 
 VIEWABLE = {"pdf": "pdf", "docx": "docx"}
 
@@ -244,7 +228,6 @@ def _detail_page(resume: Resume, status: int = 200, **form_state):
         highlighted_text=highlight(resume.text, q), args=args, origin=_origin(args),
         tags=store.get_tags([resume.id])[resume.id], all_tags=store.list_tags(), notes=store.list_notes(resume.id),
         shortlists=lists, member_of=[s.id for s in lists if resume.id in s.resume_ids], max_tag=MAX_TAG, max_note=MAX_NOTE, **form_state), status)
-    resp.headers["Content-Security-Policy"] = DETAIL_CSP
     return resp
 
 
@@ -260,7 +243,6 @@ def resume_file(resume_id):
                      as_attachment=True,
                      download_name=stored.filename or "resume")
     resp.headers["Content-Security-Policy"] = FILE_CSP
-    resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Cache-Control"] = "private, no-store"
     return resp
 

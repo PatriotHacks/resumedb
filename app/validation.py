@@ -81,6 +81,8 @@ def note_error(body: str) -> str:
 def filename_error(filename: str) -> str:
     if filename and len(filename) > MAX_FILENAME:
         return f"The file name is too long (max {MAX_FILENAME} characters). Rename the file and try again."
+    if re.search(r"[\x00-\x1f\x7f]", filename or ""):
+        return "The file name contains characters that can't be stored. Rename the file and try again."
     return ""
 
 

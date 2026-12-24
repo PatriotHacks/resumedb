@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import re
 
 from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
+from werkzeug.exceptions import SecurityError
 
 from . import auth
 from . import csrf
@@ -66,6 +68,42 @@ def _cookie_settings() -> dict:
     }
 
 
+# Scripts only from our own static files (no inline scripts), no plugins, and no other site may show a page in a frame.
+# Resume documents are drawn by PDF.js / docx-preview, so nothing from inside a file can execute.
+PAGE_CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "worker-src 'self'",
+    "style-src 'self' 'unsafe-inline'",   # style attributes, and docx-preview injects <style> for document formatting
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+])
+
+
+def _frame_ancestors() -> str:
+    """Which sites may show the app in a frame: RESUMEDB_FRAME_ANCESTORS, such as "https://portal.example", else none."""
+    sites = os.environ.get("RESUMEDB_FRAME_ANCESTORS", "").split()
+    if not all(re.fullmatch(r"https?://[\w.*-]+(?::\d+)?", site) for site in sites):
+        raise RuntimeError("RESUMEDB_FRAME_ANCESTORS must be site addresses separated by blanks, like https://portal.example")
+    return " ".join(sites) or "'none'"
+
+
+_DEFAULT_KEYS = ("", "dev-only-not-secret", "change-me")
+MIN_KEY_LENGTH = 32
+
+
+def _trusted_hosts(app: Flask):
+    """Host names the site answers to: RESUMEDB_TRUSTED_HOSTS (comma separated), else only this computer's own names in
+    preview mode, where anyone who reaches the site can act as an admin. With real identity and no setting: any."""
+    names = [name.strip() for name in os.environ.get("RESUMEDB_TRUSTED_HOSTS", "").split(",") if name.strip()]
+    return names or (None if callable(app.config.get("RESUMEDB_IDENTITY")) else ["localhost", "127.0.0.1"])
+
+
 def _check_production(app: Flask) -> None:
     """With RESUMEDB_ENV=production, refuse to start on development defaults rather than
     run insecurely. Unset is development. If the environment variable and the app config disagree,
@@ -73,11 +111,16 @@ def _check_production(app: Flask) -> None:
     envs = {_environment(), _environment(app.config.get("RESUMEDB_ENV") or "")}
     env = "production" if "production" in envs else "development"
     app.config["RESUMEDB_ENV"] = env
+    key = app.config["SECRET_KEY"] or ""
+    if key in _DEFAULT_KEYS and callable(app.config.get("RESUMEDB_IDENTITY")):
+        raise RuntimeError("SECRET_KEY is the development default, which anyone can use to forge a session. Set a long "
+                           "random SECRET_KEY before using real identities.")
     if env != "production":
         return
     problems = []
-    if app.config["SECRET_KEY"] in ("", "dev-only-not-secret", "change-me"):
-        problems.append("SECRET_KEY is the development default; set a long random SECRET_KEY")
+    if key in _DEFAULT_KEYS or len(key) < MIN_KEY_LENGTH:
+        problems.append(f"SECRET_KEY is the development default or shorter than {MIN_KEY_LENGTH} characters; set a long "
+                        "random SECRET_KEY")
     if app.config["RESUMEDB_BACKEND"] == "mock":
         problems.append("RESUMEDB_BACKEND=mock is a local JSON file for development; use the real backend")
     if app.config.get("RESUMEDB_SEED"):
@@ -112,12 +155,20 @@ def create_app(test_config: dict = None) -> Flask:
     if test_config:
         app.config.update(test_config)
     _check_production(app)
+    if app.config["TRUSTED_HOSTS"] is None:
+        app.config["TRUSTED_HOSTS"] = _trusted_hosts(app)
 
     app.extensions["resumedb_store"] = build_store(app.config)
     if app.config["RESUMEDB_BACKEND"] == "mock" and app.config.get("RESUMEDB_SEED"):
         # Older local data: give the built-in FAKE sample candidates a PDF.
         from .seed import backfill_sample_files
         backfill_sample_files(app.extensions["resumedb_store"])
+
+    @app.before_request
+    def refuse_unknown_host():
+        if isinstance(request.routing_exception, SecurityError):       # nothing below can build a link without a host
+            return ("This site doesn't answer to that address. The person who runs it can allow the address with "
+                    "RESUMEDB_TRUSTED_HOSTS.\n", 400, {"Content-Type": "text/plain; charset=utf-8"})
 
     @app.before_request
     def allow_batch_size():
@@ -160,7 +211,8 @@ def create_app(test_config: dict = None) -> Flask:
         if request.endpoint in auth.STATIC_ENDPOINTS:      # any template would read the session
             return f"{heading}\n", status, {"Content-Type": "text/plain; charset=utf-8"}
         # Every error offers a way back: the page they came from if it is on this site, else home.
-        back = request.referrer if request.referrer and request.host in request.referrer else None
+        here = f"http://{request.host}/", f"https://{request.host}/"           # a proxy may hide which of the two it is
+        back = request.referrer if (request.referrer or "").startswith(here) else None
         return render_template("error.html", heading=heading, message=message, back_url=back or url_for("home"),
                                back_label="Go back" if back else "Go to my home page"), status
 
@@ -195,6 +247,18 @@ def create_app(test_config: dict = None) -> Flask:
             # Third-party libraries live in folders named after their version, so a
             # changed file always has a new URL and these can be cached for a year.
             resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
+
+    framed_by = _frame_ancestors()
+
+    @app.after_request
+    def protect_in_the_browser(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")      # page addresses hold searches and record ids
+        if request.endpoint != "static":
+            resp.headers.setdefault("Content-Security-Policy", f"{PAGE_CSP}; frame-ancestors {framed_by}")
+            if framed_by == "'none'":                                       # it can't name another site
+                resp.headers.setdefault("X-Frame-Options", "DENY")
         return resp
 
     return app

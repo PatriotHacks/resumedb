@@ -42,7 +42,7 @@ The custom scoring algorithm itself is not part of 8A. Later phases are not defi
 - Job text is read by punctuation and word lists, so some waivers are misread: "Neither of the following is required: Docker" keeps Docker, and
   "No QA team Python testing is expected" does not count Python (`app/services/matching/requirements.py`).
 - Redaction misses some formats and removes some real requirements. Prefer structural fixes to longer word lists.
-- Redaction of one resume can't be interrupted, and many very long resumes can use up a search's time; an engine that overruns is abandoned, not stopped.
+- Hundreds of very long resumes can use up a search's time, because redacted text is not stored; an engine that overruns is abandoned, not stopped.
 - Nothing limits how many files one person uploads.
 
 ### Deferred
