@@ -491,7 +491,8 @@ take its answer:
 - **Versions.** A resume record's text, preview and download always come from the same submission.
   If the same person uploaded again, an older record shows a "view the latest version" link.
 - **Caching.** Every page and file with candidate data is `private, no-store`. Static
-  files are cacheable; vendored libraries live in version-named folders and are cached for a year.
+  files are cacheable; vendored libraries live in version-named folders and are cached for a year. Errors are never cached, and a
+  missing static file gets a plain-text answer that doesn't touch the session.
 - **CSRF.** Every state-changing request needs a token (see "Request and cookie security").
   It is tied to the verified user and role.
 - **Not done here (Salam's side or later).**
@@ -524,6 +525,8 @@ labels are stand-ins, not a recruiter-reviewed benchmark; see
 - **The session belongs to one user and role.** When either changes, or nobody is signed in, everything kept in it is dropped: messages
   not shown yet, the last upload's confirmation and form tokens. In preview mode only the role is known, so two people using the same
   role in one browser share a session.
+- **A match result's save token is not tied to one sign-in.** It works for 12 hours for the same user and role, also after they signed
+  out or had another role in between. Forms opened before that are refused, but the token can still be sent with a new form token.
 - The session cookie is signed, not encrypted. Messages kept in it until the next page name no candidate, person, job or shortlist.
 - The session cookie is `HttpOnly` and `SameSite=Lax`. It is also `Secure` when `RESUMEDB_ENV=production` (local
   development over plain http keeps working). `RESUMEDB_COOKIE_SECURE` and `RESUMEDB_COOKIE_SAMESITE`

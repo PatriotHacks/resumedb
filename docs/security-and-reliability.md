@@ -46,6 +46,9 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
   is replaced when either changes.
 - **Session.** Emptied before anything reads it when the subject or role differs from the one that filled it, or there is no identity
   (`bind_session` in `app/auth.py`). The upload confirmation also checks who uploaded. Queued messages carry no names or emails.
+  Static files, their errors included, neither read nor change the session; their errors are plain text and `no-store`.
+- **Limit: no sign-out revocation.** Contexts are a user and a role, not one sign-in. An unexpired save token, or an old session cookie,
+  works again once the same user is back in the same role. Ending that needs a sign-in id from the gateway or sessions kept on the server.
 - **Cookies.** `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
 - **Production guard.** `RESUMEDB_ENV=production` refuses the default `SECRET_KEY`, the mock backend, sample data, a missing identity
   function, disabled CSRF or insecure cookies. Unknown values stop the app.

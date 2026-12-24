@@ -110,7 +110,7 @@ def test_a_rejected_person_is_not_kept_for_the_next_admin(browser):
     assert NAME not in page and "casey.synth" not in page and "doesn't look valid" not in page
 
 
-@pytest.mark.parametrize("path, status", [("/recruiter/", 200), ("/no-such-page", 404), ("/static/no-such-file.css", 404)])
+@pytest.mark.parametrize("path, status", [("/recruiter/", 200), ("/no-such-page", 404)])
 @pytest.mark.parametrize("change", CHANGES)
 def test_queued_messages_are_only_for_whoever_caused_them(browser, change, path, status):
     message = "Deleted the resume"
@@ -202,6 +202,59 @@ def test_a_file_fetched_without_an_identity_does_not_end_the_session(browser, pa
     browser.who = A
     page = browser.page("/upload/done")
     assert NAME in page and "Your resume was uploaded" in page
+
+
+MISSING = ["/static/no-such-file.css", "/static/vendor/pdfjs-4.10.38/no-such-file.js"]
+
+
+@pytest.mark.parametrize("path", MISSING)
+@pytest.mark.parametrize("who", [A, B, None])
+def test_a_missing_static_file_neither_shows_nor_changes_the_session(browser, path, who):
+    browser.who = A
+    browser.upload()                                                      # a message and a receipt are waiting
+    before = browser.cookie()
+    browser.who = who
+    r = browser.c.get(path, headers={"Referer": f"http://localhost/recruiter/?q={NAME}"})
+    assert (r.status_code, r.get_data(as_text=True)) == (404, "Page not found\n")
+    assert r.headers["Cache-Control"] == "private, no-store"
+    assert "Set-Cookie" not in r.headers and "Vary" not in r.headers and browser.cookie() == before
+    browser.who = A
+    page = browser.page("/upload/done")
+    assert NAME in page and "Your resume was uploaded" in page
+
+
+@pytest.mark.parametrize("path", ["/static/vendor/pdfjs-4.10.38/pdf.min.mjs", "/favicon.ico"])
+def test_a_static_file_that_fails_is_not_cached_and_leaves_the_session(browser, monkeypatch, path):
+    def broken(*args, **kwargs):
+        raise OSError("disk")
+    browser.who = A
+    browser.upload()
+    before = browser.cookie()
+    monkeypatch.setattr("app.send_from_directory", broken)
+    monkeypatch.setitem(browser.app.view_functions, "static", broken)
+    browser.who = None
+    r = browser.c.get(path)
+    assert r.status_code == 500 and r.mimetype == "text/plain" and r.headers["Cache-Control"] == "private, no-store"
+    assert browser.cookie() == before
+
+
+def test_only_files_that_were_found_are_cached(browser):
+    path, kept = "/static/vendor/pdfjs-4.10.38/pdf.min.mjs", "public, max-age=31536000, immutable"
+    found = browser.c.get(path)
+    assert (found.status_code, found.headers["Cache-Control"]) == (200, kept)
+    unchanged = browser.c.get(path, headers={"If-None-Match": found.headers["ETag"]})
+    assert (unchanged.status_code, unchanged.headers["Cache-Control"]) == (304, kept)
+    part = browser.c.get(path, headers={"Range": "bytes=0-9"})
+    assert (part.status_code, part.headers["Cache-Control"]) == (206, kept)
+    bad = browser.c.get(path, headers={"Range": "bytes=999999999-"})
+    assert (bad.status_code, bad.headers["Cache-Control"]) == (416, "private, no-store")
+    assert "max-age=86400" in browser.c.get("/favicon.ico").headers["Cache-Control"]
+    for who, url, status in ((None, "/recruiter/", 401), (A, "/recruiter/", 403), (A, "/no-such-page", 404)):
+        browser.who = who
+        r = browser.c.get(url)
+        assert (r.status_code, r.headers["Cache-Control"]) == (status, "private, no-store")
+    r = browser.c.post(path)                                              # not a file request: an ordinary page
+    assert (r.status_code, r.headers["Cache-Control"]) == (400, "private, no-store")
 
 
 def test_messages_after_a_redirect_name_nobody(browser):

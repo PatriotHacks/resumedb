@@ -29,6 +29,9 @@ from .data.models import Role
 
 _SESSION_KEY = "preview_role"
 _CONTEXT_KEY = "_ctx"
+# These may arrive without an identity, which must not end the session of the page that uses them.
+# Nothing they answer, errors included, may read the session.
+STATIC_ENDPOINTS = ("static", "favicon")
 DEFAULT_ROLE = Role.RECRUITER
 
 
@@ -115,9 +118,7 @@ def require_role(*roles: Role):
 def init_app(app) -> None:
     @app.before_request
     def check_session_owner():
-        # These may arrive without an identity, which must not end the session of the page that uses them.
-        # They don't read it either, except on an error page, which makes this check itself.
-        if request.endpoint not in ("static", "favicon"):
+        if request.endpoint not in STATIC_ENDPOINTS:
             bind_session()
 
     @app.route("/preview-role", methods=["POST"])

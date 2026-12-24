@@ -157,7 +157,8 @@ def create_app(test_config: dict = None) -> Flask:
                                    max_age=86400)
 
     def _error_page(status, heading, message):
-        auth.bind_session()                    # not done yet when a static file is missing
+        if request.endpoint in auth.STATIC_ENDPOINTS:      # any template would read the session
+            return f"{heading}\n", status, {"Content-Type": "text/plain; charset=utf-8"}
         # Every error offers a way back: the page they came from if it is on this site, else home.
         back = request.referrer if request.referrer and request.host in request.referrer else None
         return render_template("error.html", heading=heading, message=message, back_url=back or url_for("home"),
@@ -187,8 +188,8 @@ def create_app(test_config: dict = None) -> Flask:
     @app.after_request
     def keep_candidate_data_private(resp):
         """Pages and files here contain candidate data (or session state), so shared
-        caches and browsers must not keep them. Static assets are exempt."""
-        if request.endpoint != "static" and "Cache-Control" not in resp.headers:
+        caches and browsers must not keep them. Static assets are exempt, but not their errors."""
+        if resp.status_code >= 400 or (request.endpoint != "static" and "Cache-Control" not in resp.headers):
             resp.headers["Cache-Control"] = "private, no-store"
         elif request.path.startswith("/static/vendor/"):
             # Third-party libraries live in folders named after their version, so a
