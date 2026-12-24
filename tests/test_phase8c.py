@@ -164,9 +164,50 @@ def test_the_text_limit_counts_separators(name, data, text, monkeypatch):
     if name == "a.pdf":
         monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: "ab")
         text = "ab\nab"
-    assert extract_text(name, data, ParseLimits(max_text_chars=len(text) + 1)) == text       # +1: a table follows no paragraph
+    assert extract_text(name, data, ParseLimits(max_text_chars=len(text))) == text
     with pytest.raises(UnsupportedFile, match="too much text"):
         extract_text(name, data, ParseLimits(max_text_chars=len(text) - 1))
+
+
+def mixed_docx(*before, blank_end=False):
+    """Paragraphs, then a table of one row, then the empty paragraph Word itself puts after a table."""
+    document = docx.Document()
+    for text in before:
+        document.add_paragraph(text)
+    table = document.add_table(1, 3)
+    for cell, text in zip(table.rows[0].cells, ("a", "", "c")):
+        cell.text = text
+    if blank_end:
+        document.add_paragraph("")
+    return saved(document)
+
+
+@pytest.mark.parametrize("data,text", [
+    (make_docx("a"), "a"), (make_docx("ab\n\ncd"), "ab\n\ncd"), (make_docx("  ab\n \n"), "ab"),
+    (mixed_docx(), "a |  | c"), (mixed_docx(blank_end=True), "a |  | c"), (mixed_docx("", " "), "a |  | c"),
+    (mixed_docx("Skills", "", blank_end=True), "Skills\n\n\na |  | c")])
+def test_a_word_file_of_exactly_the_limit_is_accepted(data, text):
+    assert extract_text("a.docx", data, ParseLimits(max_text_chars=len(text))) == text
+    with pytest.raises(UnsupportedFile, match="too much text"):
+        extract_text("a.docx", data, ParseLimits(max_text_chars=len(text) - 1))
+
+
+def test_blanks_alone_can_still_be_too_much():
+    with pytest.raises(UnsupportedFile, match="too much text"):
+        extract_text("a.docx", make_docx("a\n" + " " * 50), ParseLimits(max_text_chars=20))
+
+
+@pytest.mark.parametrize("pages,text", [(["", "ab", "c"], "ab\nc"), (["ab ", "", " c"], "ab \n\n c"), (["ab", "", ""], "ab")])
+def test_a_pdf_of_exactly_the_limit_is_accepted(pages, text, monkeypatch):
+    data = make_pdf("\n" * 110 + "x")                                              # three pages
+    for limit in (len(text), len(text) - 1):
+        texts = iter(pages)
+        monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: next(texts))
+        if limit == len(text):
+            assert extract_text("a.pdf", data, ParseLimits(max_text_chars=limit)) == text
+        else:
+            with pytest.raises(UnsupportedFile, match="too much text"):
+                extract_text("a.pdf", data, ParseLimits(max_text_chars=limit))
 
 
 @pytest.mark.parametrize("name,data", [("a.docx", saved(table_docx(1, 1)[0])), ("a.pdf", make_pdf("one page"))])
@@ -235,16 +276,26 @@ def test_a_lower_limit_the_server_runs_under_is_kept():
     assert done.stdout.splitlines() == ["('Python', None)", "(8, 8)"], done.stderr
 
 
-@pytest.mark.parametrize("inherited,expected", [(-1, 300), (100, 100), (900, 300)])
+@pytest.mark.parametrize("inherited,expected", [("5, 8", "(5, 8)"), ("5, 5", "(5, 5)"), ("9, 60", "(9, 25)"), ("40, 60", "(25, 25)")])
+def test_the_lower_soft_and_hard_limits_are_both_kept(inherited, expected):
+    done = in_a_process(f"resource.setrlimit(resource.RLIMIT_CPU, ({inherited}))\n"
+                        "print(reader.read_document('a.txt', b'Python', ParseLimits()))\n"
+                        "reader._enforce(ParseLimits())\nprint(resource.getrlimit(resource.RLIMIT_CPU))")
+    assert done.stdout.splitlines() == ["('Python', None)", expected], done.stderr
+
+
+@pytest.mark.parametrize("inherited,expected", [
+    ((-1, -1), (300, 300)), ((100, 100), (100, 100)), ((900, 900), (300, 300)), ((100, 200), (100, 200)), ((100, -1), (100, 300)),
+    ((200, 900), (200, 300))])
 def test_on_linux_the_system_is_told_the_memory_limit(inherited, expected, monkeypatch):
     told = {}
     monkeypatch.setitem(sys.modules, "resource", SimpleNamespace(
-        RLIMIT_CPU="cpu", RLIMIT_DATA="data", RLIM_INFINITY=-1, getrlimit=lambda kind: (inherited, inherited),
+        RLIMIT_CPU="cpu", RLIMIT_DATA="data", RLIM_INFINITY=-1, getrlimit=lambda kind: inherited,
         setrlimit=told.__setitem__))
     monkeypatch.setattr(document_reader.threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
     monkeypatch.setattr(sys, "platform", "linux")
     document_reader._enforce(ParseLimits(max_memory_bytes=300))
-    assert told["data"] == (expected, expected)
+    assert told["data"] == expected
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux has this limit")
@@ -416,7 +467,22 @@ def test_only_the_first_part_of_a_very_long_resume_is_matched():
     assert not any(part in text for part in ("Pat", "555", "4477"))              # nothing is cut in half and missed
     report = match_job("Python developer required", [long, short])
     notes = {m.resume_id: m.note for m in report.matches}
-    assert "very long" in notes["long"] and "very long" not in notes["short"]
+    assert notes["short"] == ""
+    for part in ("The text of this resume is very long", f"first {MAX_MATCH_CHARS:,} characters", "skills and years of experience",
+                 "from the whole resume"):
+        assert part in notes["long"]
+
+
+def test_a_shortened_resume_is_still_matched_on_its_whole_profile(app, client):
+    app.extensions["resumedb_store"].add_resume(Resume(
+        candidate_name="Pat Fake", skills=["Kubernetes"], years_experience=9.0, text="Python developer\n" * 8000 + "Kubernetes, 9 years of experience"))
+    engine = Recorder()
+    engine.match = lambda request: setattr(engine, "request", request) or EngineResponse(results=[])
+    match_job("Kubernetes required", app.extensions["resumedb_store"].list_resumes(), engine=engine)
+    sent = next(c for c in engine.request.candidates if c.years_experience == 9.0)
+    assert sent.skills == ("Kubernetes",) and "Kubernetes" not in sent.text                     # what the notice says
+    page = as_role(client, "recruiter").post("/recruiter/match/", data={"job_text": "Kubernetes required\n9 years of experience"})
+    assert "skills and years of experience on its profile were read from the whole resume" in page.get_data(as_text=True)
 
 
 @pytest.mark.parametrize("text", ["a" * 5 + " " + "word " * 40_000, "\ufb03 " * 60_000, "\ufdfa" * 100_000 + "\nPython", "x" * 200_000, "", None])
@@ -503,6 +569,59 @@ def test_ordinary_words_that_contain_part_of_a_name_stay(name, text):
     resume = Resume(candidate_name=name, text=text)
     kept = [w for w in text.split() if w.lower().strip(",") not in {p.lower() for p in name.split()}]
     assert all(word in build_profile(resume).text for word in kept if not word.lower().startswith(("al-", "art-")))
+
+
+@pytest.mark.parametrize("name,skill,line", [
+    ("Zoe Scála", "Scala", "Built services in Scala, and SCALA tests"), ("Rúby Marsh", "Ruby", "Ruby on Rails, ruby"),
+    ("Ana Pówer", "Power BI", "Power BI dashboards"), ("Ana Maria Lee Scála", "Scala", "Scala. Then R, Scala"),
+    ("Rita Scála", "Scala", "R, Scala, Python"), ("Ana Sw\u0456ft", "Swift", "Swift for iOS")])           # a Cyrillic letter in the name
+def test_a_skill_spelled_almost_like_the_name_still_counts(name, skill, line):
+    written = simple_letters(name).title()
+    cases = [(f"{name}\n{line}", ["R", skill, "Python"])]
+    if " " not in skill:                                 # "Ana Power" as a heading would make "Power" a name as it is on file
+        cases.append((f"{written}\n{line}", []))
+    for text, skills in cases:
+        resume = Resume(id="1", candidate_name=name, headline=f"{skill} Engineer", text=text, skills=skills)
+        engine = Recorder()
+        report = match_job(f"{skill} required", [resume], engine=engine)
+        assert engine.seen == [(f"{skill} Engineer", f"[redacted]\n{line}")] and report.withheld == 0       # the engine gets the candidate
+        report = match_job(f"{skill} required", [resume])
+        assert [m.score for m in report.matches] == [100] and report.withheld == 0                 # and so do the rules
+
+
+@pytest.mark.parametrize("written", [
+    "Scála", "SCÁLA", "Sca\u0301la", "Zoe Scala", "ZOE SCALA", "Scala, Zoe", "zoe_scala", "ZoeScala", "S c a l a", "Sc\u0430la",
+    "Z. Scala", "Z Scala", "Scala, Z.", "Ms. Scala", "Dr Scala"])
+def test_next_to_a_skill_the_name_itself_is_still_removed(written):
+    resume = Resume(candidate_name="Zoe Scála", text=f"Backend work\nLed by {written}\nBuilt in Scala")
+    assert "name or contact value" in privacy_findings(resume.text, identity_values(resume))
+    text = build_profile(resume).text
+    assert "Built in Scala" in text and "scala" not in simple_letters(text.replace("Built in Scala", ""))
+    assert "zoe" not in simple_letters(text) and privacy_findings(text, identity_values(resume)) == []
+
+
+@pytest.mark.parametrize("written", ["Ana Maria Scala", "Ana Maria Lee Scala", "Maria Lee Scala", "Lee Scala", "Scala, Ana Maria"])
+def test_no_part_of_a_longer_name_is_left_as_a_skill(written):
+    resume = Resume(candidate_name="Ana Maria Lee Scála", text=f"Led by {written}: Scala tests")
+    text = build_profile(resume).text
+    assert re.fullmatch(r"Led by (?:\[redacted\],? ?)+: Scala tests", text), text
+
+
+def test_a_name_spelled_exactly_like_a_skill_is_still_removed():
+    """A safeguard from before Phase 8C: nothing tells the two apart, so privacy comes first."""
+    resume = Resume(candidate_name="Zoe Scala", text="Zoe Scala\nBuilt in Scala")
+    assert "Scala" not in build_profile(resume).text
+    assert privacy_findings("Scala", identity_values(resume)) == ["name or contact value"]
+
+
+def test_a_place_spelled_almost_like_a_skill_is_removed_only_as_a_place():
+    resume = Resume(candidate_name="Pat Fake", location="Jáva, Indonesia", text="Lives in Java, Indonesia\nJava developer, moved to Jáva")
+    assert build_profile(resume).text == "Lives in [redacted]\nJava developer, moved to [redacted]"
+
+
+def test_many_skill_mentions_are_checked_quickly():
+    resume = Resume(candidate_name="Zoe Scála", text="Scala " * 60_000)
+    assert seconds(lambda: pipeline._prepare([resume], time.monotonic() + 60)) < 4
 
 
 def test_only_names_are_found_in_reverse():

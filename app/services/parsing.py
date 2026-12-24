@@ -86,6 +86,24 @@ class _Deadline:
             raise UnsupportedFile("This file took too long to read, so it was rejected. Please upload a simpler file.")
 
 
+class _TextLimit:
+    """Counts the text that will be returned while it is read. extract_text() strips blanks from both ends, and Word
+    ends every table with an empty paragraph, so blanks count only once there is other text on both sides."""
+
+    def __init__(self, limit: int, kind: str):
+        self._limit, self._kind, self._total, self._blanks = limit, kind, 0, 0
+
+    def add(self, text: str) -> None:
+        body = text.rstrip()
+        if body:
+            self._total += self._blanks + len(body) if self._total else len(body.lstrip())
+            self._blanks = len(text) - len(body)
+        else:
+            self._blanks += len(text)
+        if max(self._total, self._blanks) > self._limit:
+            raise UnsupportedFile(f"This {self._kind} contains too much text to process.")
+
+
 def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     if b"%PDF-" not in data[:1024]:
         raise UnsupportedFile("This file isn't a PDF, even though its name says so.")
@@ -96,13 +114,11 @@ def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     pages = len(reader.pages)
     if pages > limits.max_pages:
         raise UnsupportedFile(f"This PDF has {pages} pages; the limit is {limits.max_pages}.")
-    parts, total = [], 0
+    parts, length = [], _TextLimit(limits.max_text_chars, "PDF")
     for page in reader.pages:
         deadline.check()
         chunk = page.extract_text() or ""
-        total += len(chunk) + bool(parts)             # and the line break before it
-        if total > limits.max_text_chars:
-            raise UnsupportedFile("This PDF contains too much text to process.")
+        length.add("\n" + chunk if parts else chunk)
         parts.append(chunk)
     return "\n".join(parts)
 
@@ -149,24 +165,22 @@ def _read_docx(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     import docx
     from docx.table import _Cell
     doc = docx.Document(io.BytesIO(data))
-    parts, total = [], 0
+    parts, length = [], _TextLimit(limits.max_text_chars, "Word file")
 
     def read(item, separator: str) -> str:
-        nonlocal total
         deadline.check()
         text = item.text
-        total += len(separator) + len(text)           # the limit is on what is returned, separators included
-        if total > limits.max_text_chars:
-            raise UnsupportedFile("This Word file contains too much text to process.")
+        length.add(separator + text)
         return text
 
     for paragraph in doc.paragraphs:
-        parts.append(read(paragraph, "\n"))
+        parts.append(read(paragraph, "\n" if parts else ""))
     for table in doc.tables:
         for row in table.rows:
             # The cells really in the file, each once. row.cells repeats a merged cell for every column it says it
             # spans, and that number is up to the file.
-            parts.append(" | ".join([read(_Cell(tc, table), " | " if i else "\n") for i, tc in enumerate(row._tr.tc_lst)]))
+            length.add("\n" if parts else "")
+            parts.append(" | ".join([read(_Cell(tc, table), " | " if i else "") for i, tc in enumerate(row._tr.tc_lst)]))
     return "\n".join(parts)
 
 

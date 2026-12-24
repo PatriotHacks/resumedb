@@ -128,6 +128,37 @@ def domain_exempt(match: "re.Match") -> bool:
 
 # ---- social and messaging usernames ------------------------------------------------------------------
 _SKILL_WORDS = {w.lower() for d in (SKILLS, RESUME_SKILLS, CERTIFICATIONS) for k, v in d.items() for w in (k, *v)}
+_TERMS_WITH = {}                                                       # "power" -> {"power bi", ...}
+for _term in _SKILL_WORDS:
+    for _word in re.findall(r"\w+", _term):
+        _TERMS_WITH.setdefault(_word, set()).add(_term)
+_TITLE = r"mr|mrs|ms|miss|mx|dr|prof"
+
+
+def skill_exempt(value: str, values: List[str], text: str) -> Optional[Callable[["re.Match"], bool]]:
+    """For matches of value_pattern(value) in simple_letters(text): which of them are a skill, not the name? Someone called
+    "Scála" can know Scala. Only for a one-word value that is itself spelled differently from the skill, so that a name is
+    always removed as it is on file. The skill has to be written as in the skill lists, and not next to a title or an
+    initial from `values` ("Z. Scala"); full names are values of their own. None if nothing can be exempt."""
+    word = drop_invisible(value).strip().lower()
+    simple = simple_letters(word)
+    if simple == word or simple not in _TERMS_WITH:
+        return None
+    terms = "|".join(map(re.escape, sorted(_TERMS_WITH[simple], key=len, reverse=True)))
+    in_skill = {i for m in re.finditer(rf"(?<!\w)(?:{terms})(?!\w)", text, re.I) for i in range(*m.span())}
+    full = [re.findall(r"[^\W\d_]+", simple_letters(drop_invisible(v))) for v in values if len(v.split()) > 1]
+    initials = {w[0] for words in full if simple in words for w in words if w != simple}
+    before = re.compile(rf"(?<!\w)(?:{'|'.join([_TITLE, *sorted(initials)])})\.?[ \t]*\Z")
+    after = re.compile(rf",?[ \t]*(?:{'|'.join(sorted(initials))})\.") if initials else None
+
+    def exempt(match: "re.Match") -> bool:
+        start, end = match.span()
+        return (start in in_skill and end - 1 in in_skill
+                and not before.search(match.string, max(0, start - 8), start)
+                and not (after and after.match(match.string, end)))
+    return exempt
+
+
 # Words that follow a platform name when the platform is the SKILL ("GitHub: Actions"), and Java, Python,
 # TypeScript and CSS "@words". Closed lists: anything else after the label is treated as a username.
 _PLATFORM_WORDS = set("""actions copilot enterprise pages workflows administration recruiter ads advertising marketing

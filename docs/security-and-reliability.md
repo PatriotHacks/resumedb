@@ -32,13 +32,16 @@ common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), 
 separators and ID formats, unlisted web endings, other alphabets, and details split across lines. The name on file is also recognised without its accents, joined
 or reversed ("JordanSynth", "synth_jordan"), with separated letters, and with the common Cyrillic and Greek look-alike letters. It is missed
 when transliterated ("Mueller" for "Müller"), abbreviated or a nickname, joined to other letters ("JordanSynthCV"), with look-alikes from other
-alphabets or digits for letters, or when the name typed at upload is not the one in the resume. Ten plain digits straight after a
+alphabets or digits for letters, or when the name typed at upload is not the one in the resume. A name that differs from a listed skill
+only by accents or look-alike letters ("Scála" and Scala) doesn't remove the skill. A lone "Scala" stays then, even where it means the person;
+the name as it is on file, the full name, and the surname after a title or an initial are still removed. A name spelled exactly like a skill
+does remove it, and with that skill on the profile the resume is held back from replacement engines. Ten plain digits straight after a
 "Job ID" label are kept. It can also remove harmless text, such as some company domains or "GitHub: Issues and code review".
 
 **Performance.** The patterns run on up to 200,000 characters. Runs of 20 or more blanks are shortened first, because patterns with
 several optional gaps become very slow on long blank runs. Timing tests cover known hostile inputs; they do not prove a bound for
 every input. Only about the first 100,000 characters of a resume (some 30 full pages) are matched, and the result says so; the rest is kept,
-shown and searched as before. Preparing one resume takes at most about 0.6 seconds on a development machine. A search stops with an error page
+shown and searched as before. Skills and years of experience were read from the whole text at upload, and still count. Preparing one resume takes at most about 0.6 seconds on a development machine. A search stops with an error page
 when its time is up before all resumes are prepared, so hundreds of very long resumes can still keep searches from finishing.
 
 **Instructions in resumes.** Text that reads like instructions to an AI is kept from engines, also over line breaks. This is a list of known
@@ -100,7 +103,7 @@ email and phone number is not recognised. A re-saved copy of the same document h
 A batch runs inside one request, so it can occupy a worker for about 85 seconds, or 105 when it also has to wait for a reader.
 
 **Limit.** At most four files are read at once per server process, and nothing limits how many a person uploads. On Linux the
-system refuses the reader memory over its limit. On macOS the reader checks itself every 20 ms, so a single large allocation can pass the limit
+system refuses the reader memory over its limit. Lower soft or hard limits the server itself runs under are kept. On macOS the reader checks itself every 20 ms, so a single large allocation can pass the limit
 briefly. On Windows only the time limit applies. In production add a container limit for the server and its readers together.
 
 Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,

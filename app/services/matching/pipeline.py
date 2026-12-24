@@ -271,7 +271,7 @@ def _prepare(resumes: List[Resume], deadline: float):
         check_time()
         r = replace(r, text=matched_part(r.text))
         p = profiles[r.id] = build_profile(r)
-        text = f"{p.headline}\n{p.text}\n{' '.join(p.skills)}"
+        text = "\n".join([p.headline, p.text, *p.skills])           # a line each: "R", "Scala" is not "R. Scala"
         if looks_like_instructions(text):
             withheld[r.id] = "instructions"
         elif privacy_findings(text, identity_values(r)):
@@ -286,7 +286,8 @@ def sanitise_job_text(job_text: str):
     return clean, privacy_findings(clean, job=True)
 
 
-LONG_RESUME_NOTE = f"This resume is very long: only about the first {MAX_MATCH_CHARS:,} characters were matched."
+LONG_RESUME_NOTE = (f"The text of this resume is very long, so only about its first {MAX_MATCH_CHARS:,} characters were matched. "
+                    "The skills and years of experience on its profile were read from the whole resume.")
 WITHHELD_NOTE_BUILTIN = ("This resume was not sent to the AI (it contains text that looks like instructions, "
                         "or personal details the privacy check could not remove). It was scored by the rules "
                         "only, not by AI.")

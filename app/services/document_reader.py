@@ -84,11 +84,9 @@ def _memory_used() -> int:
 
 
 def _limit(resource, kind: int, value: int) -> None:
-    """Have the system hold this process to `value`, or to the lower limit the server itself was started with."""
-    hard = resource.getrlimit(kind)[1]
-    if hard != resource.RLIM_INFINITY:
-        value = min(value, hard)                      # raising it would be refused
-    resource.setrlimit(kind, (value, value))
+    """Have the system hold this process to `value`. A soft or hard limit the server itself runs under stays if it is lower."""
+    resource.setrlimit(kind, tuple(value if inherited == resource.RLIM_INFINITY else min(value, inherited)
+                                   for inherited in resource.getrlimit(kind)))
 
 
 def _enforce(limits: ParseLimits) -> None:

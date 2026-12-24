@@ -335,7 +335,8 @@ Set `RESUMEDB_MATCH_ENGINE_FALLBACK=none` to show an error page instead (HTTP 50
 
 What `request.job.text` and each candidate's `headline` / `text` have been through. Text is in Unicode NFC, so `é` is
 one character, and compatibility letters are plain ones, such as the ligature `ﬁ` and full-width `Ａ`. Signs (`™`, `½`, `²`) and two Arabic phrase
-ligatures are left as they are, so don't expect NFKC. Of a very long resume you get about the first 100,000 characters:
+ligatures are left as they are, so don't expect NFKC. Of a very long resume you get about the first 100,000
+characters of text; `skills` and `years_experience` come from the whole resume:
 
 | Removed (pattern based) | Examples |
 |---|---|
@@ -345,7 +346,7 @@ ligatures are left as they are, so don't expect NFKC. Of a very long resume you 
 | Street addresses, PO boxes, postal codes | (resumes also: `Location:` / `City:` lines) |
 | Identification and bank numbers | US SSN format, UK National Insurance, labelled passport / licence / national ID, IBANs, payment card numbers |
 | Lines about birth date, age, gender, nationality and similar | |
-| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again. Names also without accents, joined, reversed, letter-spaced, or with common Cyrillic and Greek look-alike letters |
+| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again. Names also without accents, joined, reversed, letter-spaced, or with common Cyrillic and Greek look-alike letters. A listed skill spelled almost like the name is kept (Scala for a candidate called "Scála") |
 | Other people's names **only where labelled**, in capitals too | `Name: ...`, `Hiring manager: ...`, `Reports to ...`, `References: ...`, `Dr. ...` |
 
 - **Job text contains no placeholders**: `[redacted]` markers are removed, so you can treat every word as written.
