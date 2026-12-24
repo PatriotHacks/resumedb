@@ -99,7 +99,8 @@ MIN_KEY_LENGTH = 32
 
 def _trusted_hosts(app: Flask):
     """Host names the site answers to: RESUMEDB_TRUSTED_HOSTS (comma separated), else only this computer's own names in
-    preview mode, where anyone who reaches the site can act as an admin. With real identity and no setting: any."""
+    preview mode, where anyone who reaches the site can act as an admin. With real identity and no setting: any, except in
+    production, which needs the setting."""
     names = [name.strip() for name in os.environ.get("RESUMEDB_TRUSTED_HOSTS", "").split(",") if name.strip()]
     return names or (None if callable(app.config.get("RESUMEDB_IDENTITY")) else ["localhost", "127.0.0.1"])
 
@@ -131,6 +132,8 @@ def _check_production(app: Flask) -> None:
         problems.append("CSRF protection is off (CSRF_ENABLED is false, or TESTING is set)")
     if not app.config.get("SESSION_COOKIE_SECURE"):
         problems.append("session cookies would be sent over plain http; unset RESUMEDB_COOKIE_SECURE")
+    if not (app.config["TRUSTED_HOSTS"] or os.environ.get("RESUMEDB_TRUSTED_HOSTS", "").replace(",", " ").strip()):
+        problems.append("the site would answer to any host name; set RESUMEDB_TRUSTED_HOSTS to its public name")
     if problems:
         raise RuntimeError("Refusing to start in production: " + "; ".join(problems) + ".")
 
@@ -149,7 +152,7 @@ def create_app(test_config: dict = None) -> Flask:
         # Text fields of one form. MAX_JOB_CHARS characters can need this much once encoded; Flask's 500 kB is too little.
         MAX_FORM_MEMORY_SIZE=2 * 1024 * 1024,
         BATCH_MAX_BYTES=50 * 1024 * 1024,     # one bulk upload; each file in it is still held to the limit above
-        BATCH_MAX_SECONDS=60,                 # no further file of a batch is started after this
+        BATCH_MAX_SECONDS=60,                 # for all files of a batch; the one being read then is stopped
         **_cookie_settings(),
     )
     if test_config:
@@ -223,6 +226,9 @@ def create_app(test_config: dict = None) -> Flask:
             return _error_page(413, "That batch is too large",
                                f"The files in one batch must be under {limit} MB together. Nothing was stored. "
                                "Please upload them in smaller batches.")
+        if (request.content_length or 0) <= request.max_content_length:       # so it is the text (MAX_FORM_MEMORY_SIZE)
+            return _error_page(413, "That text is too long",
+                               "Nothing was changed. Go back in your browser to get your text, and send a shorter one.")
         return _error_page(413, "That file is too large",
                            f"Files can be at most {limit} MB. Please choose a smaller file, or save it as a "
                            "smaller PDF, and try again.")
@@ -230,6 +236,11 @@ def create_app(test_config: dict = None) -> Flask:
     @app.errorhandler(404)
     def not_found(_e):
         return _error_page(404, "Page not found", "That page or record doesn't exist (it may have been deleted).")
+
+    @app.errorhandler(405)
+    def wrong_method(_e):
+        # Such as the address of a refused form, opened again from the address bar.
+        return _error_page(405, "This page can't be opened directly", "Its address only receives forms. Nothing was changed.")
 
     @app.errorhandler(500)
     def server_error(_e):

@@ -24,6 +24,7 @@
     text: card.querySelector('[data-panel="text"]')
   };
   var reasonBox = card.querySelector("[data-doc-reason]");
+  var fit = function () {};        // draws the PDF again if the viewer's width changed; set once there is one
 
   function select(tab, focus) {
     tabs.forEach(function (t) {
@@ -33,6 +34,7 @@
       document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
     });
     if (focus) tab.focus();
+    fit();
   }
   tablist.hidden = false;
   select(tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tabs[1]);
@@ -83,13 +85,16 @@
     }).promise.then(function (pdf) {
       var pages = document.createElement("div");
       pages.className = "rec-pages";
+      var latest = 0;
       var renderAll = function () {
+        var run = ++latest;        // a newer drawing ends the one that is still going on
         var width = Math.max(280, viewer.clientWidth - 32);
         pages.textContent = "";
         var chain = Promise.resolve();
         for (var n = 1; n <= pdf.numPages; n++) {
           (function (num) {
-            chain = chain.then(function () { return pdf.getPage(num); }).then(function (page) {
+            chain = chain.then(function () { return run === latest && pdf.getPage(num); }).then(function (page) {
+              if (run !== latest) return;
               var base = page.getViewport({ scale: 1 });
               var scale = width / base.width;
               var ratio = window.devicePixelRatio || 1;
@@ -119,11 +124,16 @@
       viewer.appendChild(alt);
       viewer.appendChild(pages);
       var lastWidth = viewer.clientWidth, timer;
+      fit = function () {
+        var now = viewer.clientWidth;             // 0 while the Text tab is open
+        if (now && Math.abs(now - lastWidth) > 40) {
+          lastWidth = now;
+          renderAll().catch(function () { fail("it could not be drawn again"); });
+        }
+      };
       window.addEventListener("resize", function () {
         clearTimeout(timer);
-        timer = setTimeout(function () {
-          if (Math.abs(viewer.clientWidth - lastWidth) > 40) { lastWidth = viewer.clientWidth; renderAll(); }
-        }, 200);
+        timer = setTimeout(fit, 200);
       });
       return renderAll();
     });

@@ -4,6 +4,8 @@ import pytest
 
 from app import create_app
 from app.data import get_store
+from app.matching_engine.process import stop_engines
+from app.services.matching import forget_prepared
 
 
 @pytest.fixture(autouse=True)
@@ -20,6 +22,20 @@ def _ai_switch_opted_in(monkeypatch, request):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "ai_default: run with RESUMEDB_AI_ENABLED unset (the fail-closed default)")
+
+
+@pytest.fixture(autouse=True)
+def _never_the_default_folder(monkeypatch, tmp_path):
+    """instance/ belongs to whoever runs the app on this computer, and tests that run at once would share it."""
+    monkeypatch.setenv("RESUMEDB_DATA_DIR", str(tmp_path / "default"))
+
+
+@pytest.fixture(autouse=True)
+def _nothing_prepared():
+    """Tests reuse resume ids, and some replace the redaction. Nor does an engine process outlive its test."""
+    forget_prepared()
+    yield
+    stop_engines()
 
 
 @pytest.fixture

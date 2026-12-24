@@ -32,42 +32,49 @@ checklist is complete.
 miss can reach a matching engine, and also the AI provider if external AI is on and the match sends that resume.
 
 **Limits.** Redaction is pattern based and **is not anonymisation**. It misses, among others, unlabelled names of other people, less
-common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), unlabelled 7 to 8 digit local numbers, unusual
-separators and ID formats, unlisted web endings and other alphabets. The name on file is also recognised without its accents, joined
-or reversed ("JordanSynth", "synth_jordan"), with separated letters, and with the common Cyrillic and Greek look-alike letters. It is missed
-when transliterated ("Mueller" for "Müller"), abbreviated or a nickname, joined to other letters ("JordanSynthCV"), with look-alikes from other
-alphabets or digits for letters, or when the name typed at upload is not the one in the resume. A name that differs from a listed skill
-only by accents or look-alike letters ("Scála" and Scala) doesn't remove the skill. A lone "Scala" stays then, even where it means the person;
-the name as it is on file, the full name, and the surname after a title or an initial on the same line are still removed. A name spelled exactly like a skill
-does remove it, and with that skill on the profile the resume is held back from replacement engines. Ten plain digits straight after a
-"Job ID" label are kept. It can also remove harmless text, such as some company domains or "GitHub: Issues and code review".
+common labels, usernames with no label or "@" or in brackets (`GitHub (name)`), numbers written as words, unusual
+separators and ID formats, unlisted web endings and other alphabets. It can also remove harmless text, such as some company domains.
+Ten plain digits straight after a "Job ID" label are kept.
 
-**Line breaks.** PDFs often break lines in the middle of a detail, and most patterns read one line at a time. These stay, wholly or in part:
+**The candidate's name.** The name on file is also recognised without its accents or with their usual spellings ("Mueller" for "Müller"), joined
+or reversed ("JordanSynth", "synth_jordan"), with separated letters, and with the common Cyrillic and Greek look-alike letters. A different
+name at the top of the resume, such as a nickname or a maiden name, is removed too if it shares a word with the name on file or stands above contact details.
+What stays: a nickname the header doesn't state, a different name in a header without contact details, a name in another alphabet than on file (except in the header), and
+look-alikes from other alphabets or digits for letters.
 
-| Split over two lines | What stays |
+**Names that are also skills.** Someone called Ruby or Scála can know Ruby or Scala. Such a word is removed as a name next to the other name, a title or an
+initial, or where the sentence speaks of a person ("Ruby led the team"), and kept in a list of skills or with words about the skill ("Ruby on Rails"). Where the
+sentence fits both ("I worked with Ruby"), a wrong guess is possible either way. The gate doesn't look for parts of a name with fewer than three letters
+("Go", "An"), which would hold back too many resumes; the redaction does.
+
+**Line breaks.** PDFs often break lines in the middle of a detail. Two neighbouring lines, and three narrow ones, are therefore also read as one
+(`app/services/matching/line_breaks.py`), by the redaction and the gate alike. These still stay, wholly or in part:
+
+| Split | What stays |
 |---|---|
-| An email address, inside the domain (`user@exam` / `ple.com`) | the part on the first line |
-| A phone number after a hyphen (`(555) 010-` / `4477`), or an international one | all of it, or the last group |
-| A profile link (`linkedin.com/in/` / `patfake`) | the username |
-| A street address, before the word "Street" | the number and the street |
-| A labelled birth date, ID or passport number with its value on the next line, or an ID number split in two | the value, or its last part |
-| Someone else's name, after a label at the end of a line or split in two (`Hiring manager:` / `Jordan Synth`) | the name |
-| One word of the candidate's own name (`Fakena-` / `me`) | the word |
-| A title or initial and a surname that differs from a skill only by accents (`Ms.` / `Scala` for "Scála") | the surname |
+| A detail over four or more lines, or over three when they are wide | all of it, or its last part |
+| A column of labels that is read before the column of values (`Phone` / `Email` / ...) | values that are not recognised without their label, such as a birth date |
+| Someone else's name, broken inside a word without a hyphen (`Hiring manager: Jordan Syn` / `thetic`) | the last part |
+| Someone else's name below a label without a colon (`Manager` / `Jordan Synth`) | the name; after a colon, and below "Reports to", it is removed |
+| A link broken inside a word (`https://portfolio.exam` / `ple/pat-fake`) | the part on the second line |
+| A street address in lower case (`12 baker` / `street`) | all of it |
 
-A candidate's full name is still found when the break falls between its words. The table lists tested examples, not every case.
+The table lists tested examples, not every case.
 
 **Performance.** The patterns run on up to 200,000 characters. Runs of 20 or more blanks are shortened first, because patterns with
 several optional gaps become very slow on long blank runs. Timing tests cover known hostile inputs; they do not prove a bound for
 every input. Only about the first 100,000 characters of a resume (some 30 full pages) are matched, and the result says so; the rest is kept,
-shown and searched as before. Skills and years of experience were read from the whole text at upload, and still count. Preparing one resume takes at most about 0.6 seconds on a development machine. A search stops with an error page
-when its time is up before all resumes are prepared, so hundreds of very long resumes can still keep searches from finishing.
+shown and searched as before. Skills and years of experience were read from the whole text at upload, and still count. Preparing one resume of that length takes about 0.4 to 1.2 seconds on a development machine. The result is kept in memory, as redacted text for up to
+20 million characters in all, until the resume changes or is deleted, so only the first search after a start, and new resumes, take that time: 1,000 resumes of about 3,000 characters took 16 seconds at
+first and 0.1 seconds after that on a development machine. A search stops with an error page when its time is up before all resumes are prepared; the next one goes on from there.
+With several server processes, a resume deleted in one leaves the memory of the others at their next search or restart.
 
-**Instructions in resumes.** Text that reads like instructions to an AI is kept from engines, also over line breaks. This is a list of known
-phrasings, so other wordings get through. Engine output is validated, and a person has to read the result.
+**Instructions in resumes.** Text that reads like instructions to an AI is kept from engines, also over line breaks: text that speaks to a machine, that takes back what
+it was told, or that asks for a result for this candidate. This is a list of known
+phrasings, so other wordings get through. Engine output is validated, the result marks each skill that only the AI found and the resume doesn't name, and a person has to read it.
 
 Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phase5b_remediation.py`, `tests/test_phase5b_hotfix.py`, `tests/test_phase8c.py`,
-`tests/test_phase8c_low.py`.
+`tests/test_phase8c_low.py`, `tests/test_phase8e_privacy.py`, `tests/test_phase8e_names.py`, `tests/test_phase8e_instructions.py`, `tests/test_phase8e_preparation.py`.
 
 ## Identity, roles and requests
 
@@ -84,7 +91,7 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
 - **Browser headers.** Every page: a Content-Security-Policy with scripts only from the app's own files, no framing unless
   `RESUMEDB_FRAME_ANCESTORS` names a site, `nosniff`, and a same-origin referrer policy.
 - **Host names.** Preview mode answers only to `localhost` and `127.0.0.1`, so another site can't reach it by pointing its own name here.
-  `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted: set it, or have the gateway check.
+  `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted in development; in production the app doesn't start without it.
   IPv6 addresses can't be listed.
 - **Production guard.** `RESUMEDB_ENV=production` refuses a default or short `SECRET_KEY`, the mock backend, sample data, a missing identity
   function, disabled CSRF or insecure cookies. Unknown values stop the app. The mock
@@ -110,7 +117,8 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 - Bulk uploads go through the same checks, one file at a time. The larger request limit applies to that page only, and only for roles
   allowed to use it. Each file is stored completely or not at all, whatever happens to the others.
 - Identical files are found by SHA-256, kept apart from the resume record so engines never receive it. The duplicate
-  check, finding or creating the person, and saving the file and record are one store operation, so simultaneous uploads can't undo each other.
+  check, finding or creating the person, and saving the file and record are one store operation, so simultaneous uploads can't undo each other
+  or store one file twice.
 - Possible-duplicate warnings about the library are shown to recruiters and admins only. An uploader who submits a file that is already
   stored learns that the exact file is known, but not whether the details they typed match the record. Storing it again with corrected
   details is for admins only.
@@ -120,21 +128,25 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 
 **Limit.** A phone number is read from the resume text, so a shared or referee's number can cause a false warning, and a person with a new
 email and phone number is not recognised. A re-saved copy of the same document has different bytes and is stored as a new version.
-A batch runs inside one request, so it can occupy a worker for about 85 seconds, or 105 when it also has to wait for a reader.
+A batch runs inside one request and has 60 seconds for all its files; what isn't read by then is reported as not processed. With starting a reader, and waiting
+for one, it can occupy a worker for up to about 85 seconds.
 
-**Limit.** At most four files are read at once per server process, and nothing limits how many a person uploads. On Linux the
+**Limit.** At most four files are read at once per server process and eight more may wait; further uploads are asked to try again in a minute. Nothing limits how many a person uploads. On Linux the
 system refuses the reader memory over its limit. Lower soft or hard limits the server itself runs under are kept. On macOS the reader checks itself every 20 ms, so a single large allocation can pass the limit
 briefly. On Windows only the time limit applies. In production add a container limit for the server and its readers together.
 
 Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,
-`tests/test_phase8c.py`.
+`tests/test_phase8c.py`, `tests/test_phase8e_uploads.py`, `tests/test_phase8e_reader_memory.py`.
 
 ## Matching engines
 
 - Output is validated: known and unique ids, finite scores from 0 to 100, order, and text length.
 - Engine failures become a diagnostic code and a standard sentence, followed by the built-in fallback or a 503 page. The text of an
   exception raised by an engine is never shown or logged, because it may hold candidate data.
-- One deadline covers the engine and its fallback. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` calls run at once, including
+- An engine named in the configuration runs in a process of its own. It gets the environment variables that Python needs and those named in
+  `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`, never the app's secrets. The process is ended, with those it started, when a search runs out of time and
+  no other search is waiting for it.
+- One deadline covers loading the engine, its answer and the fallback. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` calls run at once, including
   timed-out ones. An engine gets its own copy of the request, so it cannot change the fallback's input.
 - Scores from different methods are shown in separate groups, and decimals are kept.
 - External AI needs `RESUMEDB_AI_ENABLED=true`. The fallback also needs `RESUMEDB_MATCH_FALLBACK_AI=true`.
@@ -142,12 +154,12 @@ Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploa
 - `SystemExit` counts as an engine failure wherever engine code raises it. The validated copy of a result holds only the framework's own
   values, so an engine's objects can't change or fail after the check.
 
-**Limits.** Python cannot stop a thread, so an engine that overruns keeps its CPU and slot until it returns. Importing and constructing
-an engine happen in the request, outside that time limit. The `external` flag is a declaration. Run
-untrusted engines in a separate process or service and enforce outbound network rules (integration guide, 6.1 and 6.2).
+**Limits.** The engine's process has no memory limit of its own and is not a sandbox: it runs as the same system user. Engines given as Python objects or registered
+under a short name run in a thread, which Python cannot stop, so one that overruns keeps its CPU and slot until it returns. The `external` flag is a declaration. Run
+untrusted engines in a separate service and enforce outbound network rules (integration guide, 6.1 and 6.2).
 
 Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tests/test_audit75_findings.py`,
-`tests/test_phase5b_boundary.py`.
+`tests/test_phase5b_boundary.py`, `tests/test_phase8e_engines.py`.
 
 ## Matching accuracy
 
@@ -157,10 +169,17 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
 - An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
   labelled so.
 
+- What a job waives or denies is read clause by clause (`waivers.py`), so "No Docker access, Python or SQL is a must" keeps Python and SQL. A required
+  and a preferred degree in one job are both scored.
+
+**Limit.** The rules know word order and word lists, not grammar. "Docker: no", "Not a Java shop", "Never use Docker", "None of our clients use Docker" and "Without Docker
+experience you can still apply" still count the skill, and "someone who does not need help with Python" and "Not using Python daily is a problem" drop it. Only a
+degree, not years, can have a second, preferred value. The results page lists what was scored.
+
 **Limit.** `tests/test_eval_rules.py` is a small stand-in evaluation, not a benchmark reviewed by recruiters. Launch thresholds have not
 been agreed, and AI quality has not been measured.
 
-Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_phase3_reliability.py`.
+Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_phase3_reliability.py`, `tests/test_phase8e_requirements.py`.
 
 ## Storage and scale
 
@@ -178,7 +197,7 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
   explanation, which no check can detect. So nothing they write about candidates is saved: only which requirements were met, the scores and the
   weights. A replacement engine's labels are saved only if they quote the job (or the app's own name for something in it), and its score
   badge is "Scored by" and the engine's configured name. The built-in rules explain each candidate from that resume alone, so their explanations are
-  saved and erased with it. Code: `app/services/matching/history.py`. A deleted job only loses its link.
+  saved and erased with it. The app's own notices, that only the start of a very long resume was matched and that only the AI found a skill, are saved as well. Code: `app/services/matching/history.py`. A deleted job only loses its link.
 - **Recruiter feedback** is one of four fixed answers per candidate in a saved result, stored apart from the result, which never changes. Free text is
   not accepted. Every change states the revision it was based on, and the store compares and writes under the same lock as the deletes, so a
   stale or simultaneous change is refused, never merged. A removal keeps the revision but not who, when or what, so an older page can't bring the
@@ -186,7 +205,8 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 - **Analytics** is computed on request from one read of the store and saves nothing. It is descriptive: it covers only what someone chose to save and
   review, says so on the page, and gives each share with its total. It has no demographic figures. **Limit:** it reads every saved result on each view.
 - **Saved jobs, results and feedback** have no owner limits: any recruiter or admin can delete all of them and change saved jobs and feedback (a saved result is never edited), there is no change history or retention
-  period, and preview mode records no author. Of two people editing a job at once, the last save wins.
+  period, and preview mode records no author. Someone who saves a job or note that another person has changed since they opened it is told so, keeps their text, and can save it again to replace the
+  other version. A shortlist's name has no such check.
 - **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the
   library's current search and filters.
 - **Limit.** Notes are free text about a person, with no retention period, edit history or, in preview mode, author. Agree on a policy
@@ -199,7 +219,7 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 - Uploads are linked to a person by the typed email, not by a verified user id.
 
 Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_candidate_management.py`,
-`tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`, `tests/test_feedback_analytics.py`, `tests/test_schema.py`.
+`tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`, `tests/test_feedback_analytics.py`, `tests/test_schema.py`, `tests/test_phase8e_saved.py`.
 
 ## Verification
 
@@ -208,7 +228,7 @@ Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_
 | Test suite (synthetic data, stubbed AI) | `python -m pytest -q tests` |
 | Engine contract | `python -m app.matching_engine.check builtin` (and `template`) |
 | Browser smoke test: viewer and 320 px layouts | `python scripts/browser_smoke.py` |
-| Python dependencies | `pip-audit -r requirements.txt` |
+| Python dependencies | `pip-audit --require-hashes --disable-pip -r locks/requirements.txt` |
 | Vendored browser libraries | `python scripts/check_vendor_advisories.py` |
 
 `.github/workflows/ci.yml` runs all of these on every push to `main` and `first-build` and on pull requests, with the suite on Python 3.11
@@ -218,6 +238,7 @@ and 3.12.
 
 ## Maintaining this
 
+- Installations use the hashed files in `locks/`. After changing a requirements file or `constraints.txt`, run `scripts/lock.sh` (needs `uv`) and commit the result.
 - A bug fix comes with a test that fails without it. Use synthetic data only.
 - Before growing a redaction word list, check that real job requirements still survive (`tests/test_phase5b_remediation.py`).
 - Vendored libraries live in versioned folders under `app/static/vendor/`. When upgrading one, rename its folder, update the templates and

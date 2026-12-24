@@ -12,8 +12,8 @@ class MatchEngine(ABC):
     engine_id:     short stable slug, lowercase letters, digits, "-" or "_" ("skills-v2").
     display_name:  shown to recruiters on the results page ("Salam skills matcher").
     version:       your version string, shown on the page.
-    external:      True if `match()` sends job or candidate data to ANYTHING outside this
-                   Python process (an API, a hosted model, another service). External engines
+    external:      True if `match()` sends job or candidate data to ANYTHING outside the
+                   process it runs in (an API, a hosted model, another service). External engines
                    are refused when external AI is switched off (RESUMEDB_AI_ENABLED=false).
                    Default True: say False only if nothing leaves the process.
 

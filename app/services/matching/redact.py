@@ -13,17 +13,20 @@ reach matching at all.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from app.data.models import Resume
 
 from .contacts import contact_values, header_names, phone_pattern
+from .line_breaks import split_details
 from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_named_person, phone_exempt, postal_exempt,
                         redact_named_people, shadow, simple_letters, skill_exempt, value_pattern)
+from .text import find_any, skill_aliases
 
 REDACTED = "[redacted]"
-MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes a second at most
+MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes about a second at most
 
 # Patterns here run on untrusted text of up to 200,000 characters, so none may blow up on it: a match may
 # only START at the beginning of a word run (the lookbehinds), and line rules never skip across lines.
@@ -76,6 +79,13 @@ PROTECTED_LINE_RE = re.compile(
     r"visa\s+status|disabilit\w*|health|photo|picture|headshot)\b(?:[ \t]*[:#]|[ \t]+[-–][ \t]).*$"
     r"|^[^\S\n]*(?:born|d\.?o\.?b\.?|birth\s*date)\b[ \t]*(?:on|in)?[ \t]*\d[\d/.\- ]*.*$"
     r"|^[^\S\n]*born[ \t]+(?:on[ \t]+)?\d{1,2}[ \t]+\w+[ \t]+\d{4}.*$", re.I | re.M)
+# A birth date wherever the line has it, also without a colon.
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+BIRTH_DATE_RE = re.compile(
+    r"\b(?:date\s+of\s+birth|d\.?o\.?b\.?|birth\s*date|birthday|born)\b[ \t]*[:#-]?[ \t]*(?:on[ \t]+)?"
+    rf"(?:{_DAY}[ \t./-]+(?:\d{{1,2}}|{_MONTH}),?[ \t./-]+\d{{2,4}}|{_MONTH}[ \t]+(?:{_DAY},?[ \t]+)?\d{{4}}"
+    r"|\d{4}[ \t./-]+\d{1,2}[ \t./-]+\d{1,2})\b", re.I)
 # Header bullets such as "Phone: ...", "Email: ..." that survived as labels only.
 # "Mobile: Swift, Kotlin" is a skills line, so "mobile" and "cell" lines go only if they hold a digit or an "@".
 CONTACT_LABEL_RE = re.compile(
@@ -105,22 +115,68 @@ def _replace(rx, exempt, text: str, view=shadow) -> str:
     return "".join(out) + text[last:]
 
 
-def redact_text(text: str, names: Optional[List[str]] = None,
-                literals: Optional[List[str]] = None, job: bool = False) -> str:
+def _redact_split(text: str, values: List[str], job: bool) -> str:
+    """Redact both parts of what a line break cuts in two, and keep the break. Whatever else such a part belongs to goes with
+    it, because the rest would no longer be recognised."""
+    spans = _merged(span[1:] for span in split_details(text, _detectors(job), values))
+    if not spans:
+        return text
+    detectors = [(rx, shadow) for _label, rx, _exempt in _detectors(job) + FIRST_DETECTORS + EXTRA_DETECTORS]
+    detectors += [(re.compile(value_pattern(value)), simple_letters) for value in values if len(value) >= 4]
+    starts, whole = [start for start, _ in spans], list(spans)
+    for first, last in _merged((max(0, start - 200), end + 200) for start, end in spans):
+        first, last = text.rfind("\n", 0, first) + 1, text.find("\n", last)                               # whole lines
+        around = text[first:last if last >= 0 else len(text)]
+        for rx, view in detectors:
+            for m in rx.finditer(view(around)):
+                i = bisect_left(starts, first + m.end()) - 1                 # the last part that starts before its end
+                if i >= 0 and spans[i][1] > first + m.start():
+                    whole.append((first + m.start(), first + m.end()))
+    out, last = [], 0
+    for start, end in _merged(whole):
+        out += [text[last:start], REDACTED, ("\n" + REDACTED) * text.count("\n", start, end)]
+        last = end
+    return "".join(out) + text[last:]
+
+
+def _merged(spans) -> List[Tuple[int, int]]:
+    """The spans in order, with overlapping ones as one."""
+    out: List[Tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if out and start < out[-1][1]:
+            out[-1] = (out[-1][0], max(end, out[-1][1]))
+        else:
+            out.append((start, end))
+    return out
+
+
+def _name_parts(name: Optional[str]) -> List[str]:
+    """Each part of a name on its own (e.g. a surname used later in the text), and both halves of a hyphenated one."""
+    return [sub for part in re.split(r"[\s,]+", name or "") for sub in dict.fromkeys([part, *part.split("-")])]
+
+
+def redact_text(text: str, names: Optional[List[str]] = None, literals: Optional[List[str]] = None, job: bool = False,
+                phones: Optional["re.Pattern"] = None) -> str:
     """Generic redaction: emails, URLs, phones, street addresses and postal codes,
     lines about personal characteristics (birth date, age, gender, nationality...),
     identification and bank numbers, usernames, labelled names of other people, plus the given names (each part removed
     as a whole word) and literal values. Pattern-based: it reduces what identifies a person but
-    does not guarantee anonymity. `job=True` for job descriptions."""
+    does not guarantee anonymity. `job=True` for job descriptions, `phones` for the candidate's own numbers."""
     text = drop_invisible(text or "")
+    values = [v for v in [*(names or []), *(literals or [])] if v]
+    parts = {name: [part for part in _name_parts(name) if len(part) >= 2] for name in names or []}
+    # First, while a detail that goes on in the next line still has both its parts.
+    text = _redact_split(text, [*values, *(sub for subs in parts.values() for sub in subs)], job)
     text = _replace(EMAIL_RE, None, text)
     text = _replace(URL_RE, None, text)
     for _label, rx, exempt in FIRST_DETECTORS:
         text = _replace(rx, exempt, text)
+    if phones is not None:
+        text = _replace(phones, None, text)
     text = (HOME_LINE_RE if job else LOCATION_LINE_RE).sub(REDACTED, text)
     text = PROTECTED_LINE_RE.sub(REDACTED, text)
     text = CONTACT_LABEL_RE.sub(REDACTED, text)
-    values = [v for v in [*(names or []), *(literals or [])] if v]
+    text = _replace(BIRTH_DATE_RE, None, text)
     for value in literals or []:
         text = _redact_literal(text, value, values)
     for rx in (STREET_RE, STREET_FIRST_RE, PO_BOX_RE, UNIT_RE):
@@ -131,13 +187,8 @@ def redact_text(text: str, names: Optional[List[str]] = None,
     text = _replace(PHONE_RE, phone_exempt, text)
     text = redact_named_people(text, REDACTED)
     for name in names or []:
-        text = _redact_literal(text, name, values)  # full name first
-        for part in re.split(r"[\s,]+", name or ""):
-            # Each name part on its own (e.g. a surname used later in the text).
-            # Hyphenated surnames are also split so "Mbeki" alone is caught.
-            for sub in {part, *part.split("-")}:
-                if len(sub) >= 2:
-                    text = _redact_literal(text, sub, values)
+        for value in [name, *parts[name]]:                         # full name first
+            text = _redact_literal(text, value, values)
     return text
 
 
@@ -153,10 +204,13 @@ def compact_redacted(text: str) -> str:
     return "\n".join(keep).strip()
 
 
-_DETECTORS = [("email", EMAIL_RE), ("web address", URL_RE), ("phone number", PHONE_RE), ("street address", STREET_RE),
-              ("street address", STREET_FIRST_RE), ("PO box", PO_BOX_RE), ("postal code", POSTAL_RE),
-              ("address line", LOCATION_LINE_RE), ("personal characteristic", PROTECTED_LINE_RE),
-              ("contact line", CONTACT_LABEL_RE)]
+def _detectors(job: bool) -> list:
+    """(label, pattern, exempt(match) or None) of everything found here, for the privacy gate and for split details."""
+    return [("email", EMAIL_RE, None), ("web address", URL_RE, None), ("phone number", PHONE_RE, phone_exempt),
+            ("street address", STREET_RE, None), ("street address", STREET_FIRST_RE, None), ("PO box", PO_BOX_RE, None),
+            ("postal code", POSTAL_RE, postal_exempt), ("address line", HOME_LINE_RE if job else LOCATION_LINE_RE, None),
+            ("personal characteristic", PROTECTED_LINE_RE, None), ("contact line", CONTACT_LABEL_RE, None),
+            ("birth date", BIRTH_DATE_RE, None)]
 
 
 def strip_markers(text: str) -> str:
@@ -188,10 +242,12 @@ def identity_values(resume: Resume) -> List[str]:
     """Strings that identify this candidate: full name and its parts, email,
     phone, the location with its parts, and contact values found in the resume's header; spelled as in the text."""
     values = [resume.candidate_name, resume.email, resume.phone, resume.location]
-    values += contact_values(resume) + header_names(resume) + _name_orders(resume)
-    values += re.split(r"[\s,]+", resume.candidate_name or "")
+    values += contact_values(resume) + _name_orders(resume)
+    for name in [resume.candidate_name or "", *header_names(resume)]:
+        values += [name, *_name_parts(name)]
     values += [p for p in (resume.location or "").split(",")]
-    return [v for v in (drop_invisible(v or "").strip() for v in values) if len(v) >= 3]
+    values = [drop_invisible(v or "").strip() for v in values]
+    return [v for v in dict.fromkeys(values) if len(v) >= 3 or v > "\u2e80"]            # a Chinese name can have two letters
 
 
 def privacy_findings(text: str, identities: Optional[List[str]] = None, job: bool = False) -> List[str]:
@@ -202,9 +258,7 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
     text = drop_invisible(text or "")
     plain = shadow(text)
     found = []
-    checks = [(label, HOME_LINE_RE if job and rx is LOCATION_LINE_RE else rx,
-               {PHONE_RE: phone_exempt, POSTAL_RE: postal_exempt}.get(rx)) for label, rx in _DETECTORS]
-    for label, rx, exempt in checks + FIRST_DETECTORS + EXTRA_DETECTORS:
+    for label, rx, exempt in _detectors(job) + FIRST_DETECTORS + EXTRA_DETECTORS:
         if label not in found and any(not (exempt and exempt(m)) for m in rx.finditer(plain)):
             found.append(label)
     if has_named_person(text):
@@ -215,7 +269,7 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
         if any(not (exempt and exempt(m)) for m in re.finditer(value_pattern(value), simple)):
             found.append("name or contact value")
             break
-    return found
+    return list(dict.fromkeys(found + [label for label, *_ in split_details(text, _detectors(job), identities)]))
 
 
 def matched_part(text: str) -> str:
@@ -235,17 +289,27 @@ def _redact_for(resume: Resume, text: str) -> str:
     location = resume.location or ""
     # The full location string plus each comma-separated part (street, city…).
     literals = [resume.email, resume.phone, location] + [p for p in location.split(",") if p.strip()]
-    text = drop_invisible(text or "")
-    phones = phone_pattern(resume)
-    if phones is not None:
-        text = _replace(phones, None, text)
     return redact_text(text, names=[resume.candidate_name] + header_names(resume),
-                       literals=literals + contact_values(resume) + _name_orders(resume))
+                       literals=literals + contact_values(resume) + _name_orders(resume), phones=phone_pattern(resume))
 
 
 def redact_resume(resume: Resume) -> str:
     """The resume's text with its candidate's identity removed."""
     return _redact_for(resume, resume.text)
+
+
+def own_skills(resume: Resume, redacted: Optional[str] = None) -> List[str]:
+    """The resume's skills, without any that its text names only as part of the candidate's name or address: someone called
+    Ruby is not a Ruby developer. `redacted` is redact_resume(resume), if the caller has it."""
+    skills = list(resume.skills or [])
+    own = {word for value in identity_values(resume) for word in re.findall(r"\w+", simple_letters(value))}
+    shared = [s for s in skills if own.intersection(re.findall(r"\w+", simple_letters(" ".join(skill_aliases(s)))))]
+    if not shared:
+        return skills
+    redacted = redact_resume(resume) if redacted is None else redacted
+    text = drop_invisible(resume.text or "")
+    only_a_name = {s for s in shared if find_any(text, skill_aliases(s)) and not find_any(redacted, skill_aliases(s))}
+    return [s for s in skills if s not in only_a_name]
 
 
 @dataclass
@@ -259,10 +323,11 @@ class CandidateProfile:
 
 
 def build_profile(resume: Resume) -> CandidateProfile:
+    text = redact_resume(resume)
     return CandidateProfile(
         resume_id=resume.id,
-        text=redact_resume(resume),
+        text=text,
         headline=_redact_for(resume, resume.headline),
-        skills=list(resume.skills or []),
+        skills=own_skills(resume, text),
         years_experience=resume.years_experience,
     )

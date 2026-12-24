@@ -241,7 +241,10 @@
     return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   }
   /* Bulk upload: one name and email per chosen file, in the same order the browser sends the files.
-     Batches over a limit are stopped here so nothing typed is lost; the server checks again. */
+     Batches over a limit are stopped here so nothing typed is lost; the server checks again.
+     What was typed for a file comes back when a file of that name is chosen again, also after the server refused the batch. */
+  var typed = Object.create(null);            // a file can be called "constructor"
+  function remember(name, person, email) { if (person || email) (typed[name] = typed[name] || []).push([person, email]); }
   function showBatch(input, out) {
     var files = Array.prototype.slice.call(input.files || []);
     var rows = document.querySelector("[data-file-rows]");
@@ -255,19 +258,28 @@
     if (total >= input.dataset.maxBatchMb * MB) problem = "These files must be under " + input.dataset.maxBatchMb + " MB together.";
     if (files.length > input.dataset.maxFiles) problem = "Please choose at most " + input.dataset.maxFiles + " files.";
     input.setCustomValidity(problem);
+    Array.prototype.forEach.call(rows.children, function (row) {
+      var fields = row.querySelectorAll("input");
+      remember(row.dataset.file, fields[0].value, fields[1].value);
+    });
     out.textContent = problem || (files.length ? files.length + (files.length === 1 ? " file" : " files") + " selected (" + formatSize(total) + ")" : "");
     rows.textContent = "";
     if (problem) return;
     files.forEach(function (f, i) {
       var row = template.content.cloneNode(true);
       row.querySelector("legend").textContent = (i + 1) + ". " + f.name;
-      Array.prototype.forEach.call(row.querySelectorAll("input"), function (field) {
+      row.firstElementChild.dataset.file = f.name;
+      var known = (typed[f.name] || []).shift() || ["", ""];
+      Array.prototype.forEach.call(row.querySelectorAll("input"), function (field, n) {
         field.id = "file-" + i + "-" + field.name;
+        field.value = known[n];
         field.previousElementSibling.htmlFor = field.id;
       });
       rows.appendChild(row);
     });
   }
+  var refused = document.querySelector("[data-typed]");
+  if (refused) JSON.parse(refused.dataset.typed).forEach(function (t) { remember(t[0], t[1], t[2]); });
   Array.prototype.forEach.call(document.querySelectorAll("[data-dropzone]"), function (zone) {
     var input = zone.querySelector("input[type=file]");
     var out = zone.querySelector("[data-dropzone-file]");

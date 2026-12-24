@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from app.data.models import SavedMatch
 
+from .builtin_engine import AI_ONLY
+from .pipeline import LONG_RESUME_NOTE
 from .requirements import extract_requirements
 
 
@@ -14,7 +16,8 @@ def keep_erasable(match: SavedMatch) -> None:
     """Drop everything a replacement engine or an AI wrote about candidates. Both see many resumes at once, so
     text about one can sit in another's explanation, where deleting the first resume couldn't erase it, and no
     check can tell. Which requirements were met, the scores and the weights stay. A replacement engine's labels
-    stay only if they quote the job. Explanations by the built-in rules stay: the app writes them from one resume."""
+    stay only if they quote the job. Two sentences of the app's own stay: that a resume was cut, and that only the AI
+    credits a requirement. Explanations by the built-in rules stay: the app writes them from one resume."""
     found = [r.label for r in extract_requirements(match.job_text).items()]   # the app's own names, e.g. "PostgreSQL"
     quotable = [f" {' '.join(_words(text))} " for text in [*match.job_text.splitlines(), *found]]
 
@@ -29,11 +32,11 @@ def keep_erasable(match: SavedMatch) -> None:
         match.criteria = kept
     written = [c for c in match.candidates if c.source != "rules"]
     for c in written:
-        c.note = ""
+        c.note = LONG_RESUME_NOTE if LONG_RESUME_NOTE in c.note else ""
         if match.engine_id != "builtin":
             c.source_label = f"Scored by {match.engine_label}"
         for reason in c.met + c.missing:
-            reason["detail"] = ""
+            reason["detail"] = AI_ONLY if match.engine_id == "builtin" and AI_ONLY in reason["detail"] else ""
             if match.engine_id != "builtin" and not from_job(reason["requirement"]):
                 reason["requirement"] = "Other requirement"
     if written:

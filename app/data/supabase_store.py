@@ -1,15 +1,9 @@
 """Supabase backend — NOT IMPLEMENTED, intentionally left for the client.
 
-How to finish it:
-  1. Create the tables and storage bucket in `supabase/schema.sql`.
-  2. `pip install supabase` and add it to requirements.txt.
-  3. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment
-     (never in the browser, never in git).
-  4. Fill in each method below so it returns the same dataclasses as
-     `MockStore` (see app/data/models.py). Use `Person.from_dict` /
-     `Resume.from_dict` on rows; table columns match the dataclass fields.
-  5. Run the test suite with RESUMEDB_BACKEND=supabase against a test project.
-  6. Set RESUMEDB_BACKEND=supabase.
+How to finish it: "Switching to Supabase" in README.md. The way to connect, the credentials and who may see which rows are not
+decided yet (ROADMAP.md, phase 8B). The constructor's URL and key are only a placeholder for them. Each method below returns the
+same dataclasses as `MockStore` (app/data/models.py): use `Person.from_dict` / `Resume.from_dict` on rows, the table columns match
+the dataclass fields.
 
 Suggested mapping:
   people            -> table `people`. "The same email" is email_key() in app/data/models.py, never SQL lower(), whose result
@@ -18,14 +12,15 @@ Suggested mapping:
   original files    -> storage bucket `resumes`, path `<resume_id>/<filename>`
   file hashes       -> column `resumes.file_sha256`, set with the file (drop it and `search` from a row before
                        `Resume.from_dict`). The column is not unique on purpose
-  add_upload        -> one transaction: pg_advisory_xact_lock on the email, then on the hash, duplicate check, insert the
-                       person if missing, insert the resume. If it fails, delete only this resume's own file
+  add_upload        -> one transaction: pg_advisory_xact_lock on the email, then on the hash, duplicate check
+                       (both rules of interface.py), insert the person if missing, insert the resume. If it fails, delete only this resume's own file
   search_resumes    -> Postgres full-text search on a generated tsvector column; the filters are ordinary
                        WHERE conditions, shared with count_resumes so pages and totals agree
   search_page       -> rows and total from one statement or one repeatable-read transaction
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
   notes             -> table `resume_notes`
-  saved jobs        -> table `saved_jobs`
+  saved jobs        -> table `saved_jobs`. For both, `seen` is one more WHERE condition of the update (updated_at is not
+                       distinct from it); if no row was updated, read it to tell EditedMeanwhile from NotFound
   matching history  -> tables `saved_matches`, `saved_match_candidates` and `saved_match_evidence` (the link to a
                        resume and what quotes it, deleted with it). add_saved_match is one transaction that starts with
                        insert into `saved_match_ids` on conflict do nothing. If that inserted nothing, return the
@@ -62,8 +57,6 @@ class SupabaseStore(DataStore):
     def __init__(self, url: str, key: str):
         if not url or not key:
             raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.")
-        # from supabase import create_client
-        # self.client = create_client(url, key)
         raise NotImplementedError(_MSG)
 
     def list_people(self) -> List[Person]:
@@ -146,7 +139,7 @@ class SupabaseStore(DataStore):
     def add_note(self, resume_id: str, body: str, author: str = "") -> Note:
         raise NotImplementedError(_MSG)
 
-    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "", seen: Optional[str] = None) -> Note:
         raise NotImplementedError(_MSG)
 
     def delete_note(self, resume_id: str, note_id: str) -> None:
@@ -182,7 +175,7 @@ class SupabaseStore(DataStore):
     def add_job(self, job: SavedJob) -> SavedJob:
         raise NotImplementedError(_MSG)
 
-    def update_job(self, job_id: str, title: str, description: str) -> None:
+    def update_job(self, job_id: str, title: str, description: str, seen: Optional[str] = None) -> None:
         raise NotImplementedError(_MSG)
 
     def delete_job(self, job_id: str) -> None:

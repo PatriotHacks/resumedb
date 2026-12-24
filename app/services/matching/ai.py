@@ -381,6 +381,9 @@ def _apply_rule_structure(req: JobRequirements, job_text: str) -> JobRequirement
     rules = rule_extract(job_text)
     if rules.education_equivalent and req.education_level:
         req.education_equivalent = True      # stated in the degree line itself
+    if rules.preferred_education_level:      # the AI's reply has room for one degree
+        req.education_level, req.education_required = rules.education_level, rules.education_required
+        req.preferred_education_level = rules.preferred_education_level
     canon = lambda names: {o.lower() for n in names for o in skill_options(n)}  # noqa: E731
 
     for importance, groups in (("must", [g for g in rules.must_have_skills if len(skill_options(g)) > 1]),

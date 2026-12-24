@@ -128,7 +128,7 @@
       <dt>Experience</dt>
       <dd>{% if req.min_years %}{{ req.min_years_label }}+ years{% if not req.years_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
       <dt>Education</dt>
-      <dd>{% if req.education_level %}{{ req.education_label }} or higher{% if req.education_equivalent %} <span class="muted">(or equivalent experience)</span>{% endif %}{% if not req.education_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
+      <dd>{% if req.education_level %}{{ req.education_label }} or higher{% if req.education_equivalent %} <span class="muted">(or equivalent experience)</span>{% endif %}{% if not req.education_required %} <span class="muted">(preferred)</span>{% endif %}{% if req.preferred_education_level %}; {{ req.preferred_education_label }} or higher <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
       {% if req.certifications %}
       <dt>Certifications</dt>
       <dd>{% for c in req.certifications %}<span class="badge {{ '' if c.required else 'match-badge-nice' }}">{{ c.name }}{% if not c.required %} (preferred){% endif %}</span> {% endfor %}</dd>

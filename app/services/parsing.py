@@ -64,6 +64,7 @@ class ParseLimits:
 
 
 DEFAULT_LIMITS = ParseLimits()
+_XML_NO_MEMORY = 2                        # lxml.etree.ErrorTypes.ERR_NO_MEMORY
 
 
 def file_type_for(filename: str, allowed=("pdf", "docx", "text")) -> str:
@@ -212,6 +213,8 @@ def extract_text(filename: str, data: bytes, limits: ParseLimits = None, allowed
     except (UnsupportedFile, MemoryError):            # out of memory says nothing about the file being corrupt
         raise
     except Exception as exc:  # corrupt / not really that type
+        if getattr(exc, "code", None) == _XML_NO_MEMORY and type(exc).__name__ == "XMLSyntaxError":
+            raise MemoryError from exc                # how the XML library says it was refused memory (Linux)
         raise UnsupportedFile(f"Couldn't read this {kind.upper()} file.") from exc
     deadline.check()                              # the last page or cell can be the slow one
     text = valid_unicode(text).replace("\x00", "").strip()

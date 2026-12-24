@@ -138,6 +138,8 @@ def set_role(person_id):
     except LastAdminError:               # someone else changed admins since the check above
         flash("The last admin can't be demoted. Make someone else an admin first.", "error")
         return _back()
+    except NotFound:                     # someone else removed that person since the check above
+        abort(404)
     flash(f"Role changed to {new_role.value}.", "success")
     return _back()
 
@@ -156,5 +158,7 @@ def remove_person(person_id):
     except LastAdminError:
         flash("The last admin can't be removed. Make someone else an admin first.", "error")
         return _back()
+    except NotFound:
+        abort(404)
     flash("Person removed. Their resumes are still in the library.", "success")
     return _back()

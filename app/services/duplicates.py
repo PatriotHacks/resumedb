@@ -34,6 +34,11 @@ def is_version_of(resume: Resume, other: Resume) -> bool:
     return _same_contact(resume, other) and _name(resume) == _name(other)
 
 
+def is_same_upload(resume: Resume, other: Resume) -> bool:
+    """For two records with the same file: were the same details typed? An admin may store a file again to correct them."""
+    return is_version_of(resume, other) and resume.headline == other.headline
+
+
 def possible_duplicates(resume: Resume, others: List[Resume]) -> List[Tuple[Resume, str]]:
     """(record, reason) pairs, in the order of `others`, once per candidate."""
     found = {}

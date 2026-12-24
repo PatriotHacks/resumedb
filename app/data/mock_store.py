@@ -14,9 +14,10 @@ import threading
 from dataclasses import asdict
 from typing import Dict, List, Optional, Tuple
 
+from app.services.duplicates import is_same_upload
 from app.validation import MAX_SHORTLIST, MAX_TAGS, valid_unicode
 
-from .interface import DataStore, DuplicateFile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
+from .interface import DataStore, DuplicateFile, EditedMeanwhile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
 from .models import (ASSESSMENTS, Feedback, Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
                      utc_now, email_key)
 
@@ -237,7 +238,8 @@ class MockStore(DataStore):
 
     def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
         with self._lock:
-            if unique_file and self.resumes_with_file(hashlib.sha256(file.data).hexdigest()):
+            copies = self.resumes_with_file(hashlib.sha256(file.data).hexdigest())
+            if copies and (unique_file or any(is_same_upload(resume, c) for c in copies)):
                 raise DuplicateFile("this file is already stored")
             db = self._read()
             person = self.find_person_by_email(resume.email)
@@ -348,8 +350,11 @@ class MockStore(DataStore):
         meta = self._file_meta(resume_id)
         if meta is None:
             return None
-        with open(os.path.join(self.files_dir, resume_id, meta["filename"]), "rb") as f:
-            data = f.read()
+        try:
+            with open(os.path.join(self.files_dir, resume_id, meta["filename"]), "rb") as f:
+                data = f.read()
+        except FileNotFoundError:                        # the folder was changed by hand, or the resume deleted just now
+            return None
         return StoredFile(filename=meta["filename"], content_type=meta["content_type"], data=data)
 
     def set_resume_file(self, resume_id: str, file: StoredFile) -> None:
@@ -425,13 +430,24 @@ class MockStore(DataStore):
             self._write(db)
             return note
 
-    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "") -> Note:
+    @staticmethod
+    def _edit(row: dict, seen: Optional[str], **texts) -> bool:
+        """Put `texts` into the row if it is still the version that was seen. False if it already has them."""
+        if seen is not None and seen != row.get("updated_at", ""):
+            if all(row[k] == v for k, v in texts.items()):          # the same form sent twice
+                return False
+            raise EditedMeanwhile("This was changed meanwhile.")
+        row.update(texts, updated_at=utc_now("microseconds"))
+        return True
+
+    def update_note(self, resume_id: str, note_id: str, body: str, updated_by: str = "", seen: Optional[str] = None) -> Note:
         with self._lock:
             db = self._read()
             for n in db["resume_notes"]:
                 if n["id"] == note_id and n["resume_id"] == resume_id:
-                    n.update(body=body, updated_by=updated_by, updated_at=utc_now("microseconds"))
-                    self._write(db)
+                    if self._edit(n, seen, body=body):
+                        n["updated_by"] = updated_by
+                        self._write(db)
                     return Note.from_dict(n)
         raise NotFound(f"note {note_id}")
 
@@ -532,11 +548,11 @@ class MockStore(DataStore):
             self._write(db)
             return job
 
-    def update_job(self, job_id: str, title: str, description: str) -> None:
+    def update_job(self, job_id: str, title: str, description: str, seen: Optional[str] = None) -> None:
         with self._lock:
             db = self._read()
-            self._job(db, job_id).update(title=title, description=description, updated_at=utc_now("microseconds"))
-            self._write(db)
+            if self._edit(self._job(db, job_id), seen, title=title, description=description):
+                self._write(db)
 
     def delete_job(self, job_id: str) -> None:
         with self._lock:

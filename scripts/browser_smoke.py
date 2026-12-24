@@ -4,7 +4,7 @@ Starts the app on a free local port with a throwaway data folder, uploads a fake
 fake Word file through the uploader page, opens each from the library, and checks that
 the pages draw, nothing errors in the console, and no page scrolls sideways at 320 px.
 
-    pip install -r requirements-dev.txt playwright && playwright install chromium
+    pip install -r requirements-dev.txt && playwright install chromium
     python scripts/browser_smoke.py            # PW_CHANNEL=chrome to use installed Chrome
 """
 import io
@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
-from app.data.models import Resume  # noqa: E402
+from app.data.models import Resume, StoredFile  # noqa: E402
 from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
@@ -110,6 +110,32 @@ def main():
         again = page.locator(".up-status").all_inner_texts()
         check(first == ["Stored"] and again == ["Duplicate"], f"reloading bulk results stores nothing twice {first} {again}")
         page.goto(base + "/upload/bulk")
+        pick = [{"name": f"late-{i}.pdf", "mimeType": octet, "buffer": b"x"} for i in range(21)]
+        page.set_input_files("#resumes", files=pick[:2])
+        page.get_by_label("Full name").nth(1).fill("Late Viewer")
+        page.set_input_files("#resumes", files=pick[1:3])
+        kept = page.get_by_label("Full name").nth(0).input_value()
+        page.evaluate("document.getElementById('resumes').dataset.maxFiles = 99")          # so that the server refuses the batch
+        page.set_input_files("#resumes", files=pick)
+        for i in range(21):
+            page.get_by_label("Full name").nth(i).fill(f"Late Viewer {i}")
+            page.get_by_label("Email").nth(i).fill(f"late{i}@example.com")
+        with page.expect_navigation():
+            page.click("button[type=submit]")
+        page.set_input_files("#resumes", files=pick[3:5])
+        back = [page.get_by_label(label).nth(1).input_value() for label in ("Full name", "Email")]
+        check(kept == "Late Viewer" and back == ["Late Viewer 4", "late4@example.com"] and not bulk_errors,
+              f"names typed for files come back when the files are chosen again, also after a refused batch {kept} {back}")
+        # Names that every JavaScript object already has something under.
+        odd = [{"name": name, "mimeType": octet, "buffer": b"x"} for name in ("constructor", "toString", "__proto__")]
+        page.set_input_files("#resumes", files=odd)
+        shown = page.locator("[data-file-rows] fieldset").count()
+        for i in range(shown):
+            page.get_by_label("Full name").nth(i).fill(f"Odd Viewer {i}")
+        page.set_input_files("#resumes", files=odd[::-1])
+        back = [page.get_by_label("Full name").nth(i).input_value() for i in range(page.locator("[data-file-rows] fieldset").count())]
+        check(back == ["Odd Viewer 2", "Odd Viewer 1", "Odd Viewer 0"] and not bulk_errors,
+              f"files called like a built-in property keep their names too {back} {bulk_errors[:2]}")
         page.evaluate("""() => { const d = new DataTransfer(), i = document.getElementById("resumes");
           for (let n = 0; n < 5; n++) d.items.add(new File([new Uint8Array(10 * 1024 * 1024)], n + ".pdf"));
           i.files = d.files; i.dispatchEvent(new Event("change")); }""")
@@ -126,6 +152,27 @@ def main():
         pg.locator(".rec-name", has_text="Vera Viewer").click()
         pg.wait_for_timeout(2500)
         check(pg.evaluate(INK) > 200, "PDF page is drawn by PDF.js")
+        # A PDF of several pages keeps its pages and fills the viewer, however the window changes meanwhile.
+        store = app.extensions["resumedb_store"]
+        long_pdf = store.add_resume(Resume("Lena Pages", "Python", email="lena@example.com"), StoredFile("lena.pdf", "application/pdf", make_pdf(TEXT * 40)))
+        size = """() => { const p = [...document.querySelectorAll(".rec-page")], v = document.querySelector(".rec-viewer");
+          return [p.length, new Set(p.map(c => c.getAttribute("aria-label"))).size, p.every(c => Math.abs(c.offsetWidth - (v.clientWidth - 32)) < 3)]; }"""
+        pg.goto(base + f"/recruiter/resumes/{long_pdf.id}")
+        pg.locator(".rec-page").nth(4).wait_for()
+        for w in (1100, 700, 1200, 800):
+            pg.set_viewport_size({"width": w, "height": 900})
+            pg.wait_for_timeout(230)
+        pg.wait_for_timeout(1500)
+        quick = pg.evaluate(size)
+        pg.click("#tab-text")
+        pg.set_viewport_size({"width": 1280, "height": 900})
+        pg.wait_for_timeout(600)
+        pg.click("#tab-doc")
+        pg.wait_for_timeout(1500)
+        hidden = pg.evaluate(size)
+        check(quick == hidden == [quick[0], quick[0], True] and quick[0] > 4,
+              f"PDF pages are drawn once each and at full width after resizing, also behind the Text tab {quick} {hidden}")
+        store.delete_resume(long_pdf.id)
         pg.goto(base + "/recruiter/")
         pg.locator(".rec-name", has_text="Wade Viewer").click()
         pg.wait_for_timeout(2000)

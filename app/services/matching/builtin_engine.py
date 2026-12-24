@@ -29,6 +29,7 @@ from .scoring import CandidateMatch, combine, rank_key, score_candidate
 
 SHORTLIST_SIZE = 15
 AI_DEADLINE_SECONDS = 100   # total time allowed for all AI calls in one match
+AI_ONLY = "(only the AI credits this; the rule check didn't find it)"
 
 
 class BuiltinEngine(MatchEngine):
@@ -197,7 +198,8 @@ def _group_safety_net(items: List[Requirement], credits: Dict[str, Tuple[float, 
 
 def _merge(items: List[Requirement], ai_credits: Dict[str, Tuple[float, str]],
            rule_match) -> Dict[str, Tuple[float, str]]:
-    """AI credits, falling back to the rule credit for any requirement the AI skipped."""
+    """AI credits, falling back to the rule credit for any requirement the AI skipped. The reader is told where the AI credits
+    a skill or certificate that the rules didn't find: right for a paraphrase, and the trace of a resume that talked it round."""
     rule = {}
     if rule_match:
         for reason in rule_match.met + rule_match.missing:
@@ -205,7 +207,10 @@ def _merge(items: List[Requirement], ai_credits: Dict[str, Tuple[float, str]],
     out = {}
     for r in items:
         if r.id in ai_credits:
-            out[r.id] = ai_credits[r.id]
+            credit, evidence = ai_credits[r.id]
+            if r.kind in ("skill", "certification") and credit >= 0.5 and rule.get(r.label, (1,))[0] == 0:
+                evidence = f"{evidence} {AI_ONLY}".strip()
+            out[r.id] = (credit, evidence)
         elif r.label in rule:
             out[r.id] = rule[r.label]
     return out

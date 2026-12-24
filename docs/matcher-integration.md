@@ -184,7 +184,7 @@ class MyEngine(MatchEngine):
     engine_id = "my-engine"                 # short lowercase slug
     display_name = "Salam matcher"          # shown to recruiters on the results page
     version = "1.0"                         # shown to recruiters
-    external = False                        # True if match() sends data outside this Python process
+    external = False                        # True if match() sends data outside the process it runs in
 
     def match(self, request: MatchRequest) -> EngineResponse:
         ...
@@ -389,10 +389,10 @@ Required of you:
   results or raise `MatchEngineError`. An invalid answer is not a refusal: with no candidates, return an empty list or raise.
 - **Score only on the job's requirements.** Do not use personal details that redaction missed, and do not try to infer names, gender, age,
   nationality or location from the text.
-- **Say whether you are external.** If `match()` sends job or candidate text to anything outside this Python process
+- **Say whether you are external.** If `match()` sends job or candidate text to anything outside the process it runs in
   (a hosted model, an API, another service) set `external = True`. External engines are refused unless
   `RESUMEDB_AI_ENABLED=true` (it is **off by default**, and any value other than true/1/yes/on means off); a value
-  that is not exactly `True` or `False` is a configuration error. Keep secrets (API keys) in environment variables, never in code, never in a page, never in a log.
+  that is not exactly `True` or `False` is a configuration error. Keep secrets (API keys) in environment variables, never in code, never in a page, never in a log, and name them in `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`.
 
 ## 5. Errors
 
@@ -464,7 +464,7 @@ characters of text; `skills` and `years_experience` come from the whole resume:
 | Street addresses, PO boxes, postal codes | (resumes also: `Location:` / `City:` lines) |
 | Identification and bank numbers | US SSN format, UK National Insurance, labelled passport / licence / national ID, IBANs, payment card numbers |
 | Lines about birth date, age, gender, nationality and similar | |
-| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again. Names also without accents, joined, reversed, letter-spaced, or with common Cyrillic and Greek look-alike letters. A listed skill spelled almost like the name is kept (Scala for a candidate called "Scála"), so such a surname can stay, also when a title or initial is on the line before |
+| The candidate's own name and contact values | the values on file, plus usernames, phone numbers and a matching name found in the resume's first 12 lines, wherever they appear again. Names also without accents, joined, reversed, letter-spaced, or with common Cyrillic and Greek look-alike letters. Other spellings of accents too ("Mueller" for "Müller"). A name that is also a listed skill (Ruby, Scala) stays where the words around it speak of the skill, so it can stay where the person is meant |
 | Other people's names **only where labelled**, in capitals too | `Name: ...`, `Hiring manager: ...`, `Reports to ...`, `References: ...`, `Dr. ...` |
 
 - **Job text contains no placeholders**: `[redacted]` markers are removed, so you can treat every word as written.
@@ -476,34 +476,39 @@ characters of text; `skills` and `years_experience` come from the whole resume:
 - Runs of 20 or more blanks are shortened, so don't rely on exact spacing.
 - **This is not anonymisation.** Patterns miss things: unlabelled personal names, employer, school or project names that
   identify someone, unusual spellings ("five five five..."), names after labels not listed, a username with no label or "@", web
-  endings not listed, unlabelled local phone numbers of 7 or 8 digits, other alphabets, details split across lines, and ID formats
-  not listed. Line breaks matter most, because PDFs often break a line inside an email address, phone number or name:
-  [tested examples](security-and-reliability.md#privacy-and-redaction). Treat everything you receive as personal data: don't store it, don't log it, and get approval before any
+  endings not listed, unlabelled local phone numbers of 7 or 8 digits, other alphabets, some details that a line break splits, and ID formats
+  not listed: [tested examples](security-and-reliability.md#privacy-and-redaction). Treat everything you receive as personal data: don't store it, don't log it, and get approval before any
   of it leaves your process.
 
-### 6.1 Time limit, concurrency, and the limits of thread-based cancellation
+### 6.1 Time limit, concurrency, and what happens to an engine that overruns
 
 - One **deadline per search** (`RESUMEDB_MATCH_ENGINE_TIMEOUT`, default 150 s, capped at 600 s; nonsense values use the
-  default) is shared by your engine and the fallback. If your engine uses up the time, the fallback gets only what is left:
+  default) is shared by your engine and the fallback. It covers importing and creating your engine, `match()`, and reading and
+  validating the answer. If your engine uses up the time, the fallback gets only what is left:
   its rules always run (they are local and fast), but it starts no AI call without enough time. Redacting the resumes counts
-  too: if the time is up before that is done, the page shows an error and no engine is called. So does reading and validating your
-  answer, which happens in the same thread as `match()`: return plain lists, not objects that compute their items when read.
-- Your `match()` runs in a **daemon thread**. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4, 1 to 64) calls
-  can be running at once. When every slot is taken, a new search does not start another thread: it is answered by the
-  fallback straight away with the reason `busy`.
-- **Python cannot kill a thread.** A call that overruns is abandoned (the recruiter gets an answer on time), but its
-  thread keeps running, and keeps its slot, until `match()` returns. That is what bounds the background work: a runaway
-  engine can occupy at most the configured number of threads, never more. It still uses CPU and memory while it runs,
-  and only a restart ends it. Daemon threads do not block shutdown.
-- If you need hard cancellation (an engine that can hang, or heavy CPU work), run the algorithm in a separate process
-  or service with its own timeout and call it from `match()` with a client timeout shorter than the deadline (and set
-  `external = True` if that service is outside this process's machine boundary).
-- **The limits are per server process.** With N worker processes, up to N x the configured number of engine threads can
-  be running, and one worker may answer `busy` while another does not. A permanently stuck engine holds its slots until
-  that worker is restarted.
-- **For production**: run a replacement engine that could hang or use much CPU or memory as a separate service with its
-  own CPU and memory limits, give web workers a request timeout and automatic recycling, and alert on the
-  `engine_late_return` and `engine_failure` (`code` = `timeout` or `busy`) log events.
+  too: if the time is up before that is done, the page shows an error and no engine is called. Redacted resumes are kept in memory,
+  so mostly the first search after a start, and new or changed resumes, need that time.
+- **An engine named in the configuration (`package.module:Name`) runs in a process of its own**, started with the first search and shared
+  by all searches of that server process. When a search runs out of time, that process takes no new searches and is **ended** as soon as no other
+  search is waiting for it; the next search starts a new one. So an engine that hangs doesn't keep using CPU or memory. If your engine
+  crashes the process, that is a failed engine like any other. So is an answer of more than 64 MB, which is some 13 KB for each of 5,000 candidates.
+- **Slow loading is allowed.** If an engine isn't ready when its first search runs out of time, that search gets the fallback, but the process goes
+  on loading, so that a later search finds it ready (only useful for an instance, see section 7.1). One that isn't
+  ready after 10 minutes is ended.
+- At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4, 1 to 64) engine calls
+  can be running at once. When every slot is taken, a new search is answered by the fallback straight away with the reason `busy`.
+- **Engines given as Python objects run in a thread instead:** an instance, class or factory in `app.config["MATCH_ENGINE"]`, and a
+  short name from `register_engine()`. Python cannot stop a thread, so a call that overruns is abandoned: the recruiter gets an answer on time, but the
+  thread keeps running, and keeps its slot, until it returns. Use this for tests, not for an engine that could hang.
+- **The limits are per server process.** With N worker processes there are up to N engine processes, each with its own copy of what your engine loads,
+  and one worker may answer `busy` while another does not.
+- **The engine process has no memory limit of its own** and is not a sandbox: it runs as the same system user and can read the same files.
+- **The engine process gets only the environment variables that Python needs, and those you name** in `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`, for example
+  `OUR_MODEL_KEY,HTTPS_PROXY`. Without that, a key or a proxy your engine needs is missing there, although it is set for the website and in the contract checker.
+  `SECRET_KEY` and the Supabase settings are never passed on, and `ANTHROPIC_API_KEY` only if it is named and external AI is switched on.
+- Its working folder is the repository root, wherever the website was started. Processes that your engine starts are ended with it.
+- **For production**: set a memory limit for the server's container that has room for the engine, run code you don't trust as a separate service, and
+  alert on the `engine_stopped` and `engine_failure` (`code` = `timeout` or `busy`) log events.
 
 ### 6.2 Enforcing "no external calls" at the network level
 
@@ -523,7 +528,8 @@ One JSON line per event on the `resumedb` logger (to stderr unless you configure
 |---|---|---|
 | `engine_failure` | your engine failed in any way | `engine`, `version`, `code`, `error` (exception class), `duration_ms`, `candidates` |
 | `engine_fallback` / `engine_no_fallback` | what happened next | `engine`, `code` |
-| `engine_late_return` | a timed-out call finally ended | `engine`, `duration_ms`, `error` |
+| `engine_stopped` | an engine's process was ended | `reason`: `time` (a search ran out of time, or loading took over 10 minutes), `retired` (one ran out of time earlier, and the last other search is over now), or `failed` (it crashed, or its answer couldn't be read) |
+| `engine_late_return` | a call that was abandoned finally ended | `engine`, `duration_ms`, `error` |
 | `match_preparation_timeout` | the time was up before all resumes were redacted; no engine was called | `prepared`, `candidates` |
 | `job_withheld` | the job text failed the privacy check | `engine`, `code` |
 | `ai_fallback` | the built-in engine could not use AI | `code`, `stage` |
@@ -540,8 +546,10 @@ engine, use your own tests with synthetic data.
 | `MATCH_ENGINE_FALLBACK` | `RESUMEDB_MATCH_ENGINE_FALLBACK` | `builtin` (default) or `none` |
 | `MATCH_ENGINE_TIMEOUT_SECONDS` | `RESUMEDB_MATCH_ENGINE_TIMEOUT` | seconds for the engine AND the fallback together, default 150, max 600 |
 | `MATCH_ENGINE_MAX_CONCURRENT` | `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` | engine calls running at once (timed-out ones included), default 4 |
+| `MATCH_ENGINE_ENVIRONMENT` | `RESUMEDB_MATCH_ENGINE_ENVIRONMENT` | names of the environment variables that an engine process gets besides the usual ones, separated by commas; none by default (section 6.1) |
 | (environment only) | `RESUMEDB_AI_ENABLED` | `true` to allow external AI; **off when unset** (fail-closed) |
 | (environment only) | `RESUMEDB_MATCH_FALLBACK_AI` | `true` to let the fallback use external AI too; off when unset |
+| (environment only) | `RESUMEDB_PYTHON` | the Python that runs engine processes (and the document reader). Only needed if the server embeds Python, like uWSGI, and the one of its environment isn't found |
 
 Input limits the website enforces before your engine runs: the job description is at most **200,000 characters**
 (pasted and uploaded text together; a longer one is a 400 error on the form), and `validate_request` (at most 5,000
@@ -552,16 +560,17 @@ candidates) is checked before every replacement-engine call.
 | The setting names | Created | Consequence |
 |---|---|---|
 | a class or a factory function | anew for **every search** | Nothing carries over between searches. Keep the constructor cheap |
-| an instance (`matchers.my_engine:ENGINE`, with `ENGINE = MyEngine()` in the module) | once per server process, when its module is first imported | Use this when loading data is slow. Searches share it and may call `match()` at the same time, so do not change its state there |
+| an instance (`matchers.my_engine:ENGINE`, with `ENGINE = MyEngine()` in the module) | once per engine process, when its module is first imported | Use this when loading data is slow. Searches share it and may call `match()` at the same time, so do not change its state there |
 
-Importing the module and creating the engine happen in the recruiter's request, **outside** the time limit and the concurrency limit of
-section 6.1, which cover `match()` only. Do no slow or blocking work there that could hang.
+Importing the module and creating the engine have the time limit and the concurrency limit of section 6.1, like `match()`. The engine process imports your module
+itself, so nothing that the website's process set up at run time (a database connection, a patched setting) exists there. What your engine prints goes
+to the server's error output, so print no candidate text.
 
 ### 7.2 Selecting it
 
 `app.config[...]` wins over the environment variable. For an engine in your own package, put the package where Python can import it
 (the repository root works: that is why `matchers/` is there). `register_engine("name", factory)` lets you select an engine by a short name, but only if your code has called it before
-the search; nothing imports `matchers/` for you. The `package.module:Name` form needs no registration.
+the search (it then runs in a thread, see section 6.1); nothing imports `matchers/` for you. The `package.module:Name` form needs no registration.
 A wrong setting does not crash the site: the page shows "could not be used: the built-in matcher was used instead (not_configured)".
 
 ## 8. Testing your engine
@@ -601,6 +610,7 @@ Use your own synthetic or recruiter-reviewed examples to measure quality. `tests
 - [ ] `python -m app.matching_engine.check matchers.my_engine:MyEngine` prints PASS.
 - [ ] Your own tests cover good matches, partial matches, missing qualifications, empty profiles and a candidate who denies a skill.
 - [ ] No candidate text in logs, exceptions, files or caches. Secrets only in environment variables.
+- [ ] Every environment variable the engine reads is named in `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`. The contract checker can't notice a missing one.
 - [ ] If `external = True`: the provider, the fields you send and retention are approved by Salam.
 - [ ] Tried in the website with `RESUMEDB_MATCH_ENGINE=...`: top-5 cards show your reasons and missing qualifications, and the labels name your engine.
 - [ ] Set `RESUMEDB_MATCH_ENGINE` in the deployment's environment, restart, run one match, confirm the page names your engine.

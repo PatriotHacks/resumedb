@@ -319,7 +319,7 @@ def test_running_out_of_memory_is_never_reported_as_a_corrupt_file(function, mon
 
 
 def test_a_reader_that_cannot_work_is_not_blamed_on_the_file(slots, monkeypatch):
-    monkeypatch.setattr(document_reader.sys, "executable", shutil.which("false"))
+    monkeypatch.setenv("RESUMEDB_PYTHON", shutil.which("false"))
     with pytest.raises(ReaderFailed):
         read_document("a.txt", b"Python", ParseLimits())
 
@@ -607,10 +607,10 @@ def test_no_part_of_a_longer_name_is_left_as_a_skill(written):
     assert re.fullmatch(r"Led by (?:\[redacted\],? ?)+: Scala tests", text), text
 
 
-def test_a_name_spelled_exactly_like_a_skill_is_still_removed():
-    """A safeguard from before Phase 8C: nothing tells the two apart, so privacy comes first."""
-    resume = Resume(candidate_name="Zoe Scala", text="Zoe Scala\nBuilt in Scala")
-    assert "Scala" not in build_profile(resume).text
+def test_a_name_spelled_exactly_like_a_skill_is_removed_where_nothing_shows_the_skill():
+    """Until Phase 8E every mention went, and the candidate lost the skill. tests/test_phase8e_names.py has the rest."""
+    resume = Resume(candidate_name="Zoe Scala", text="Zoe Scala\nScala led the team\nBuilt in Scala")
+    assert build_profile(resume).text == "[redacted]\n[redacted] led the team\nBuilt in Scala"
     assert privacy_findings("Scala", identity_values(resume)) == ["name or contact value"]
 
 
