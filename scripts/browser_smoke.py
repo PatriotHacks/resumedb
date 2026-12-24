@@ -110,6 +110,22 @@ def main():
         again = page.locator(".up-status").all_inner_texts()
         check(first == ["Stored"] and again == ["Duplicate"], f"reloading bulk results stores nothing twice {first} {again}")
         page.goto(base + "/upload/bulk")
+        pick = [{"name": f"late-{i}.pdf", "mimeType": octet, "buffer": b"x"} for i in range(21)]
+        page.set_input_files("#resumes", files=pick[:2])
+        page.get_by_label("Full name").nth(1).fill("Late Viewer")
+        page.set_input_files("#resumes", files=pick[1:3])
+        kept = page.get_by_label("Full name").nth(0).input_value()
+        page.evaluate("document.getElementById('resumes').dataset.maxFiles = 99")          # so that the server refuses the batch
+        page.set_input_files("#resumes", files=pick)
+        for i in range(21):
+            page.get_by_label("Full name").nth(i).fill(f"Late Viewer {i}")
+            page.get_by_label("Email").nth(i).fill(f"late{i}@example.com")
+        with page.expect_navigation():
+            page.click("button[type=submit]")
+        page.set_input_files("#resumes", files=pick[3:5])
+        back = [page.get_by_label(label).nth(1).input_value() for label in ("Full name", "Email")]
+        check(kept == "Late Viewer" and back == ["Late Viewer 4", "late4@example.com"] and not bulk_errors,
+              f"names typed for files come back when the files are chosen again, also after a refused batch {kept} {back}")
         page.evaluate("""() => { const d = new DataTransfer(), i = document.getElementById("resumes");
           for (let n = 0; n < 5; n++) d.items.add(new File([new Uint8Array(10 * 1024 * 1024)], n + ".pdf"));
           i.files = d.files; i.dispatchEvent(new Event("change")); }""")

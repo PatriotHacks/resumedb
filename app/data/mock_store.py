@@ -14,6 +14,7 @@ import threading
 from dataclasses import asdict
 from typing import Dict, List, Optional, Tuple
 
+from app.services.duplicates import is_same_upload
 from app.validation import MAX_SHORTLIST, MAX_TAGS, valid_unicode
 
 from .interface import DataStore, DuplicateFile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
@@ -237,7 +238,8 @@ class MockStore(DataStore):
 
     def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
         with self._lock:
-            if unique_file and self.resumes_with_file(hashlib.sha256(file.data).hexdigest()):
+            copies = self.resumes_with_file(hashlib.sha256(file.data).hexdigest())
+            if copies and (unique_file or any(is_same_upload(resume, c) for c in copies)):
                 raise DuplicateFile("this file is already stored")
             db = self._read()
             person = self.find_person_by_email(resume.email)

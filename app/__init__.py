@@ -149,7 +149,7 @@ def create_app(test_config: dict = None) -> Flask:
         # Text fields of one form. MAX_JOB_CHARS characters can need this much once encoded; Flask's 500 kB is too little.
         MAX_FORM_MEMORY_SIZE=2 * 1024 * 1024,
         BATCH_MAX_BYTES=50 * 1024 * 1024,     # one bulk upload; each file in it is still held to the limit above
-        BATCH_MAX_SECONDS=60,                 # no further file of a batch is started after this
+        BATCH_MAX_SECONDS=60,                 # for all files of a batch; the one being read then is stopped
         **_cookie_settings(),
     )
     if test_config:

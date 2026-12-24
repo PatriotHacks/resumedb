@@ -319,7 +319,7 @@ def test_running_out_of_memory_is_never_reported_as_a_corrupt_file(function, mon
 
 
 def test_a_reader_that_cannot_work_is_not_blamed_on_the_file(slots, monkeypatch):
-    monkeypatch.setattr(document_reader.sys, "executable", shutil.which("false"))
+    monkeypatch.setenv("RESUMEDB_PYTHON", shutil.which("false"))
     with pytest.raises(ReaderFailed):
         read_document("a.txt", b"Python", ParseLimits())
 

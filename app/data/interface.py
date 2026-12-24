@@ -101,8 +101,8 @@ class DataStore(ABC):
     @abstractmethod
     def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
         """Store an uploaded resume and its file, linked to the person with its email. That person is created
-        if there is none; an existing one is never changed. With `unique_file`, raises DuplicateFile if any
-        record already has the same bytes. All of it is one atomic step: on any error nothing is stored, and
+        if there is none; an existing one is never changed. Raises DuplicateFile if a record with the same
+        bytes has the same details too (is_same_upload), and with `unique_file` whatever its details are. All of it is one atomic step: on any error nothing is stored, and
         nothing that another upload stored or uses is touched."""
 
     @abstractmethod

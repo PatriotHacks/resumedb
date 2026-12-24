@@ -12,8 +12,10 @@ Uploading again simply adds another resume record (a newer version).
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections import Counter
+from dataclasses import replace
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
@@ -22,7 +24,7 @@ from app.auth import context, current_role, require_role
 from app.data import DuplicateFile, NotFound, get_store
 from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
-from app.services.document_reader import read_document
+from app.services.document_reader import ReaderBusy, read_document
 from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching.redact import own_skills
 from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error
@@ -39,6 +41,10 @@ _ALREADY_STORED = ("This exact file was uploaded before, so it was not stored ag
                    "please contact Salam Consulting.")
 _ALREADY_STORED_ADMIN = ("This exact file was uploaded before, so it was not stored again. To correct the name or email it "
                          "was stored with, use the single upload.")
+
+_SAME_DETAILS = "This exact resume is already stored with the same details, so nothing was added."
+_BUSY = "Too many files are being read at the moment, so nothing was stored. Please try again in a minute."
+_BATCH_TOO_LONG = "Not processed: this batch took too long. Please upload this file again."
 
 UPLOAD_TYPES = {"pdf", "docx"}  # file types candidates may upload
 
@@ -97,16 +103,16 @@ def index():
         if copies and not is_admin:
             raise DuplicateFile
         resume = _read_resume(form, filename, data)
-        if any(is_version_of(resume, c) and resume.headline == c.headline for c in copies):
-            flash("This exact resume is already stored with the same details, so nothing was added.", "info")
-            return show_form_again()[0], 409
         _store_resume(store, resume, data, unique_file=not is_admin)
-    except DuplicateFile:
-        flash(_ALREADY_STORED, "info")
+    except DuplicateFile:                        # also when the other copy was stored since the check above
+        flash(_SAME_DETAILS if is_admin else _ALREADY_STORED, "info")
         return show_form_again()[0], 409
     except parsing.UnsupportedFile as exc:
         flash(str(exc), "error")
         return show_form_again()
+    except ReaderBusy:
+        flash(_BUSY, "error")
+        return show_form_again()[0], 503
     except Exception as exc:
         safelog.event("upload_save_failed", error=type(exc).__name__, at=safelog.error_at(exc))
         flash("We couldn't save your resume because of a problem on our side. Nothing was stored; please try again.", "error")
@@ -120,13 +126,14 @@ def index():
     return redirect(url_for("uploader.done"))
 
 
-def _read_resume(form, filename, data) -> Resume:
-    """The parsed upload, not yet stored. Raises UnsupportedFile.
+def _read_resume(form, filename, data, max_seconds=float("inf")) -> Resume:
+    """The parsed upload, not yet stored. Raises UnsupportedFile. `max_seconds` can only shorten the time for one file.
 
     Resumes must be a real document (PDF or .docx), checked from the file's own bytes, and within
     the parsing limits. Nothing is stored until this passes."""
     file_type = parsing.file_type_for(filename, allowed=tuple(UPLOAD_TYPES))
-    text, fields = read_document(filename, data, parsing.ParseLimits.from_config(current_app.config),
+    limits = parsing.ParseLimits.from_config(current_app.config)
+    text, fields = read_document(filename, data, replace(limits, max_seconds=min(limits.max_seconds, max_seconds)),
                                  allowed=tuple(UPLOAD_TYPES), fields_for={"headline": form["headline"], "name": form["name"]})
     resume = Resume(
         candidate_name=form["name"],
@@ -173,7 +180,9 @@ def bulk():
         problem = "Every file needs its own name and email. Nothing was stored. Please choose the files again."
     if problem:
         flash(problem, "error")
-        return render_template("uploader/bulk.html", title="Upload several resumes", **limits), 400
+        # The browser doesn't send the files back, but what was typed for them returns when they are chosen again.
+        typed = [[f.filename, *fields] for f, *fields in zip(uploads, names, emails)] if len(uploads) == len(names) == len(emails) else []
+        return render_template("uploader/bulk.html", title="Upload several resumes", typed=json.dumps(typed), **limits), 400
 
     store = get_store()
     stop_at = time.monotonic() + current_app.config["BATCH_MAX_SECONDS"]
@@ -181,9 +190,9 @@ def bulk():
     for upload, name, email in zip(uploads, names, emails):
         form = {"name": name.strip(), "email": email.strip(), "headline": ""}
         if time.monotonic() > stop_at:
-            status, message, resume = "error", "Not processed: this batch took too long. Please upload this file again.", None
+            status, message, resume = "error", _BATCH_TOO_LONG, None
         else:
-            status, message, resume = _process_file(store, form, upload, stored)
+            status, message, resume = _process_file(store, form, upload, stored, stop_at)
         results.append({"filename": upload.filename, "name": form["name"], "status": status, "message": message,
                         "resume": resume, "duplicates": []})
         if resume is not None:
@@ -211,7 +220,7 @@ def bulk():
                            is_admin=is_admin, check_failed=check_failed)
 
 
-def _process_file(store, form, upload, stored):
+def _process_file(store, form, upload, stored, stop_at):
     """(status, message, resume or None) for one file of a batch. Never raises."""
     already_stored = _ALREADY_STORED_ADMIN if current_role() == Role.ADMIN else _ALREADY_STORED
     try:
@@ -233,11 +242,13 @@ def _process_file(store, form, upload, stored):
             if twin is not None:
                 return "duplicate", f"Same file as “{twin.filename}” in this batch, so it was stored only once.", None
             return "duplicate", already_stored, None
-        resume = _read_resume(form, upload.filename, data)
+        resume = _read_resume(form, upload.filename, data, max_seconds=max(0.0, stop_at - time.monotonic()))
         _store_resume(store, resume, data, unique_file=True)
         return "stored", "", resume
-    except parsing.UnsupportedFile as exc:
-        return "rejected", str(exc), None
+    except (parsing.UnsupportedFile, ReaderBusy) as exc:
+        if time.monotonic() > stop_at:           # the batch ran out of time, not this file
+            return "error", _BATCH_TOO_LONG, None
+        return ("error", _BUSY, None) if isinstance(exc, ReaderBusy) else ("rejected", str(exc), None)
     except DuplicateFile:                        # stored by someone else since the check above
         return "duplicate", already_stored, None
     except Exception as exc:

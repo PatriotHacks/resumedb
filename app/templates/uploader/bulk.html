@@ -34,7 +34,7 @@
         <span class="muted hint" id="resumes-hint">PDF or .docx. Up to {{ max_files }} files, {{ max_file_mb }} MB each,
           under {{ max_batch_mb }} MB together. Choosing again replaces the list.</span>
       </div>
-      <div class="stack" data-file-rows></div>
+      <div class="stack" data-file-rows data-typed="{{ typed or '[]' }}"></div>
       <template data-file-row>
         <fieldset class="up-file">
           <legend></legend>

@@ -7,8 +7,6 @@ quote the file, goes nowhere.
 
     read_document(...)                       called by the views
     python -m app.services.document_reader   the other process; started by read_document() only
-
-shortcut: sys.executable must be Python, so a server that embeds it (uWSGI) needs a setting for the path.
 """
 from __future__ import annotations
 
@@ -22,15 +20,18 @@ from dataclasses import asdict
 from typing import Dict, Optional, Tuple
 
 from app import safelog
+from app.processes import ROOT, python
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 from app.services.resume_fields import ResumeFields, extract_fields
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _STARTUP_SECONDS = 5                  # allowed on top of the reading time, to start Python
 _TOO_MUCH_MEMORY = 77                 # exit code
 # shortcut: per server process, a queue of its own once uploads are read in the background
 MAX_READERS = 4
 _slots = threading.BoundedSemaphore(MAX_READERS)
+# A request that waits for a reader holds one of the server's threads. With more than these waiting, a new one is told to try later.
+MAX_WAITING = 8
+_admitted = threading.BoundedSemaphore(MAX_READERS + MAX_WAITING)
 # Nothing else is passed on: the reader has no use for the app's keys.
 _ENVIRONMENT = ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
 
@@ -39,24 +40,34 @@ class ReaderFailed(RuntimeError):
     """The document could not be read because of a problem on our side, not because of the file."""
 
 
+class ReaderBusy(ReaderFailed):
+    """Too many other documents are being read."""
+
+
 def read_document(filename: str, data: bytes, limits: ParseLimits, allowed=("pdf", "docx", "text"),
                   fields_for: Optional[Dict[str, str]] = None) -> Tuple[str, Optional[ResumeFields]]:
     """(text, fields) of the document; `fields` only if `fields_for` gives the headline and name to read them with.
     Raises UnsupportedFile if the file is refused, ReaderFailed if it could not be tried."""
     job = json.dumps({"filename": filename, "limits": asdict(limits), "allowed": allowed, "fields_for": fields_for})
-    if not _slots.acquire(timeout=limits.max_seconds):
-        safelog.event("document_reader_busy", readers=MAX_READERS)
-        raise ReaderFailed("too many documents are being read")
+    if not _admitted.acquire(blocking=False):
+        safelog.event("document_reader_busy", waiting=MAX_WAITING)
+        raise ReaderBusy("too many documents are waiting to be read")
     try:
-        done = subprocess.run(
-            [sys.executable, "-m", "app.services.document_reader"], input=job.encode() + b"\n" + data,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=limits.max_seconds + _STARTUP_SECONDS,
-            cwd=_ROOT, env={k: os.environ[k] for k in _ENVIRONMENT if k in os.environ})
-    except subprocess.TimeoutExpired:                 # run() has stopped the process
-        safelog.event("document_reader_stopped", reason="time")
-        raise UnsupportedFile("This file took too long to read, so it was rejected. Please upload a simpler file.") from None
+        if not _slots.acquire(timeout=limits.max_seconds):
+            safelog.event("document_reader_busy", readers=MAX_READERS)
+            raise ReaderBusy("too many documents are being read")
+        try:
+            done = subprocess.run(
+                [python(), "-m", "app.services.document_reader"], input=job.encode() + b"\n" + data,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=limits.max_seconds + _STARTUP_SECONDS,
+                cwd=ROOT, env={k: os.environ[k] for k in _ENVIRONMENT if k in os.environ})
+        except subprocess.TimeoutExpired:             # run() has stopped the process
+            safelog.event("document_reader_stopped", reason="time")
+            raise UnsupportedFile("This file took too long to read, so it was rejected. Please upload a simpler file.") from None
+        finally:
+            _slots.release()
     finally:
-        _slots.release()
+        _admitted.release()
     if done.returncode == _TOO_MUCH_MEMORY or done.returncode < 0:       # below 0: ended by the system, or crashed
         safelog.event("document_reader_stopped", reason="memory" if done.returncode > 0 else "signal", code=done.returncode)
         raise UnsupportedFile("This file is too complex to read, so it was rejected. Please upload a simpler file.")
