@@ -3,7 +3,8 @@
 
 These are PATTERNS. They catch common written forms; they do not guarantee anonymity. Known gaps
 include unlabelled personal names, employer or school names, unusual spellings of contact
-details, other alphabets and anything split across lines. See docs/matcher-integration.md.
+details, and other alphabets. Each reads one line; line_breaks.py handles details that a line break splits. See
+docs/security-and-reliability.md.
 
 Detectors run on `shadow(text)`: the same text, character for character, with typographic dashes,
 spaces and full-width characters replaced by their plain forms. Offsets are unchanged, so what is

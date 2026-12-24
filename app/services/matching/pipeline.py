@@ -27,7 +27,7 @@ configuration only (see app/matching_engine/registry.py).
 
 A configured engine ("package.module:Name") runs in a process of its own, which is ended when it overruns
 (app/matching_engine/process.py). An engine passed as an object, as in tests, or registered by a short name runs in a thread, which
-Python can't stop: the page answers on time, but the thread runs on and keeps its slot until match() returns. So at most
+Python can't stop: the page answers on time, but the thread runs on and keeps its slot until it returns. So at most
 MATCH_ENGINE_MAX_CONCURRENT engine calls can ever be running; beyond that new searches are answered by the fallback straight away.
 """
 from __future__ import annotations

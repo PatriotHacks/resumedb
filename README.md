@@ -212,7 +212,8 @@ text similarity.
    text are low weight (1), like nice-to-have. "Preferred", "a plus" and similar
    words count for their own clause only: in "Python required; AWS preferred"
    Python stays must-have, and "remote work optional" or "preferred start date"
-   changes no skill. What the job calls "not required" or "not needed" isn't
+   changes no skill. If the job asks for one degree and prefers a higher one, the higher one is a separate preferred
+   requirement. What the job calls "not required" or "not needed" isn't
    scored at all, also when AI read the job. A plain list ("SQL, Tableau preferred") is all preferred. (A job with no such section
    keeps the old behaviour: everything counts as must-have.) Computer-science
    fundamentals (data structures, algorithms, object-oriented design,
@@ -246,7 +247,7 @@ text similarity.
    - mechanical/civil/sales engineers and any manager title score 0.
 2. **Resumes are redacted first.** Before any scoring, the candidate's name,
    email, phone, street address, location and links are removed where the
-   patterns recognise them. Some details get through, especially when a line break splits them (see the
+   patterns recognise them. Some details get through (see the
    [limits](docs/security-and-reliability.md#privacy-and-redaction)).
    Photos never get in, because only text is extracted. Scoring code never
    receives the stored name, email, phone or location fields, and ranking ties are broken by score, then must-haves met,
@@ -283,7 +284,7 @@ Safeguards:
   recognised forms of emails, phones, usernames, bank and ID numbers, street
   addresses, postal codes, links and lines about birth date, age, gender,
   nationality and similar are removed before anything is sent. It does not catch
-  everything, in particular unlabelled names of other people and details split over two lines; the empty contact header is dropped; candidates are
+  everything, in particular unlabelled names of other people; the empty contact header is dropped; candidates are
   labelled C1, C2 and so on, and only a headline, skills, years and the
   redacted text are sent.
 - **Privacy gate:** a candidate whose text still looks personal after redaction
@@ -379,7 +380,8 @@ To teach the rule-based matcher new skills, synonyms or certifications, edit
 | `RESUMEDB_FRAME_ANCESTORS` | none | Sites that may show the app in a frame, separated by blanks, such as `https://portal.example` |
 | `RESUMEDB_COOKIE_SECURE`, `RESUMEDB_COOKIE_SAMESITE` | `Secure` in production only, `Lax` | Session cookie flags, see [Request and cookie security](#request-and-cookie-security) |
 | `ANTHROPIC_API_KEY` | — | Key for AI matching, which also needs `RESUMEDB_AI_ENABLED=true`. Blank or the placeholder means rule-based fallback. Read from `.env` or the environment; never entered in the website |
-| `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`), `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds, shared by the engine and the fallback) and `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4). See docs/matcher-integration.md |
+| `RESUMEDB_MATCH_ENGINE` | `builtin` | Which matching engine ranks candidates: `builtin`, `template`, or `package.module:Name` for a replacement, which runs in a process of its own. Also `RESUMEDB_MATCH_ENGINE_FALLBACK` (`builtin` or `none`), `RESUMEDB_MATCH_ENGINE_TIMEOUT` (seconds, shared by the engine and the fallback) and `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4). See docs/matcher-integration.md |
+| `RESUMEDB_PYTHON` | found automatically | The Python that reads documents and runs a replacement engine in processes of their own. Set it only if the server embeds Python (uWSGI) and it isn't found |
 | `RESUMEDB_AI_ENABLED` | off (unset) | **Fail-closed** switch for sending anything to Anthropic, independent of the key: only `true` (or 1/yes/on) turns it on; anything else keeps everything in-house (rule-based only). **Leave it off for real candidate data until your privacy review approves the provider**, and back it with a network egress rule (see docs/matcher-integration.md, section 6.2) |
 | `RESUMEDB_MATCH_FALLBACK_AI` | off (unset) | Lets the built-in fallback use AI when a replacement engine fails. Needs `RESUMEDB_AI_ENABLED=true` as well |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model used for AI matching |
@@ -408,13 +410,16 @@ app/
   views/                uploader, recruiter (library), admin, matching, analytics
   matching_engine/      THE ENGINE CONTRACT: types, interface, validation, loader, template, sample data
                         (no Flask, database or parsing code; see docs/matcher-integration.md)
+                        and the process a configured engine runs in
   csrf.py, safelog.py   request protection, privacy-safe logging
+  processes.py          how the app starts Python processes of its own
   templates/, static/   pages and styles (one CSS file per feature)
   seed/                 FAKE sample resumes (+ generated fake PDFs) used to seed the mock store
   static/vendor/        PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)
 matchers/               put replacement matching engines here
 docs/                   engine integration guide; security, reliability and testing
-scripts/                browser smoke test, vendored-library advisory check
+scripts/                browser smoke test, vendored-library advisory check, writing the lock files
+locks/                  exact versions and hashes of every dependency, for the app, the tests and the audit
 supabase/schema.sql     proposed tables for Supabase (not applied anywhere)
 tests/                  unit, view and end-to-end tests (fake data only)
 ```
@@ -594,7 +599,7 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 | Input | Limit |
 |---|---|
 | Any request body (uploads) | 10 MB (413 page), except a bulk upload |
-| Bulk upload | 20 files, 10 MB each, under 50 MB together; no new file is started after 60 seconds (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
+| Bulk upload | 20 files, 10 MB each, under 50 MB together, 60 seconds to read them all; files not read by then are reported as not processed (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
 | Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
 | Uploaded files | type, pages, text, unpacked-size, time and memory limits above; file name 255 characters |
 | Names / emails / headline | 120 / 254 / 120 characters |

@@ -26,7 +26,7 @@ from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_na
 from .text import find_any, skill_aliases
 
 REDACTED = "[redacted]"
-MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes a second at most
+MAX_MATCH_CHARS = 100_000        # of a resume, some 30 full pages: what is matched, so that one resume takes about a second at most
 
 # Patterns here run on untrusted text of up to 200,000 characters, so none may blow up on it: a match may
 # only START at the beginning of a word run (the lookbehinds), and line rules never skip across lines.
