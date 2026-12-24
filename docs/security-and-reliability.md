@@ -44,7 +44,8 @@ look-alikes from other alphabets or digits for letters.
 
 **Names that are also skills.** Someone called Ruby or Scála can know Ruby or Scala. Such a word is removed as a name next to the other name, a title or an
 initial, or where the sentence speaks of a person ("Ruby led the team"), and kept in a list of skills or with words about the skill ("Ruby on Rails"). Where the
-sentence fits both ("I worked with Ruby"), a wrong guess is possible either way.
+sentence fits both ("I worked with Ruby"), a wrong guess is possible either way. The gate doesn't look for parts of a name with fewer than three letters
+("Go", "An"), which would hold back too many resumes; the redaction does.
 
 **Line breaks.** PDFs often break lines in the middle of a detail. Two neighbouring lines, and three narrow ones, are therefore also read as one
 (`app/services/matching/line_breaks.py`), by the redaction and the gate alike. These still stay, wholly or in part:
@@ -142,7 +143,8 @@ Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploa
 - Output is validated: known and unique ids, finite scores from 0 to 100, order, and text length.
 - Engine failures become a diagnostic code and a standard sentence, followed by the built-in fallback or a 503 page. The text of an
   exception raised by an engine is never shown or logged, because it may hold candidate data.
-- An engine named in the configuration runs in a process of its own without the app's secrets. The process is ended when a search runs out of time and
+- An engine named in the configuration runs in a process of its own. It gets the environment variables that Python needs and those named in
+  `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`, never the app's secrets. The process is ended, with those it started, when a search runs out of time and
   no other search is waiting for it.
 - One deadline covers loading the engine, its answer and the fallback. At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` calls run at once, including
   timed-out ones. An engine gets its own copy of the request, so it cannot change the fallback's input.

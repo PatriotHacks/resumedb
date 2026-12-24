@@ -392,7 +392,7 @@ Required of you:
 - **Say whether you are external.** If `match()` sends job or candidate text to anything outside the process it runs in
   (a hosted model, an API, another service) set `external = True`. External engines are refused unless
   `RESUMEDB_AI_ENABLED=true` (it is **off by default**, and any value other than true/1/yes/on means off); a value
-  that is not exactly `True` or `False` is a configuration error. Keep secrets (API keys) in environment variables, never in code, never in a page, never in a log.
+  that is not exactly `True` or `False` is a configuration error. Keep secrets (API keys) in environment variables, never in code, never in a page, never in a log, and name them in `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`.
 
 ## 5. Errors
 
@@ -491,9 +491,10 @@ characters of text; `skills` and `years_experience` come from the whole resume:
 - **An engine named in the configuration (`package.module:Name`) runs in a process of its own**, started with the first search and shared
   by all searches of that server process. When a search runs out of time, that process takes no new searches and is **ended** as soon as no other
   search is waiting for it; the next search starts a new one. So an engine that hangs doesn't keep using CPU or memory. If your engine
-  crashes the process, that is a failed engine like any other.
+  crashes the process, that is a failed engine like any other. So is an answer of more than 64 MB, which is some 13 KB for each of 5,000 candidates.
 - **Slow loading is allowed.** If an engine isn't ready when its first search runs out of time, that search gets the fallback, but the process goes
-  on loading for up to 10 minutes, so that a later search finds it ready (only useful for an instance, see section 7.1).
+  on loading, so that a later search finds it ready (only useful for an instance, see section 7.1). One that isn't
+  ready after 10 minutes is ended.
 - At most `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` (default 4, 1 to 64) engine calls
   can be running at once. When every slot is taken, a new search is answered by the fallback straight away with the reason `busy`.
 - **Engines given as Python objects run in a thread instead:** an instance, class or factory in `app.config["MATCH_ENGINE"]`, and a
@@ -501,8 +502,11 @@ characters of text; `skills` and `years_experience` come from the whole resume:
   thread keeps running, and keeps its slot, until it returns. Use this for tests, not for an engine that could hang.
 - **The limits are per server process.** With N worker processes there are up to N engine processes, each with its own copy of what your engine loads,
   and one worker may answer `busy` while another does not.
-- **The engine process has no memory limit of its own** and is not a sandbox: it runs as the same system user and can read the same files. It isn't
-  given `SECRET_KEY` or the Supabase settings, nor `ANTHROPIC_API_KEY` unless external AI is switched on; other environment variables are passed on.
+- **The engine process has no memory limit of its own** and is not a sandbox: it runs as the same system user and can read the same files.
+- **The engine process gets only the environment variables that Python needs, and those you name** in `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`, for example
+  `OUR_MODEL_KEY,HTTPS_PROXY`. Without that, a key or a proxy your engine needs is missing there, although it is set for the website and in the contract checker.
+  `SECRET_KEY` and the Supabase settings are never passed on, and `ANTHROPIC_API_KEY` only if it is named and external AI is switched on.
+- Its working folder is the repository root, wherever the website was started. Processes that your engine starts are ended with it.
 - **For production**: set a memory limit for the server's container that has room for the engine, run code you don't trust as a separate service, and
   alert on the `engine_stopped` and `engine_failure` (`code` = `timeout` or `busy`) log events.
 
@@ -524,7 +528,7 @@ One JSON line per event on the `resumedb` logger (to stderr unless you configure
 |---|---|---|
 | `engine_failure` | your engine failed in any way | `engine`, `version`, `code`, `error` (exception class), `duration_ms`, `candidates` |
 | `engine_fallback` / `engine_no_fallback` | what happened next | `engine`, `code` |
-| `engine_stopped` | an engine's process was ended | `reason`: `time` (a search ran out of time) or `retired` (one did so earlier, and the last other search is over now) |
+| `engine_stopped` | an engine's process was ended | `reason`: `time` (a search ran out of time, or loading took over 10 minutes), `retired` (one ran out of time earlier, and the last other search is over now), or `failed` (it crashed, or its answer couldn't be read) |
 | `engine_late_return` | a call that was abandoned finally ended | `engine`, `duration_ms`, `error` |
 | `match_preparation_timeout` | the time was up before all resumes were redacted; no engine was called | `prepared`, `candidates` |
 | `job_withheld` | the job text failed the privacy check | `engine`, `code` |
@@ -542,6 +546,7 @@ engine, use your own tests with synthetic data.
 | `MATCH_ENGINE_FALLBACK` | `RESUMEDB_MATCH_ENGINE_FALLBACK` | `builtin` (default) or `none` |
 | `MATCH_ENGINE_TIMEOUT_SECONDS` | `RESUMEDB_MATCH_ENGINE_TIMEOUT` | seconds for the engine AND the fallback together, default 150, max 600 |
 | `MATCH_ENGINE_MAX_CONCURRENT` | `RESUMEDB_MATCH_ENGINE_MAX_CONCURRENT` | engine calls running at once (timed-out ones included), default 4 |
+| `MATCH_ENGINE_ENVIRONMENT` | `RESUMEDB_MATCH_ENGINE_ENVIRONMENT` | names of the environment variables that an engine process gets besides the usual ones, separated by commas; none by default (section 6.1) |
 | (environment only) | `RESUMEDB_AI_ENABLED` | `true` to allow external AI; **off when unset** (fail-closed) |
 | (environment only) | `RESUMEDB_MATCH_FALLBACK_AI` | `true` to let the fallback use external AI too; off when unset |
 | (environment only) | `RESUMEDB_PYTHON` | the Python that runs engine processes (and the document reader). Only needed if the server embeds Python, like uWSGI, and the one of its environment isn't found |
@@ -605,6 +610,7 @@ Use your own synthetic or recruiter-reviewed examples to measure quality. `tests
 - [ ] `python -m app.matching_engine.check matchers.my_engine:MyEngine` prints PASS.
 - [ ] Your own tests cover good matches, partial matches, missing qualifications, empty profiles and a candidate who denies a skill.
 - [ ] No candidate text in logs, exceptions, files or caches. Secrets only in environment variables.
+- [ ] Every environment variable the engine reads is named in `RESUMEDB_MATCH_ENGINE_ENVIRONMENT`. The contract checker can't notice a missing one.
 - [ ] If `external = True`: the provider, the fields you send and retention are approved by Salam.
 - [ ] Tried in the website with `RESUMEDB_MATCH_ENGINE=...`: top-5 cards show your reasons and missing qualifications, and the labels name your engine.
 - [ ] Set `RESUMEDB_MATCH_ENGINE` in the deployment's environment, restart, run one match, confirm the page names your engine.

@@ -20,7 +20,7 @@ from dataclasses import asdict
 from typing import Dict, Optional, Tuple
 
 from app import safelog
-from app.processes import ROOT, python
+from app.processes import ROOT, environment, python
 from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
 from app.services.resume_fields import ResumeFields, extract_fields
 
@@ -32,8 +32,6 @@ _slots = threading.BoundedSemaphore(MAX_READERS)
 # A request that waits for a reader holds one of the server's threads. With more than these waiting, a new one is told to try later.
 MAX_WAITING = 8
 _admitted = threading.BoundedSemaphore(MAX_READERS + MAX_WAITING)
-# Nothing else is passed on: the reader has no use for the app's keys.
-_ENVIRONMENT = ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
 
 
 class ReaderFailed(RuntimeError):
@@ -60,7 +58,7 @@ def read_document(filename: str, data: bytes, limits: ParseLimits, allowed=("pdf
             done = subprocess.run(
                 [python(), "-m", "app.services.document_reader"], input=job.encode() + b"\n" + data,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=limits.max_seconds + _STARTUP_SECONDS,
-                cwd=ROOT, env={k: os.environ[k] for k in _ENVIRONMENT if k in os.environ})
+                cwd=ROOT, env=environment())
         except subprocess.TimeoutExpired:             # run() has stopped the process
             safelog.event("document_reader_stopped", reason="time")
             raise UnsupportedFile("This file took too long to read, so it was rejected. Please upload a simpler file.") from None

@@ -13,9 +13,10 @@ import pytest
 
 from app import create_app, processes
 from app.data.models import Resume
-from app.matching_engine import process, registry
+from app.matching_engine import MatchEngineError, process, registry
 from app.services.matching import match_job, pipeline, running_engine_calls
 from tests.engines import SkillCountEngine, make
+from tests.slow_engines import WATCHED
 
 JOB = "Backend Engineer\nRequirements\n- Python\n- SQL"
 PEOPLE = [Resume(id=f"r{i}", candidate_name=f"Fakename{i} Synth", text="Python and SQL", skills=["Python", "SQL"][:i + 1]) for i in range(2)]
@@ -127,23 +128,138 @@ def test_a_search_next_to_one_that_hangs_still_gets_its_answer(search, tmp_path)
     assert eventually(lambda: not alive(first))                                  # and ended after the last search
 
 
-def test_a_crash_of_the_engine_is_a_failed_search_not_a_crash_of_the_website(search):
+def stopped(caplog):
+    return [json.loads(r.message)["reason"] for r in caplog.records if "engine_stopped" in r.message]
+
+
+def test_a_crash_of_the_engine_is_a_failed_search_not_a_crash_of_the_website(search, caplog):
     report = search("Dies")
     assert report.engine_error["code"] == "engine_failed" and report.matches
+    assert eventually(lambda: stopped(caplog)) == ["failed"]
     assert about(search("New"))["pid"]
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs process groups")
+def test_processes_that_an_engine_started_end_with_it(search, tmp_path):
+    """They ran on, and kept using the processor, after the engine was ended."""
+    number = tmp_path / "worker"
+    assert search("StartsWorker", job=f"{JOB}\nhang file={number}", seconds=3).engine_error["code"] == "timeout"
+    assert eventually(lambda: not alive(number.read_text()))
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs process groups")
+def test_processes_that_an_engine_started_end_with_the_website(tmp_path):
+    number = tmp_path / "worker"
+    code = ("import sys, os; from app.matching_engine.process import RemoteEngine; from app.matching_engine import MatchRequest, JobInput; "
+            "e = RemoteEngine('tests.slow_engines:StartsWorker'); e.start(); e.match(MatchRequest(JobInput('file=' + sys.argv[1]), [])); os.kill(os.getpid(), 9)")
+    subprocess.run([sys.executable, "-c", code, str(number)], cwd=processes.ROOT, timeout=30)
+    assert eventually(lambda: not alive(number.read_text()))
+
+
+def test_a_search_never_joins_a_process_that_is_being_ended():
+    """It could, between the check and the joining, and then failed although nothing was wrong with it."""
+    running = process._Process("tests.slow_engines:SHARED")
+    number = running.join()
+    running.ask(number)
+    running.leave(number, overran=True)
+    assert running.join() is None
+
+
+def test_a_search_that_left_asks_for_nothing_more():
+    running = process._Process("tests.slow_engines:SHARED")
+    try:
+        number, other = running.join(), running.join()
+        running.leave(number, overran=False)
+        with pytest.raises(MatchEngineError):
+            running.ask(number)
+        assert running._done == [number]                                          # still to be told to the process
+        assert running.ask(other)["info"] and running._done == []
+    finally:
+        running.stop("shutdown")
+
+
+def test_an_engine_created_after_its_search_left_is_not_kept():
+    engines = {}
+    assert process._answer("tests.slow_engines:New", engines, {"id": 1})["info"] and engines == {}
+    engines = {1: None}
+    assert process._answer("tests.slow_engines:New", engines, {"id": 1})["info"] and engines[1].engine_id
+
+
+def test_a_process_is_ended_once_whoever_asks(caplog):
+    caplog.set_level(logging.INFO, logger="resumedb")
+    running = process._Process("tests.slow_engines:SHARED")
+    threads = [threading.Thread(target=running.stop, args=("time",)) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join(10) for t in threads]
+    assert not alive(running._process.pid) and running._process.stdin.closed
+    assert eventually(lambda: running._process.stdout.closed) and len(stopped(caplog)) == 1
+
+
+def test_loading_that_never_ends_is_ended_without_another_search(search, monkeypatch, caplog):
+    """It was only noticed when a later search came."""
+    monkeypatch.setattr(process, "MAX_LOADING_SECONDS", 1.5)
+    assert search("HangsInConstructor", seconds=0.5).engine_error["code"] == "timeout"
+    pid = children()[0]
+    assert alive(pid) and eventually(lambda: not alive(pid)) and eventually(lambda: stopped(caplog)) == ["time"]
+
+
+def test_an_engine_that_became_ready_after_its_search_gave_up_is_kept(search, monkeypatch):
+    monkeypatch.setattr(process, "MAX_LOADING_SECONDS", 3)
+    assert search("SlowToLoad", seconds=1).engine_error["code"] == "timeout"
+    pid = children()[0]
+    time.sleep(3)
+    assert alive(pid)
+
+
+def test_an_answer_that_is_too_long_is_a_failed_search(search):
+    assert search("TooLong").engine_error["code"] == "invalid_output"
+
+
+def test_the_website_does_not_read_an_endless_line(search, monkeypatch, caplog):
+    monkeypatch.setattr(process, "MAX_ANSWER_BYTES", 200)                         # of the website; the engine process has its own
+    assert search("New").engine_error["code"] == "engine_failed"
+    assert eventually(lambda: stopped(caplog)) == ["failed"]
 
 
 def test_what_an_engine_prints_does_not_end_up_in_its_answer(search):
     assert search("Prints").engine_error is None
 
 
-def test_an_engine_does_not_get_the_secrets_of_the_website(search, monkeypatch):
-    for name in ("SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "ANTHROPIC_API_KEY"):
+def test_an_engine_gets_only_the_environment_variables_that_are_named(search, monkeypatch):
+    """It got all but the website's own secrets, so also the keys of whatever else runs on the server."""
+    for name in WATCHED:
         monkeypatch.setenv(name, "synthetic")
-    assert about(search("New"))["secrets"] == "['ANTHROPIC_API_KEY']"             # external AI is switched on in most tests
+    assert about(search("New"))["env"] == "[]"
     process.stop_engines()
-    monkeypatch.setenv("RESUMEDB_AI_ENABLED", "false")
-    assert about(search("New"))["secrets"] == "[]"
+    monkeypatch.setenv("RESUMEDB_MATCH_ENGINE_ENVIRONMENT", "OWN_SERVICE_KEY, NOT_SET")
+    assert about(search("New"))["env"] == "['OWN_SERVICE_KEY']"
+    process.stop_engines()
+    assert about(search("New", MATCH_ENGINE_ENVIRONMENT="UNLISTED_KEY"))["env"] == "['UNLISTED_KEY']"      # the app's setting wins
+
+
+@pytest.mark.parametrize("ai, expected", [("true", "['ANTHROPIC_API_KEY']"), ("false", "[]")])
+def test_the_secrets_of_the_website_can_not_be_named(search, monkeypatch, ai, expected):
+    for name in WATCHED:
+        monkeypatch.setenv(name, "synthetic")
+    monkeypatch.setenv("RESUMEDB_AI_ENABLED", ai)
+    monkeypatch.setenv("RESUMEDB_MATCH_ENGINE_ENVIRONMENT", "SECRET_KEY SUPABASE_SERVICE_ROLE_KEY,ANTHROPIC_API_KEY")
+    assert about(search("New"))["env"] == expected                                # the key for AI only while AI is switched on
+
+
+def test_an_older_app_in_the_working_folder_is_not_used(search, tmp_path, monkeypatch):
+    """`python -m` looks in the working folder first, so the engine did not start there."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text("raise ImportError('the wrong app')")
+    monkeypatch.chdir(tmp_path)
+    assert about(search("New"))["cwd"] == processes.ROOT
+
+
+def test_an_engine_on_a_relative_import_path_is_found(search, tmp_path, monkeypatch):
+    (tmp_path / "mine").mkdir()
+    (tmp_path / "mine" / "engine_beside.py").write_text("from tests.slow_engines import New as Engine")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [*sys.path, "mine"])
+    assert about(search("engine_beside:Engine"))["pid"]
 
 
 def test_errors_carry_the_class_name_to_the_log_and_the_text_nowhere(search, caplog):

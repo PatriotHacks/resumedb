@@ -5,6 +5,13 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))         # where the package `app` is
+_ENVIRONMENT = ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
+
+
+def environment(*names: str) -> dict:
+    """What such a process gets of our environment variables: what Python needs, and `names`. Everything else, such as a key
+    for a service, stays here."""
+    return {name: os.environ[name] for name in (*_ENVIRONMENT, *names) if name in os.environ}
 
 
 def python() -> str:

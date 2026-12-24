@@ -50,7 +50,7 @@ from app.data.models import Resume
 from app.matching_engine import (CandidateInput, EngineResponse, JobInput, MatchEngine,
                                  MatchEngineError, MatchRequest, load_engine, validate_response)
 from app.matching_engine.errors import ERROR_TEXT, without_engine_text
-from app.matching_engine.process import SECRETS, RemoteEngine
+from app.matching_engine.process import RemoteEngine
 from app.matching_engine.registry import EngineInfo, engine_info, is_module_spec, is_registered, is_reserved_label
 from app.matching_engine.validation import MAX_JOB_CHARS, read_response, validate_request
 
@@ -91,11 +91,19 @@ def configured_engine():
     return _setting("MATCH_ENGINE", "RESUMEDB_MATCH_ENGINE", "builtin")
 
 
+def _engine_environment() -> List[str]:
+    """The environment variables an engine process gets because the operator names them, such as the key of its own service. The
+    website's secrets are never among them, and the key for AI only while external AI is switched on."""
+    refused = {"SECRET_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"} | (set() if ai.switch_on() else {"ANTHROPIC_API_KEY"})
+    names = str(_setting("MATCH_ENGINE_ENVIRONMENT", "RESUMEDB_MATCH_ENGINE_ENVIRONMENT", "")).replace(",", " ").split()
+    return [name for name in names if name.upper() not in refused]
+
+
 def _load(spec, deadline: float) -> tuple:
     """(engine, its attributes), read once. What imports, creates or starts a replacement engine has the time limit and the slots
     of a search, like match()."""
     if is_module_spec(spec):                                   # "package.module:Name": in a process of its own
-        engine = RemoteEngine(spec.strip(), SECRETS if ai.switch_on() else (*SECRETS, "ANTHROPIC_API_KEY"))
+        engine = RemoteEngine(spec.strip(), _engine_environment())
         try:
             _call(engine.start, deadline - time.monotonic(), "unconfigured")
             return engine, engine_info(engine)
