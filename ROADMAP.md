@@ -4,7 +4,8 @@
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
-analytics), 8A (matcher integration hardening), 8C (bounded document reading) and 8D (documentation) are complete. Phase 8B (identity, permissions and
+analytics), 8A (matcher integration hardening), 8C (bounded document reading) and 8D (documentation) are complete. Phase 8E (maintenance and
+hardening) is implemented and in review. Phase 8B (identity, permissions and
 storage) has not started: it waits for the decisions below. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
@@ -30,6 +31,12 @@ resumes are used" in the [README](README.md).
 | Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7`, `b44ee13` |
 | 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names also redacted without accents or with common look-alike letters, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972`, `20bdec0`, `9da33e1`, `50ca244` |
 | 8D | Documentation checked against the code and by following it, limits of redaction stated plainly, a complete example engine in the integration guide | `efbdc7a`, `144199e` |
+
+## In review
+
+| Phase | Scope | Commits |
+|---|---|---|
+| 8E | Details split over lines and names that are also skills in redaction, waivers read clause by clause, prepared resumes kept in memory, replacement engines in a process of their own, duplicate and batch uploads, document reader on Linux, hashed lock files, edit conflicts, accessibility and error pages | `81f7f0c` to `f74d1eb` |
 
 ## Upcoming
 
@@ -60,13 +67,14 @@ Nothing here has been decided. Salam has to answer each before the work that dep
 ### Maintenance
 
 - `Pillow` 13.0.0 has an advisory (CVE-2026-137940) and no fixed release yet. Only ReportLab uses it, to make test files; it is not part of the
-  production requirements.
-- Two identical single uploads by admins at the same moment can both be stored (`app/views/uploader.py`).
-- Importing and constructing a replacement engine has no time limit (`app/matching_engine/registry.py`).
-- Job text is read by punctuation and word lists, so some waivers are misread: "Neither of the following is required: Docker" keeps Docker, and
-  "No QA team Python testing is expected" does not count Python (`app/services/matching/requirements.py`).
-- Redaction misses some formats, above all details split over two lines, and removes some real requirements. Prefer structural fixes to longer word lists.
-- Hundreds of very long resumes can use up a search's time, because redacted text is not stored; an engine that overruns is abandoned, not stopped.
+  production requirements. CI ignores this one advisory; remove the exception (`.github/workflows/ci.yml`) once a fixed release is out.
+- Redaction is pattern based. What it still misses is listed with tested examples in [docs/security-and-reliability.md](docs/security-and-reliability.md#privacy-and-redaction):
+  above all unlabelled names of other people, and columns of labels read before their values.
+- Job text is read by word order and word lists, so some sentences are misread: "Never use Docker" and "Docker: no" keep Docker, and "Not using Python daily is a problem"
+  drops Python (`app/services/matching/waivers.py`). A better reading needs AI extraction, not longer lists.
+- The process of a replacement engine has no memory limit of its own; set one for the server's container.
+- Prepared resumes are kept in each server process, up to 20 million characters. A larger library prepares the rest for every search (`app/services/matching/pipeline.py`).
+- Matching and batch uploads run inside the request. Analytics and the mock store read everything on each request.
 - Nothing limits how many files one person uploads.
 
 ### Deferred
@@ -80,7 +88,7 @@ Nothing here has been decided. Salam has to answer each before the work that dep
 - Saving pasted text as a job from the results page, naming or comparing saved results, matching history per job
 - Feedback per recruiter, review progress in the history list, analytics filters and export
 - Merging duplicate records, near-identical documents, reading names or emails from the file, ZIP archives
-- Background matching and batch uploads, and process isolation for replacement engines
+- Background matching and batch uploads
 - Recruiter-reviewed evaluation set; screen-reader check
 
 Known limits by area are in [docs/security-and-reliability.md](docs/security-and-reliability.md).
