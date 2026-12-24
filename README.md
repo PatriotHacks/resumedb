@@ -436,8 +436,8 @@ keeps most of the work in one place. **Settle the open decisions in the [roadmap
 affect the tables, the permissions and the way the app connects. In particular, **the service-role key bypasses row-level security**, so
 policies protect nothing on a connection that uses it.
 
-`supabase/schema.sql` and the notes in `app/data/supabase_store.py` were written before these decisions. Read their comments about the SDK, the
-service-role key and who may see which rows as one earlier proposal, not as requirements.
+`supabase/schema.sql` and the notes in `app/data/supabase_store.py` are a proposal for the tables. They leave the connection, its credentials
+and the row policies open.
 
 Once the decisions are made:
 

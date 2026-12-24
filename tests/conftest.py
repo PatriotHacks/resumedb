@@ -25,6 +25,12 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _never_the_default_folder(monkeypatch, tmp_path):
+    """instance/ belongs to whoever runs the app on this computer, and tests that run at once would share it."""
+    monkeypatch.setenv("RESUMEDB_DATA_DIR", str(tmp_path / "default"))
+
+
+@pytest.fixture(autouse=True)
 def _nothing_prepared():
     """Tests reuse resume ids, and some replace the redaction. Nor does an engine process outlive its test."""
     forget_prepared()

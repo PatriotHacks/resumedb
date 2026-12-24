@@ -1,15 +1,9 @@
 """Supabase backend — NOT IMPLEMENTED, intentionally left for the client.
 
-How to finish it:
-  1. Create the tables and storage bucket in `supabase/schema.sql`.
-  2. `pip install supabase` and add it to requirements.txt.
-  3. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment
-     (never in the browser, never in git).
-  4. Fill in each method below so it returns the same dataclasses as
-     `MockStore` (see app/data/models.py). Use `Person.from_dict` /
-     `Resume.from_dict` on rows; table columns match the dataclass fields.
-  5. Run the test suite with RESUMEDB_BACKEND=supabase against a test project.
-  6. Set RESUMEDB_BACKEND=supabase.
+How to finish it: "Switching to Supabase" in README.md. The way to connect, the credentials and who may see which rows are not
+decided yet (ROADMAP.md, phase 8B). The constructor's URL and key are only a placeholder for them. Each method below returns the
+same dataclasses as `MockStore` (app/data/models.py): use `Person.from_dict` / `Resume.from_dict` on rows, the table columns match
+the dataclass fields.
 
 Suggested mapping:
   people            -> table `people`. "The same email" is email_key() in app/data/models.py, never SQL lower(), whose result
@@ -63,8 +57,6 @@ class SupabaseStore(DataStore):
     def __init__(self, url: str, key: str):
         if not url or not key:
             raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.")
-        # from supabase import create_client
-        # self.client = create_client(url, key)
         raise NotImplementedError(_MSG)
 
     def list_people(self) -> List[Person]:

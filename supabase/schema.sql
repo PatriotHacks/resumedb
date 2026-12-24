@@ -181,10 +181,9 @@ create table if not exists saved_match_feedback (
 -- Original files: create a PRIVATE storage bucket named "resumes".
 -- Path convention: <resume_id>/<filename>
 --
--- Row Level Security: enable RLS on every table and add policies once real
--- Supabase Auth is wired up (uploaders: insert/select own rows; recruiters:
--- select all; admins: all; tags, notes, shortlists, saved jobs
--- saved results and feedback: recruiters and admins only). Until then, only the server (service role key) should talk to the database.
+-- Row Level Security: on for every table and without policies, so nobody gets a row through it until someone decides who may.
+-- Who may see which rows is not decided yet (ROADMAP.md, phase 8B); add the approved policies here. The service-role key and
+-- a table's owner bypass all of this, so policies only protect a connection that uses neither.
 alter table people  enable row level security;
 alter table resumes enable row level security;
 alter table resume_tags  enable row level security;
