@@ -27,7 +27,7 @@ resumes are used" in the [README](README.md).
 | 7B | Recruiter feedback on saved results, descriptive analytics | `6ff8d37`, `dd6d813` |
 | 8A | Matcher integration hardening: job text that waives a list of skills, `SystemExit` from engines, stricter contract checker, integration guide checked end to end | `2927acc`, `7e1948d`, `2647459`, `dc12c09`, `8ddb8d7`, `fdf7fda`, `7a7d436`, `cf43b84` |
 | Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7`, `b44ee13` |
-| 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names redacted however they are spelled in Unicode, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4` |
+| 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names redacted however they are spelled in Unicode, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972` |
 
 ## Upcoming
 
