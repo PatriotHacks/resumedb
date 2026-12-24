@@ -92,6 +92,11 @@ def check_engine(engine) -> MatchEngine:
     return engine
 
 
+def is_module_spec(spec) -> bool:
+    """True for "package.module:Name", unless that is the short name of a registered engine."""
+    return isinstance(spec, str) and ":" in spec and spec.strip() not in _REGISTRY
+
+
 def _build(obj, check: bool = True) -> MatchEngine:
     """Instantiate a class or call a factory; a MatchEngineError it raises keeps its code, anything else becomes
     'not_configured'. The exception's own text is dropped."""
@@ -111,11 +116,11 @@ def _build(obj, check: bool = True) -> MatchEngine:
 def load_engine(spec: Union[str, MatchEngine, None], check: bool = True) -> MatchEngine:
     """Resolve a setting value to an engine instance. Raises MatchEngineError and nothing else.
     check=False leaves validation to the caller (pipeline.py, which reads the attributes exactly once)."""
-    if spec is None or spec == "" or spec == "builtin":
+    if spec is not None and not isinstance(spec, str):
+        return _build(spec, check)          # an instance, a class, or a zero-argument factory
+    if not spec or spec == "builtin":
         from app.services.matching.builtin_engine import BuiltinEngine
         return BuiltinEngine()
-    if not isinstance(spec, str):
-        return _build(spec, check)          # an instance, a class, or a zero-argument factory
     spec = spec.strip()
     if spec in _REGISTRY:
         return _build(_REGISTRY[spec], check)

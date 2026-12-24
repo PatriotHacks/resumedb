@@ -164,7 +164,6 @@ FAILING = {
     "SystemExit in the factory": lambda: "tests.engines:exiting_factory",
     "SystemExit in a property": lambda: engines.ExitingProperty(),
     "SystemExit in a label": lambda: engines.ExitingLabel(),
-    "SystemExit in a comparison": lambda: engines.ExitingComparison(),
     "SystemExit on import": lambda: "tests.exits_on_import:Engine",
     "SystemExit in a result": lambda: engines.ExitingWhenRead(),
     "wrong return type": lambda: engines.make("wrong_type"),
@@ -206,6 +205,13 @@ def test_engine_contract_violations_with_fallback_off_are_a_controlled_503(tmp_p
     assert resp.status_code == 503, case
     assert "could not produce results" in page and "Backend Engineer" in page   # the text is kept
     assert "PRIVATE-SENTINEL" not in page
+
+
+def test_an_engine_object_is_never_compared_with_a_setting(tmp_path):
+    """It was, and a comparison that ends the program (SystemExit) led to the fallback. Now none runs, so the engine is used."""
+    app, c = client_with(tmp_path, engines.ExitingComparison(), MATCH_ENGINE_FALLBACK="none")
+    resp, page = post(c)
+    assert resp.status_code == 200 and "Matched with Skill counter" in page
 
 
 def test_only_ctrl_c_gets_past_the_engine_boundary():

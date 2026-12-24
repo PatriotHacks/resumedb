@@ -12,12 +12,13 @@ from __future__ import annotations
 import math
 import numbers
 import re
+import traceback
 from itertools import islice
 from typing import List, Optional
 
 from app.validation import valid_unicode
 
-from .errors import EngineOutputError
+from .errors import ENGINE_FAILURES, EngineOutputError, without_engine_text
 from .types import CandidateInput, CandidateResult, Criterion, EngineResponse, JobInput, MatchReason, MatchRequest
 
 MAX_REASONS = 50                 # per list, per candidate
@@ -158,3 +159,15 @@ def validate_response(request: MatchRequest, response: EngineResponse) -> Engine
         results=cleaned, summary=clean_text(response.summary, MAX_NOTE_CHARS, "summary"),
         notes=[note for note in (clean_text(n, MAX_NOTE_CHARS, "note") for n in notes) if note],
         criteria=clean_criteria, ranking=ranking, extras=extras if isinstance(extras, dict) else {})
+
+
+def read_response(request: MatchRequest, response):
+    """The validated response, or the error to report. Returned, not raised: its text is ours, an engine's is not."""
+    try:
+        return validate_response(request, response)
+    except EngineOutputError as exc:
+        *_, (frame, _line) = traceback.walk_tb(exc.__traceback__)
+        # Otherwise raised by the engine's own object while it was read.
+        return exc if frame.f_globals is globals() else without_engine_text(exc)
+    except ENGINE_FAILURES:                                # a malformed object validation couldn't even read
+        return EngineOutputError("the engine returned an object the website could not read")

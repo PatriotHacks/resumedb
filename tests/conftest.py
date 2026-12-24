@@ -4,6 +4,7 @@ import pytest
 
 from app import create_app
 from app.data import get_store
+from app.matching_engine.process import stop_engines
 from app.services.matching import forget_prepared
 
 
@@ -25,8 +26,10 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def _nothing_prepared():
-    """Tests reuse resume ids, and some replace the redaction."""
+    """Tests reuse resume ids, and some replace the redaction. Nor does an engine process outlive its test."""
     forget_prepared()
+    yield
+    stop_engines()
 
 
 @pytest.fixture
