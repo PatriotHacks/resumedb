@@ -213,3 +213,27 @@ def test_a_text_of_very_many_short_lines_is_read_quickly(unit):
     started = time.monotonic()
     redact_text((unit * 100_000)[:100_000], names=["Jo Synth"])
     assert time.monotonic() - started < 6                                                    # 18 s before each part was read only once
+
+
+# ---- three narrow lines ---------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("above", ["", "Python\n"])                       # the lines are joined two by two from the top
+@pytest.mark.parametrize("lines, secret", [
+    ("Hiring manager:\nJordan\nSynthetic, Leeds", ["Jordan", "Synthetic"]),
+    ("Contact person:\nQuentin\nSpecimen. Reach", ["Quentin", "Specimen"]),
+    ("Applicant. Date\nof birth: 12 March\n1990. Python", ["1990", "12 March"]),
+    ("or Skype\nID:\nlive:jo_synth.", ["jo_synth"]),
+    ("send\nyour CV to\nTaylor Dummy.", ["Taylor", "Dummy"]),
+    ("Card 4111 1111\n1111\n1111 Visa", ["4111", "1111"])])
+def test_a_detail_over_three_narrow_lines_is_removed(above, lines, secret):
+    out = redact_text(above + lines)
+    assert not any(s in out for s in secret) and out.startswith(above)
+    assert privacy_findings(above + lines)
+
+
+@pytest.mark.parametrize("lines", [
+    "Recruiter\nPython\nAttention to detail", "Contact\nCertifications\nClass of 2016", "Mobile: Swift, Kotlin\nC#\nGPA 3.8",
+    "Staff Nurse, NHS\nSQL\n200 beds", "2015 - 2019\nAcme Widgets\nSpringfield", "Education\nBSc\nPhysics", "Kubernetes 1.29\nDocker\nTerraform"])
+def test_three_ordinary_narrow_lines_stay(lines):
+    for text in (lines, "Python\n" + lines):
+        assert redact_text(text) == text and not privacy_findings(text)

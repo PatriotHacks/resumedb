@@ -4,7 +4,9 @@ PDFs break a line wherever the page is full, and the detectors read one line at 
 neighbouring lines as one, and only what crosses the break counts. Lines that merely follow each other have to stay, so each kind
 of detail has a rule for when it really goes on in the next line.
 
-shortcut: two lines at a time, so a detail over three lines, or in columns that were read one after the other, is missed.
+Narrow columns can spread a detail over three lines, so there every other break is then taken for a blank and the rest read again.
+
+shortcut: a detail over four lines, or in columns that were read one after the other, is missed.
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from .sensitive import (EXTRA_DETECTORS, IBAN_RE, PEOPLE, PUBLIC_DOTTED, TLDS, c
 
 Span = Tuple[str, int, int]                     # what it is, and where in the text
 _Part = Tuple[int, int, str, int, int]          # a stretch before the break, what joins it, and a stretch after it
+_NARROW = 24                                    # a line of at most this length can be the middle of a detail
 _WINDOW = 120                                   # of each line: longer than any detail
 _LINE = re.compile(r"\S(?:[^\n]*\S)?")
 _BULLET = re.compile(r"[•·▪●○◦‣▸►➢✓*–—-][ \t]")
@@ -81,6 +84,16 @@ def _line_pairs(text: str) -> Iterator[_Part]:
             no_blank = (text[end - 1] in "-/@_" and end - start > 1 and not text[end - 2].isspace()         # " -" is a dash
                         or text[then] in "-/@_")
             yield max(start, end - _WINDOW), end, "" if no_blank else " ", then, min(stop, then + _WINDOW)
+
+
+def _wider(text: str) -> Optional[str]:
+    """The text with a blank for every other break between narrow lines, so any three of them are two, or None. Offsets stay."""
+    lines, out = [m.span() for m in _LINE.finditer(text)], list(text)
+    for (start, end), (then, stop) in list(zip(lines, lines[1:]))[::2]:
+        if min(end - start, stop - then) <= _NARROW and text.count("\n", end, then) == 1 and not _BULLET.match(text, then):
+            out[text.index("\n", end)] = " "
+    wider = "".join(out)
+    return wider if wider != text else None
 
 
 def _broken_words(text: str) -> Iterator[_Part]:
@@ -177,8 +190,12 @@ def _name(found: _Found, name: str, start: int, cut: int, then: int, stop: int) 
         return False
     if start < cut:                                                            # "Casey" / "Synth", not "Casey Synth" / "Acme"
         return bool(_HALF_A_NAME.search(text[start:cut]) and _ENDS_NAME.match(text[end:stop]))
+    return not found.match.groupdict().get("label") or _labelled(found, start)
+
+
+def _labelled(found: _Found, start: int) -> bool:
     label = found.match.groupdict().get("label")
-    return not label or ":" in text[found.match.start():start] or label.lower().startswith(_NEEDS_A_NAME)
+    return bool(label) and (":" in found.match.string[found.match.start():start] or label.lower().startswith(_NEEDS_A_NAME))
 
 
 _EMAIL = re.compile(rf"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.(?:{TLDS})(?![\w-])", re.I)
@@ -200,21 +217,32 @@ _ONLY_HERE: List[Tuple[str, "re.Pattern", Optional[Callable], Callable]] = [
     ("card number", CARD_RE, card_exempt, _always), ("bank account number", IBAN_RE, None, _iban)]
 
 
-def split_details(text: str, detectors: list, values: Optional[List[str]] = None) -> List[Span]:
-    """Where split details are in `text`, a result of drop_invisible(). `detectors` are those of redact.py, as
-    (label, pattern, exempt(match) or None), and `values` identify the candidate."""
+def _split_lines(text: str, detectors: list, wider: bool = False) -> List[Span]:
+    """`wider`: lines were joined by _wider(), so ordinary lines look like one more often, and more is asked of a name and a street."""
     found: List[Span] = []
     lines = _View(text, _line_pairs(text))
     plain = shadow(lines.text)
     for label, rx, exempt, goes_on in [(*d, _RULES[d[0]]) for d in [*detectors, *EXTRA_DETECTORS] if d[0] in _RULES] + _ONLY_HERE:
         for part in lines.crossing(rx, plain):
-            if not (exempt and exempt(part.match)) and goes_on(part):
+            if not (exempt and exempt(part.match)) and goes_on(part) and not (
+                    wider and goes_on is not _always and (goes_on is _street or _ordinary(re.sub(r"^\W*\w+", "", part.match.group())))):
                 found += lines.spans(label, *part.match.span())
     for rx, judge in PEOPLE:
         for part in lines.crossing(rx, lines.text):
             name, start = judge(part.match), part.match.start("name")
-            if name and _name(part, name, start, *lines.around(start)[1:]):
+            if name and _name(part, name, start, *lines.around(start)[1:]) and not (wider and (_ordinary(name) or not _labelled(part, start))):
                 found += lines.spans("named person", start, start + len(name))
+    return found
+
+
+def split_details(text: str, detectors: list, values: Optional[List[str]] = None) -> List[Span]:
+    """Where split details are in `text`, a result of drop_invisible(). `detectors` are those of redact.py, as
+    (label, pattern, exempt(match) or None), and `values` identify the candidate."""
+    found = _split_lines(text, detectors)
+    wider = _wider(text)
+    if wider:
+        found += [(label, start + m.start(), start + m.end()) for label, start, end in _split_lines(wider, detectors, wider=True)
+                  for m in re.finditer(r"[^\n]+", text[start:end])]
     words = _View(text, _broken_words(text))
     for part in words.crossing(_EMAIL, shadow(words.text)):
         if _email(part):
