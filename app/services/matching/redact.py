@@ -83,8 +83,8 @@ CONTACT_LABEL_RE = re.compile(
 
 
 def _redact_literal(text: str, value: str) -> str:
-    """Remove an exact value (case-insensitive, whole-word) if present."""
-    value = (value or "").strip()
+    """Remove an exact value (case-insensitive, whole-word) if present. `text` is a result of drop_invisible()."""
+    value = drop_invisible(value or "").strip()
     if len(value) < 2:
         return text
     body = r"\s+".join(re.escape(p) for p in value.split())
@@ -172,12 +172,12 @@ def strip_markers(text: str) -> str:
 
 def identity_values(resume: Resume) -> List[str]:
     """Strings that identify this candidate: full name and its parts, email,
-    phone, the location with its parts, and contact values found in the resume's header."""
+    phone, the location with its parts, and contact values found in the resume's header; spelled as in the text."""
     values = [resume.candidate_name, resume.email, resume.phone, resume.location]
     values += contact_values(resume) + header_names(resume)
     values += re.split(r"[\s,]+", resume.candidate_name or "")
     values += [p for p in (resume.location or "").split(",")]
-    return [v.strip() for v in values if v and len(v.strip()) >= 3]
+    return [v for v in (drop_invisible(v or "").strip() for v in values) if len(v) >= 3]
 
 
 def privacy_findings(text: str, identities: Optional[List[str]] = None, job: bool = False) -> List[str]:

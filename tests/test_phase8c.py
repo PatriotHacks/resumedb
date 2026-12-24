@@ -1,0 +1,374 @@
+"""Phase 8C: broken Unicode, bounded document reading, linear text work and names in every Unicode spelling.
+Synthetic people and small generated files; limits are lowered and faults injected, so nothing here is heavy."""
+import io
+import json
+import os
+import re
+import shutil
+import threading
+import time
+import unicodedata
+import zipfile
+
+import docx
+import pytest
+
+from app import create_app
+from app.data.models import Resume, StoredFile
+from app.matching_engine import EngineResponse, MatchEngine
+from app.services import document_reader, resume_fields
+from app.services.document_reader import ReaderFailed, read_document
+from app.services.matching import EngineFailure, match_job, pipeline
+from app.services.matching.redact import build_profile, identity_values, privacy_findings
+from app.services.matching.sensitive import drop_invisible
+from app.services.parsing import ParseLimits, UnsupportedFile, extract_text
+from app.services.resume_fields import extract_fields, find_location, find_years_experience
+from app.views import recruiter
+from tests.conftest import as_role
+from tests.fixtures_util import make_docx, make_pdf
+
+LONE, MENDED = "\ud800", "\ufffd"
+
+
+def seconds(work):
+    start = time.perf_counter()
+    work()
+    return time.perf_counter() - start
+
+
+def saved(document):
+    buf = io.BytesIO()
+    document.save(buf)
+    return buf.getvalue()
+
+
+def upload(client, data, name="Pat Fake", filename="cv.docx"):
+    return client.post("/upload/", data={"name": name, "email": "pat.fake@example.com", "headline": "",
+                                         "resume": (io.BytesIO(data), filename)})
+
+
+def stored(app):
+    store = app.extensions["resumedb_store"]
+    return len(store.list_resumes()), len(store.list_people()), sorted(os.listdir(store.files_dir))
+
+
+# ---- H1: text that can't be sent in a page --------------------------------------------------------------------
+
+def test_lone_surrogates_are_replaced_and_real_characters_kept(monkeypatch):
+    pages = f"Pat {LONE}Fake", "\ud83d\ude00 \U0001F680 naïve 名前", "\udc00"
+    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: next(texts))
+    texts = iter(["\n".join(pages)])
+    text = extract_text("a.pdf", make_pdf("x"))
+    assert text == f"Pat {MENDED}Fake\n\U0001F600 \U0001F680 naïve 名前\n{MENDED}"
+    text.encode("utf-8")
+
+
+def test_an_upload_with_broken_text_leaves_every_page_working(app, client, monkeypatch):
+    # In this process, so that the fault can be injected; the reader process runs the same two functions.
+    def here(filename, data, limits, allowed, fields_for):
+        text = extract_text(filename, data, limits, allowed)
+        return text, extract_fields(text, **fields_for)
+    monkeypatch.setattr("app.views.uploader.read_document", here)
+    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: f"Location: Fake{LONE}ville\nData Engineer {LONE}\nPython")
+    as_role(client, "uploader")
+    assert upload(client, make_pdf("x"), filename="cv.pdf").status_code == 302
+    assert client.get("/upload/done").status_code == 200
+    resume = app.extensions["resumedb_store"].list_resumes()[0]
+    assert (resume.location, resume.headline) == (f"Fake{MENDED}ville", f"Data Engineer {MENDED}")
+    as_role(client, "recruiter")
+    for page in ("/recruiter/", "/recruiter/?q=python", f"/recruiter/resumes/{resume.id}?q=python"):
+        assert client.get(page).status_code == 200
+
+
+def test_records_stored_with_broken_text_are_mended_at_startup(tmp_path):
+    config = {"TESTING": True, "SECRET_KEY": "t", "RESUMEDB_DATA_DIR": str(tmp_path)}
+    old = create_app(config).extensions["resumedb_store"]
+    bad = old.add_resume(Resume(candidate_name="Pat Fake", text=f"Python {LONE} \U0001F600", headline=f"Engineer {LONE}",
+                                location=LONE), StoredFile("a.pdf", "application/pdf", b"%PDF-1.4 same bytes"))
+    others = [r for r in old.list_resumes() if r.id != bad.id]
+
+    app = create_app(config)
+    store = app.extensions["resumedb_store"]
+    mended = store.get_resume(bad.id)
+    assert (mended.text, mended.headline, mended.location) == (f"Python {MENDED} \U0001F600", f"Engineer {MENDED}", MENDED)
+    assert [r for r in store.list_resumes() if r.id != bad.id] == others
+    assert store.get_resume_file(bad.id).data == b"%PDF-1.4 same bytes"
+    client = as_role(app.test_client(), "recruiter")
+    assert client.get("/recruiter/").status_code == client.get(f"/recruiter/resumes/{bad.id}").status_code == 200
+
+    before = os.stat(store.db_path).st_mtime_ns
+    create_app(config)                                   # nothing left to mend, nothing written
+    assert os.stat(store.db_path).st_mtime_ns == before
+
+
+# ---- H2: Word files ---------------------------------------------------------------------------------------------
+
+def table_docx(rows=2, columns=3):
+    document = docx.Document()
+    table = document.add_table(rows, columns)
+    for r, row in enumerate(table.rows):
+        for c, cell in enumerate(row.cells):
+            cell.text = f"r{r}c{c}"
+    return document, table
+
+
+def test_table_cells_are_read_in_order_and_merged_ones_once():
+    document, table = table_docx()
+    assert extract_text("a.docx", saved(document)) == "r0c0 | r0c1 | r0c2\nr1c0 | r1c1 | r1c2"
+    document, table = table_docx(1, 3)
+    table.cell(0, 0).merge(table.cell(0, 2)).text = "wide"
+    assert extract_text("a.docx", saved(document)) == "wide"
+    document, table = table_docx(3, 1)
+    table.cell(0, 0).merge(table.cell(2, 0)).text = "tall"
+    assert extract_text("a.docx", saved(document)).split() == ["tall"]
+
+
+def test_the_width_a_cell_claims_costs_nothing():
+    document, table = table_docx(1, 1)
+    table.cell(0, 0)._tc.grid_span = 300_000            # took seconds, and the limit was no protection
+    data = saved(document)
+    assert seconds(lambda: extract_text("a.docx", data)) < 1
+    assert extract_text("a.docx", data) == "r0c0"
+
+
+def test_the_text_limit_stops_within_a_row(monkeypatch):
+    from docx.table import _Cell
+    data, real, reads = saved(table_docx(1, 6)[0]), _Cell.text, []
+    monkeypatch.setattr(_Cell, "text", property(lambda self: reads.append(1) or real.fget(self)))
+    with pytest.raises(UnsupportedFile, match="too much text"):
+        extract_text("a.docx", data, ParseLimits(max_text_chars=6))
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize("name,data", [("a.docx", saved(table_docx(1, 1)[0])), ("a.pdf", make_pdf("one page"))])
+def test_a_slow_last_step_counts(name, data, monkeypatch):
+    from docx.table import _Cell
+    now, cell, page = [0.0], _Cell.text, "one page"
+    monkeypatch.setattr(_Cell, "text", property(lambda self: now.__setitem__(0, 9.0) or cell.fget(self)))
+    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: now.__setitem__(0, 9.0) or page)
+    with pytest.raises(UnsupportedFile, match="took too long"):
+        extract_text(name, data, ParseLimits(max_seconds=1), clock=lambda: now[0])
+
+
+@pytest.mark.parametrize("part", ["word/notes.xml", "word/media/image9.png"])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_xml_has_its_own_limit_whatever_a_part_is_called(part, encoding):
+    def with_part(content):
+        buf = io.BytesIO(make_docx("Python"))
+        with zipfile.ZipFile(buf, "a") as z:
+            z.writestr(part, content)
+        return buf.getvalue()
+    with zipfile.ZipFile(io.BytesIO(make_docx("Python"))) as z:
+        limits = ParseLimits(max_xml_bytes=sum(i.file_size for i in z.infolist() if not i.filename.endswith(".jpeg")) + 1000)
+    with pytest.raises(UnsupportedFile, match="too complex"):
+        extract_text("a.docx", with_part(("  <a>" + "b" * 3000 + "</a>").encode(encoding)), limits)
+    assert extract_text("a.docx", with_part(b"\x89PNG\r\n" + os.urandom(3000)), limits) == "Python"       # a photo is fine
+
+
+# ---- H2 and H3: the reader process --------------------------------------------------------------------------------
+
+def test_the_reader_returns_what_reading_here_would():
+    text = "Pat Fake\nData Engineer\nAustin, TX\n8 years of experience\nPython 名前 \U0001F600"
+    got, fields = read_document("a.docx", make_docx(text), ParseLimits(), fields_for={"headline": "", "name": "Pat Fake"})
+    assert got == text and fields == extract_fields(text, name="Pat Fake") and fields.location == "Austin, TX"
+    assert read_document("a.txt", text.encode(), ParseLimits()) == (text, None)
+    with pytest.raises(UnsupportedFile, match="isn't a PDF"):
+        read_document("a.pdf", b"plain", ParseLimits())
+
+
+@pytest.fixture
+def slots(monkeypatch):
+    """Two reader slots; checks afterwards that both were given back."""
+    s = threading.BoundedSemaphore(2)
+    monkeypatch.setattr(document_reader, "_slots", s)
+    yield s
+    assert s.acquire(blocking=False) and s.acquire(blocking=False)
+
+
+def test_a_reader_is_stopped_when_its_time_or_memory_is_up(slots, monkeypatch):
+    with pytest.raises(UnsupportedFile, match="too complex to read"):
+        read_document("a.txt", b"Python", ParseLimits(max_memory_bytes=1))
+    monkeypatch.setattr(document_reader, "_STARTUP_SECONDS", 0)
+    with pytest.raises(UnsupportedFile, match="took too long"):
+        read_document("a.txt", b"Python", ParseLimits(max_seconds=0.01))
+
+
+def test_a_reader_that_cannot_work_is_not_blamed_on_the_file(slots, monkeypatch):
+    monkeypatch.setattr(document_reader.sys, "executable", shutil.which("false"))
+    with pytest.raises(ReaderFailed):
+        read_document("a.txt", b"Python", ParseLimits())
+
+
+def test_only_so_many_readers_run_at_once(slots):
+    slots.acquire(), slots.acquire()
+    with pytest.raises(ReaderFailed, match="too many"):
+        read_document("a.txt", b"Python", ParseLimits(max_seconds=0.01))
+    slots.release(), slots.release()
+
+
+def test_the_reader_gets_no_secrets_and_its_output_is_not_logged(monkeypatch):
+    calls, run = [], document_reader.subprocess.run
+    monkeypatch.setattr(document_reader.subprocess, "run", lambda *a, **k: calls.append((a, k)) or run(*a, **k))
+    for name in ("SECRET_KEY", "ANTHROPIC_API_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
+        monkeypatch.setenv(name, "synthetic-secret")
+    read_document("a.txt", b"Python", ParseLimits())
+    (_, options), = calls
+    assert "synthetic-secret" not in str(options["env"]) and options["stderr"] == document_reader.subprocess.DEVNULL
+
+
+@pytest.mark.parametrize("setting,value,message", [("PARSE_MAX_MEMORY_BYTES", 1, "too complex to read"),
+                                                   ("PARSE_MAX_SECONDS", 0, "took too long")])
+def test_a_stopped_upload_leaves_nothing_behind(app, client, setting, value, message):
+    app.config[setting] = value
+    as_role(client, "uploader")
+    before = stored(app)
+    single = upload(client, make_docx("Python"))
+    assert single.status_code == 400 and message in single.get_data(as_text=True)
+    batch = client.post("/upload/bulk", data={"name": ["Pat Fake"], "email": ["pat.fake@example.com"],
+                                              "resumes": [(io.BytesIO(make_docx("Python")), "cv.docx")]})
+    assert message in batch.get_data(as_text=True)
+    assert stored(app) == before
+
+
+@pytest.mark.parametrize("error", [ReaderFailed("x"), OSError("x")])
+def test_a_failing_reader_is_a_503_on_both_forms(app, client, monkeypatch, error):
+    def fail(*a, **k):
+        raise error
+    monkeypatch.setattr("app.views.uploader.read_document", fail)
+    monkeypatch.setattr("app.views.matching.read_document", fail)
+    as_role(client, "uploader")
+    before = stored(app)
+    assert upload(client, make_docx("Python")).status_code == 503 and stored(app) == before
+    as_role(client, "recruiter")
+    r = client.post("/recruiter/match/", data={"job_text": "Python kept", "job_file": (io.BytesIO(b"SQL"), "job.txt")})
+    assert r.status_code == 503 and "Python kept" in r.get_data(as_text=True)
+
+
+# ---- H3: work on long lines ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("piece", ["A.", "Aa ", "P.O.", "Jan 2018 - ", "2018-", "5 years experience ", "5 years in ",
+                                   "University 2018-2019 ", "no 5 years experience "])
+def test_fields_of_a_full_length_line_are_read_quickly(piece):
+    text = (piece * (400_000 // len(piece) + 1))[:400_000]
+    assert seconds(lambda: extract_fields(text)) < 5
+
+
+class Counting:
+    def __init__(self, pattern):
+        self.pattern, self.calls = pattern, 0
+
+    def search(self, *args):
+        self.calls += 1
+        return self.pattern.search(*args)
+
+
+@pytest.mark.parametrize("line", ["5 years of Python experience, ", "2010 - 2012, "])
+def test_a_line_is_checked_for_school_once(line, monkeypatch):
+    counts = []
+    for times in (5, 50):
+        counting = Counting(re.compile(resume_fields._SCHOOL_WORDS.pattern, re.I))
+        monkeypatch.setattr(resume_fields, "_SCHOOL_WORDS", counting)
+        find_years_experience("Experience\n" + line * times, current_year=2026)
+        counts.append(counting.calls)
+        monkeypatch.undo()
+    assert counts[0] == counts[1] <= 2
+
+
+@pytest.mark.parametrize("text,years", [
+    ("5 years of Python experience, 9 years of SQL experience", 9.0),
+    ("9 years of university teaching experience\n5 years of Python experience", 5.0),
+    ("5 years\nof Python experience\nState University", 5.0),              # a match over two lines, school after them
+    ("5 years\nof university lab experience", None),                       # school on its second line
+    ("no 9 years of Java experience, but 4 years of Python experience", 4.0),
+    ("\n10+ years in IT", 10.0),
+    ("Experience\nDev 2010 - 2012, 2014 - 2015\nEducation\nState University 2004 - 2008", 3.0),
+    ("Dev 2010 - 2012\nState University 2004 - 2008", None),               # no headings, next to a school line
+])
+def test_years_keep_their_meaning(text, years):
+    assert find_years_experience(text, current_year=2026) == years
+
+
+def test_ordinary_places_are_still_found():
+    assert find_location("Pat Fake\nWinston-Salem, NC") == "Winston-Salem, NC"
+    assert find_location("Pat | St. Petersburg, FL | pat@example.com") == "St. Petersburg, FL"
+    assert find_location("x " * 1000 + "Salt Lake City, UT") == "Salt Lake City, UT"
+
+
+# ---- M1: showing and matching long resumes ------------------------------------------------------------------------------
+
+def test_only_so_many_words_are_marked_and_all_text_is_shown(monkeypatch):
+    monkeypatch.setattr(recruiter, "MAX_MARKS", 2)
+    assert recruiter.highlight("<go> go going go &", "go") == "&lt;<mark>go</mark>&gt; <mark>go</mark> going go &amp;"
+
+
+def test_a_long_text_is_marked_in_one_pass():
+    text = "a " * 200_000
+    assert seconds(lambda: recruiter.highlight(text, "a")) < 1
+    assert recruiter.highlight(text, "a").count("<mark>") == recruiter.MAX_MARKS
+    assert recruiter.highlight(text, "a").striptags() == text.strip()
+
+
+def test_preparing_resumes_ends_with_the_time_of_the_search(app, client, monkeypatch):
+    built = []
+    monkeypatch.setattr(pipeline, "build_profile", lambda r: built.append(r) or build_profile(r))
+    resumes = [Resume(candidate_name=f"Fake {i}", text="Python") for i in range(3)]
+    with pytest.raises(EngineFailure) as err:
+        pipeline._prepare(resumes, time.monotonic() - 1)
+    assert err.value.code == "timeout" and built == []
+    assert len(pipeline._prepare(resumes, time.monotonic() + 60)[0]) == len(built) == 3
+    app.config["MATCH_ENGINE_TIMEOUT_SECONDS"] = 1e-9
+    as_role(client, "recruiter")
+    r = client.post("/recruiter/match/", data={"job_text": "Python developer kept"})
+    page = r.get_data(as_text=True)
+    assert r.status_code == 503 and "preparing the resumes took too long" in page and "Python developer kept" in page
+
+
+# ---- M2: names in every spelling -----------------------------------------------------------------------------------------
+
+class Recorder(MatchEngine):
+    engine_id, display_name, version, external = "recorder", "Recorder", "1", False
+
+    def match(self, request):
+        self.seen = [(c.headline, c.text) for c in request.candidates]
+        return EngineResponse(results=[])
+
+
+NAME = "Zoë Núñez-Ångström"
+SPELLINGS = [unicodedata.normalize(form, NAME) for form in ("NFC", "NFD")]
+
+
+@pytest.mark.parametrize("typed", SPELLINGS)
+@pytest.mark.parametrize("written", SPELLINGS)
+def test_a_name_is_removed_in_either_spelling(typed, written):
+    engine = Recorder()
+    resume = Resume(candidate_name=typed, headline=f"{written} Engineer",
+                    text=f"{written}\nPython developer. {written.split()[1]} led the SQL work. Résumé of Zoë\u0308.")
+    match_job("Python developer required", [resume], engine=engine)
+    (headline, text), = engine.seen
+    for part in ("Zoë", "Núñez", "Ångström"):
+        assert part not in unicodedata.normalize("NFC", headline + text)
+    assert "Python developer" in text and "SQL work" in text and "Engineer" in headline
+    assert resume.candidate_name == typed and written in resume.text                    # what is stored and shown stays
+
+
+@pytest.mark.parametrize("typed", SPELLINGS)
+@pytest.mark.parametrize("written", SPELLINGS)
+def test_the_gate_sees_a_name_in_either_spelling(typed, written):
+    values = identity_values(Resume(candidate_name=typed, text=""))
+    assert privacy_findings(f"Led by {written}", values) == ["name or contact value"]
+
+
+def test_other_identity_values_are_compared_the_same_way():
+    nfc, nfd = (unicodedata.normalize(form, "Zoë Núñez") for form in ("NFC", "NFD"))
+    resume = Resume(candidate_name="Z. " + nfc.split()[1], location=unicodedata.normalize("NFC", "Málaga, Spain"),
+                    text=f"{nfd}\nPython\nMoved to {unicodedata.normalize('NFD', 'Málaga')} with Zoe\u0308")
+    text = unicodedata.normalize("NFC", build_profile(resume).text)
+    assert "Málaga" not in text and "Zoë" not in text and "Python" in text       # "Zoë" is known from the header only
+
+
+def test_ligatures_and_letter_variants_are_one_spelling_and_signs_stay():
+    resume = Resume(candidate_name="Griffin Offley", text="Gri\ufb03n O\ufb04ey\nPython")
+    assert build_profile(resume).text == "[redacted]\nPython"
+    assert drop_invisible("\uff30\uff59thon \U0001D412\U0001D410\U0001D40B") == "Python SQL"
+    for unchanged in ("Java\u2122 m\u00b2 \u00bd \u2026 C# caf\u00e9 \u540d\u524d \u041f\u0440\u0438\u0432\u0435\u0442", "plain ASCII"):
+        assert drop_invisible(unchanged) == unchanged

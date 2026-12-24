@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+from itertools import islice
 from typing import List, Optional, Tuple
 
 from flask import (Blueprint, abort, flash, make_response, redirect, render_template,
@@ -30,6 +31,9 @@ PAGE_SIZE = 50
 
 # How many skills to show as badges in the library table.
 TOP_SKILLS = 5
+
+# Search words marked in a resume's text. The text after the last mark is still shown, unmarked.
+MAX_MARKS = 1000
 
 
 def _query_terms(query: str) -> List[str]:
@@ -59,14 +63,11 @@ def highlight(text: str, query: str) -> Markup:
         r"(?<!\w)(" + "|".join(re.escape(t) for t in terms) + r")(?!\w)",
         re.IGNORECASE,
     )
-    out = Markup("")
-    last = 0
-    for m in pattern.finditer(text):
-        out += escape(text[last:m.start()])
-        out += Markup("<mark>") + escape(m.group(0)) + Markup("</mark>")
+    out, last = [], 0
+    for m in islice(pattern.finditer(text), MAX_MARKS):
+        out += [escape(text[last:m.start()]), Markup("<mark>"), escape(m.group(0)), Markup("</mark>")]
         last = m.end()
-    out += escape(text[last:])
-    return out
+    return Markup("").join([*out, escape(text[last:])])
 
 
 def _get_resume_or_404(resume_id: str) -> Resume:

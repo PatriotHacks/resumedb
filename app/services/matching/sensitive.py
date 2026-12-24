@@ -12,6 +12,7 @@ kept is always the original text.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Callable, List, Optional, Tuple
 
 from app.services.resume_fields import SKILLS as RESUME_SKILLS, shorten_blanks
@@ -25,10 +26,23 @@ _PLAIN.update({c: " " for c in (0x00A0, 0x1680, *range(0x2000, 0x200B), 0x202F, 
 _PLAIN.update({c: chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F) if c != 0xFF0D})      # full-width ASCII
 
 
+_LATER_LETTERS = re.compile("[^\\W\\d_\x00-\u02ff]+")           # not basic Latin, so no "ª" and "µ"
+
+
+def same_letters(text: str) -> str:
+    """One spelling for letters Unicode can write in several ways: "é" as one character or as "e" and an accent, "ﬁ"
+    as a ligature or as "fi". Names must be compared in this form. Signs such as "™" stay what they are."""
+    if text.isascii():
+        return text
+    text = _LATER_LETTERS.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
+    return unicodedata.normalize("NFC", text)
+
+
 def drop_invisible(text: str) -> str:
-    """Remove zero-width and text-direction characters, which can split a number or an address, and shorten
-    very long blank runs."""
-    return shorten_blanks(_INVISIBLE.sub("", text))
+    """The form of a text in which personal details are looked for, and which engines get: without zero-width and
+    text-direction characters, which can split a number, a name or an address; letters in one spelling; and very
+    long blank runs shortened."""
+    return shorten_blanks(same_letters(_INVISIBLE.sub("", text)))
 
 
 def shadow(text: str) -> str:

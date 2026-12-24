@@ -69,7 +69,8 @@ MAX_TIMEOUT_SECONDS = 600.0
 
 
 class EngineFailure(MatchEngineError):
-    """The configured engine failed and fallback is switched off (MATCH_ENGINE_FALLBACK=none)."""
+    """The configured engine failed and fallback is switched off (MATCH_ENGINE_FALLBACK=none),
+    or the time ran out before any engine could start."""
 
 
 class JobTooLong(ValueError):
@@ -116,7 +117,8 @@ def _max_concurrent() -> int:
 
 def match_job(job_text: str, resumes: List[Resume], top_n: int = 5, engine: Optional[MatchEngine] = None) -> MatchReport:
     """Rank `resumes` against `job_text` with the configured engine. Raises ValueError for an empty job text
-    (JobTooLong if it is over MAX_JOB_CHARS), EngineFailure if the engine fails and fallback is off.
+    (JobTooLong if it is over MAX_JOB_CHARS), EngineFailure if the engine fails and fallback is off, or if
+    the time is up before the resumes are prepared.
     Nothing else: any other problem with an engine becomes a fallback or an EngineFailure."""
     if len(job_text or "") > MAX_JOB_CHARS:
         raise JobTooLong(f"The job description is too long (max {MAX_JOB_CHARS:,} characters).")
@@ -238,17 +240,22 @@ def _run_builtin(engine: BuiltinEngine, request: MatchRequest) -> EngineResponse
         raise EngineFailure(ERROR_TEXT["engine_failed"], "engine_failed") from None
 
 
-def _gate(resumes: List[Resume], profiles: Dict[str, CandidateProfile]) -> Dict[str, str]:
-    """resume id -> why it must not be handed to an engine (privacy gate + instruction check)."""
+def _prepare(resumes: List[Resume], deadline: float):
+    """(redacted profiles by resume id, resume id -> why it must not be handed to an engine: privacy gate and
+    instruction check). Raises EngineFailure once the search's time is up: long resumes take a second each."""
+    profiles: Dict[str, CandidateProfile] = {}
     withheld = {}
     for r in resumes:
-        p = profiles[r.id]
+        if time.monotonic() > deadline:
+            safelog.event("match_preparation_timeout", prepared=len(profiles), candidates=len(resumes))
+            raise EngineFailure("preparing the resumes took too long", "timeout")
+        p = profiles[r.id] = build_profile(r)
         text = f"{p.headline}\n{p.text}\n{' '.join(p.skills)}"
         if looks_like_instructions(text):
             withheld[r.id] = "instructions"
         elif privacy_findings(text, identity_values(r)):
             withheld[r.id] = "personal"
-    return withheld
+    return profiles, withheld
 
 
 def sanitise_job_text(job_text: str):
@@ -273,8 +280,7 @@ def _run(job_text, resumes, top_n, engine, info, engine_error, deadline) -> Matc
     job_redacted = redact_text(job_text, job=True).count("[redacted]") > job_text.count("[redacted]")
     if not safe_job.strip():
         raise ValueError("Please paste a job description or upload a file.")
-    profiles = {r.id: build_profile(r) for r in resumes}
-    withheld = _gate(resumes, profiles)
+    profiles, withheld = _prepare(resumes, deadline)
     ordered = [r for r in sorted(resumes, key=lambda r: r.id) if r.id not in withheld]
     ids = {f"cand-{i:04d}": r.id for i, r in enumerate(ordered, start=1)}       # opaque id -> resume id
     request = MatchRequest(
