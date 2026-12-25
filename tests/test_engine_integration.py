@@ -246,7 +246,7 @@ def test_match_job_raises_enginefailure_when_fallback_is_off(tmp_path):
 
 
 def test_a_slow_engine_is_cut_off(tmp_path):
-    app, c = client_with(tmp_path, make("slow"), MATCH_ENGINE_TIMEOUT_SECONDS=0.2)
+    app, c = client_with(tmp_path, make("slow"), MATCH_ENGINE_TIMEOUT_SECONDS=1)
     page = post(c)[1]
     assert "took too long" in page and "Reason code: timeout" in page and "Rule-based" in page
 

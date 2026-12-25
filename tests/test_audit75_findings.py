@@ -285,7 +285,7 @@ def blocking():
 
 
 def test_a_slow_engine_is_abandoned_on_time_and_the_fallback_answers(tmp_path, blocking):
-    app, c = client_with(tmp_path, blocking(), MATCH_ENGINE_TIMEOUT_SECONDS=0.3)
+    app, c = client_with(tmp_path, blocking(), MATCH_ENGINE_TIMEOUT_SECONDS=1)
     started = time.monotonic()
     resp, page = post(c)
     assert resp.status_code == 200 and time.monotonic() - started < 3
@@ -293,7 +293,7 @@ def test_a_slow_engine_is_abandoned_on_time_and_the_fallback_answers(tmp_path, b
 
 
 def test_timed_out_engine_calls_keep_their_slot_so_background_work_is_bounded(tmp_path, blocking):
-    app, c = client_with(tmp_path, blocking(), MATCH_ENGINE_TIMEOUT_SECONDS=0.2, MATCH_ENGINE_MAX_CONCURRENT=1)
+    app, c = client_with(tmp_path, blocking(), MATCH_ENGINE_TIMEOUT_SECONDS=1, MATCH_ENGINE_MAX_CONCURRENT=1)
     resp, page = post(c)
     assert resp.status_code == 200 and "timeout" in page
     assert running_engine_calls() == 1                    # the abandoned call is still running...

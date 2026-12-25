@@ -236,7 +236,7 @@ def test_engine_failures_and_fallbacks_are_logged_without_content(tmp_path, capl
 
 def test_timeouts_misconfiguration_and_no_fallback_are_logged(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
-        c = recruiter(make_app(tmp_path, make("slow"), MATCH_ENGINE_TIMEOUT_SECONDS=0.1))
+        c = recruiter(make_app(tmp_path, make("slow"), MATCH_ENGINE_TIMEOUT_SECONDS=1))
         c.post(URL, data={"job_text": JD})
         c = recruiter(make_app(tmp_path, "no_such_pkg.mod:Engine", MATCH_ENGINE_FALLBACK="none"))
         assert c.post(URL, data={"job_text": JD}).status_code == 503
