@@ -138,6 +138,16 @@ def test_more_headings_start_employment(heading):
     assert find_years_experience(f"{heading}\nCook, Cedar Works 2015 - 2020\nEducation\nDiploma 2010 - 2014", current_year=2026) == 5
 
 
+@pytest.mark.parametrize("education, years", [
+    ("Lime Valley College Aug 2015 - May 2019", 3), ("BSc Economics, Lime Valley College, 2019", 3), ("LIME VALLEY COLLEGE 2015 - 2019", 3), ("Lime Valley College\nBSc Economics 2015 - 2019", 3),
+    ("BSc Economics, 2015 - 2019\nLime Valley College", 3),
+    ("Lime Valley College 2010 - 2014", 5), ("Lime Valley College", 5), ("Oakwood College 2015 - 2019", 5)])       # after graduating, no date, another school
+def test_a_job_at_the_school_where_someone_still_studies_is_not_professional_experience(education, years):
+    body = f"{PAID}Lime Valley College Sep 2016 - May 2018\nComputer Lab Assistant\n- Helped"
+    assert find_years_experience(f"{body}\nEducation\n{education}", current_year=2026) == years
+    assert find_years_experience(f"Education\n{education}\n{body}", current_year=2026) == years
+
+
 def test_a_course_for_a_job_is_not_the_job():
     assert find_years_experience(f"{PAID}Professional Training\nInstructor course 2011 - 2015", current_year=2026) == 3
 

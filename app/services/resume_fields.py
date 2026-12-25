@@ -489,6 +489,25 @@ _SCHOOL_TITLE = re.compile(r"\b(?:headmaster|headmistress|caretaker|registrar|bu
 _STUDY_SUBJECT = re.compile(r"\s+(?:training|education|leadership|preparation|studies|certification|development)\b", re.I)
 
 
+_SCHOOL_NAME = re.compile(r"(?:\b[A-Z][\w'&.-]{0,30}\s+){1,5}(?i:University|College|School|Institute|Academy)\b|\b(?i:University\s+of)(?:\s+[A-Z][\w'-]{1,30}){1,3}")
+_LAST_YEAR = re.compile(rf"\b(?:{_YEAR}|present|current|now|today)\b", re.I)
+_MAX_SCHOOLS = 50
+
+
+def _years_left(lines: List[str], kinds: List[str], now: int) -> Dict[str, int]:
+    """Until when the person studied at each school named outside the employment section, from the line or the ones beside it."""
+    left: Dict[str, int] = {}
+    section = ""
+    for i, line in enumerate(lines):
+        section = kinds[i] or section
+        if section != "other" or len(left) >= _MAX_SCHOOLS:
+            continue
+        for school in _SCHOOL_NAME.findall(line[:_EDUCATION_LINE_CHARS]):
+            years = next(filter(None, (_LAST_YEAR.findall(near[:_EDUCATION_LINE_CHARS]) for near in [line] + lines[i + 1:i + 2] + lines[max(0, i - 1):i])), [])
+            left[school.lower()] = max([left.get(school.lower(), 0)] + [int(year) if year.isdigit() else now for year in years])
+    return left
+
+
 def _names_job(line: str) -> bool:
     """Is this the title of a job, not a degree ("Master of Education in Teacher Leadership") or a student's place?"""
     titled = any(not _STUDY_SUBJECT.match(line, m.end()) for m in _TITLE_WORDS.finditer(line)) or _SCHOOL_TITLE.search(line)
@@ -498,14 +517,15 @@ def _names_job(line: str) -> bool:
 def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
     """(start_year, end_year) of each date range that is employment: inside an
     experience section, or (when the resume has no section headings at all) not
-    near a school word. In an experience section a school is an employer where the line, or the title beside it, names a job."""
+    near a school word. In an experience section a school is an employer where the line, or the title beside it, names a job,
+    unless the person still studied there when it began: a student's job on campus is not professional experience."""
     lines = text.splitlines()
     kinds = [_heading_kind(ln) for ln in lines]
     for i, kind in enumerate(section_kinds(lines)):
         if kind not in ("", "summary") and not kinds[i] and not _WITHIN_JOB.match(_heading_words(lines[i])):
             kinds[i] = "work" if kind == "experience" else "other"
     has_headings = any(kinds)
-    section, ranges, taken = "", [], -1
+    section, ranges, taken, left = "", [], -1, _years_left(lines, kinds, now)
 
     def title_beside(i: int) -> int:
         """The line above or below that names the job at the employer in line i, unless another entry has it; or -1."""
@@ -535,8 +555,12 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
                 continue
         elif _SCHOOL_WORDS.search(" ".join(lines[max(0, i - 1):i + 2])):
             continue
+        employer = " ".join(_SCHOOL_NAME.findall(line[:_EDUCATION_LINE_CHARS])).lower() if section == "work" else ""
+        until = max([year for school, year in left.items() if employer and (school in employer or employer in school)], default=0)
         for start, end in found:
             start_year = int(start)
+            if start_year < until:
+                continue
             end_year = int(end) if end.isdigit() else now
             if start_year <= end_year <= now:
                 ranges.append((start_year, end_year))
