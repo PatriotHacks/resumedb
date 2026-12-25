@@ -4,8 +4,8 @@
 
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
-analytics), 8A (matcher integration hardening), 8C (bounded document reading) and 8D (documentation) are complete. Phase 8E (maintenance and
-hardening) is implemented and in review. Phase 8B (identity, permissions and
+analytics), 8A (matcher integration hardening), 8C (bounded document reading), 8D (documentation) and 8E (maintenance and
+hardening) are complete. Phase 8B (identity, permissions and
 storage) has not started: it waits for the decisions below. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
@@ -31,11 +31,6 @@ resumes are used" in the [README](README.md).
 | Session isolation | What one account leaves in the browser session no longer reaches the next user or role; no names or emails in queued messages | `f70dad7`, `b44ee13` |
 | 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names also redacted without accents or with common look-alike letters, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972`, `20bdec0`, `9da33e1`, `50ca244` |
 | 8D | Documentation checked against the code and by following it, limits of redaction stated plainly, a complete example engine in the integration guide | `efbdc7a`, `144199e` |
-
-## In review
-
-| Phase | Scope | Commits |
-|---|---|---|
 | 8E | Details split over lines and names that are also skills in redaction, waivers read clause by clause, prepared resumes kept in memory, replacement engines in a process of their own, duplicate and batch uploads, document reader on Linux, hashed lock files, edit conflicts, accessibility and error pages | `81f7f0c` to `a7a6cf8` |
 
 ## Upcoming
