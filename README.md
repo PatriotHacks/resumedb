@@ -83,15 +83,16 @@ corner to preview each role:
 
 - **Shortlists** are shared: every recruiter and admin can create, rename, change and delete any list. Add a candidate from their
   profile; a candidate can be in several lists. Deleting a list keeps its resumes, and deleting a resume takes it off every list.
-- **Compare** up to four candidates by ticking them in the library or a shortlist. The page shows stored facts in the order
-  ticked (without JavaScript, in page order). It has no score and is not a ranking. "Not found" means the app couldn't read it, not
+- **Compare** up to four candidates by ticking them in the library or a shortlist. A tray above the list shows who is selected and how
+  many more fit; a fifth is refused with the reason. The page shows stored facts in the order ticked (without JavaScript, in page
+  order), first the skills that at least two candidates have in common. It has no score and is not a ranking. "Not found" means the app couldn't read it, not
   that the candidate lacks it.
 - **Education is an approximate excerpt**: up to 8 lines copied from the resume's own education section, which is recognised by common
   heading names. An unusual heading can let lines of the next section through, and a degree mentioned elsewhere is not picked up.
   Each excerpt links to the resume.
 - A comparison is not saved. The picked record ids, the library filters and the shortlist you came from are in the page address, so
-  moving between the library, shortlists, profiles and the comparison keeps them. Ticks count once "Compare ticked" is pressed;
-  ticks not yet submitted are lost when you leave the page.
+  moving between the library, shortlists, profiles and the comparison keeps them. A tick counts at once; without JavaScript, once "Compare" is pressed.
+  The browser's Back button returns to an earlier address, and so to the picks of that moment.
 - Like tags and notes, shortlists belong to resume records and are never used for matching or sent to an engine or AI.
 
 ### Saved jobs and matching history
@@ -418,6 +419,7 @@ app/
   static/vendor/        PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)
 matchers/               put replacement matching engines here
 docs/                   engine integration guide; security, reliability and testing
+DESIGN.md               the visual system; read it before changing a page
 scripts/                browser smoke test, vendored-library advisory check, writing the lock files
 locks/                  exact versions and hashes of every dependency, for the app, the tests and the audit
 supabase/schema.sql     proposed tables for Supabase (not applied anywhere)
