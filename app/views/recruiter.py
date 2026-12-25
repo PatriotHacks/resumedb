@@ -23,7 +23,7 @@ from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching import forget_prepared
 from app.services.matching.redact import POSTAL_RE, hide_contact_details
 from app.services.matching.text import skill_aliases
-from app.services.resume_fields import find_education, find_roles, resume_sections, section_lines, section_of, unwrap
+from app.services.resume_fields import find_education, find_roles, resume_sections, section_kinds, section_lines, unwrap
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
                             clean_label, clean_note, note_error, shortlist_error, tag_error)
 
@@ -89,8 +89,8 @@ def reading_text(text: str, query: str) -> List[Tuple[Markup, Markup]]:
     text = unwrap(text)
     parts = [(Markup(""), [])]
     # A search word can't contain a line break, so the marked text has the same lines.
-    for line, shown in zip(text.split("\n"), highlight(text, query).split("\n")):
-        if len(parts) <= MAX_HEADINGS and section_of(line):
+    for kind, shown in zip(section_kinds(text.split("\n")), highlight(text, query).split("\n")):
+        if len(parts) <= MAX_HEADINGS and kind:
             parts.append((shown.strip(), []))
         else:
             parts[-1][1].append(shown)

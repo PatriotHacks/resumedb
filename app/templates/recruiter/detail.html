@@ -156,7 +156,7 @@
   <div class="rec-panel" role="tabpanel" id="panel-text" aria-labelledby="tab-text" data-panel="text">
     {% if reading|length > 3 %}
     <nav class="jump jump-text" aria-label="Sections of the resume">
-      {% for heading, _ in reading if heading %}<a href="#part-{{ loop.index }}">{{ heading }}</a>{% endfor %}
+      {% for heading, _ in reading %}{% if heading %}<a href="#part-{{ loop.index0 }}">{{ heading }}</a>{% endif %}{% endfor %}
     </nav>
     {% endif %}
     {# Built by recruiter.reading_text(), where highlight() escapes all resume text; only its <mark> tags are trusted markup. #}

@@ -9,9 +9,10 @@ from app import create_app
 from app.data.models import Resume, SavedJob
 from app.matching_engine import MatchEngine
 from app.matching_engine.types import CandidateResult, Criterion, EngineResponse, MatchReason
-from app.services.matching import requirements
+from app.services.matching import match_job, requirements
 from app.services.matching.redact import hide_contact_details
-from app.services.resume_fields import extract_fields, find_education, find_roles, resume_sections, section_lines, section_of, unwrap
+from app.services.resume_fields import (extract_fields, find_education, find_roles, find_years_experience, resume_sections, section_lines,
+                                        section_of, unwrap)
 from app.views.recruiter import excerpt, place, reading_text, row_skills
 from tests.cross_industry import JOBS, RESUMES
 from tests.fixtures_util import make_docx
@@ -99,6 +100,94 @@ def test_a_teacher_works_at_a_school_and_a_student_studies_there():
     years = lambda line: extract_fields(f"Ann Synth\nExperience\n{line}\n", name="Ann Synth", current_year=2026).years_experience   # noqa: E731
     assert years("Teacher of Mathematics, Moorcroft High School, 2016 - present") == 10
     assert years("Student teacher, Moorcroft High School, 2016 - present") is None
+
+
+PAID = "Work Experience\nCoordinator, Cedar Works 2020 - 2023\n"
+
+
+@pytest.mark.parametrize("heading", [
+    "Academic Qualifications", "ACADEMIC QUALIFICATIONS:", "Volunteer Experience", "Volunteer Experience (2011 - 2015)", "Volunteer and Community Experience",
+    "Unpaid Volunteer Experience", "Voluntary Work", "Community Service", "Licences and Certifications", "Professional Qualifications", "Professional Development",
+    "Professional Memberships", "Clinical Placements", "Student Experience", "Research Projects", "Selected Publications", "Technical Proficiencies"])
+def test_dates_below_another_heading_are_not_employment(heading):
+    assert find_years_experience(f"{PAID}{heading}\nCedar programme 2011 - 2015", current_year=2026) == 3
+
+
+@pytest.mark.parametrize("line", [
+    "Master of Education in Teacher Leadership 2011 - 2015", "Master of Education, Teacher Leadership, 2011 - 2015", "Teacher Training, Lime College 2011 - 2015",
+    "Doctor of Nursing Practice, Lime University 2011 - 2015", "Student Nurse, Lime School of Nursing 2011 - 2015", "Lime University 2011 - 2015",
+    "Volunteer teacher, Lime School 2011 - 2015", "Master of Education in Teacher Leadership\nLime University, 2011 - 2015", "Volunteer work: Food bank 2011 - 2015"])
+def test_studying_and_volunteering_in_the_work_section_are_not_employment(line):
+    assert find_years_experience(PAID + line, current_year=2026) == 3
+
+
+@pytest.mark.parametrize("body, years", [
+    ("Teacher of Mathematics\nMoorcroft Academy, 2017 - present", 9), ("Moorcroft Academy, 2017 - present\nTeacher of Mathematics\n- Taught", 9),
+    ("Teaching Assistant\nBasalt University 2017 - 2021", 4), ("Data Analyst, University of Lime 2018 - 2022", 4), ("Special Education Teacher\nOak School 2017 - present", 9),
+    ("Teacher\nOak Academy 2017 - 2020\nLibrarian\nElm School 2012 - 2016", 7), ("Master Electrician, Acme 2015 - 2020", 5),
+    ("Cedar Works 2020 - 2023\nTraining Coordinator\nLime University 2011 - 2015", 3),                     # the title is the first employer's
+    ("Head of Customer Experience 2018 - 2022\nHead of Training 2014 - 2018", 8), ("Admissions Officer 2018 - 2022\nEducation Consultant, Acme 2014 - 2018", 8),
+    ("Northside Training 2016 - 2019\nAcme 2012 - 2016", 7), ("Developer, A 2018 - 2020\nKey Achievements\n- Fast\nEngineer, B 2010 - 2014", 6)])
+def test_jobs_at_schools_and_jobs_that_sound_like_headings_are_employment(body, years):
+    assert find_years_experience("Experience\n" + body, current_year=2026) == years
+
+
+@pytest.mark.parametrize("heading", ["CLINICAL NURSING EXPERIENCE", "Positions Held", "Military Service", "Education and Work Experience"])
+def test_more_headings_start_employment(heading):
+    assert find_years_experience(f"{heading}\nCook, Cedar Works 2015 - 2020\nEducation\nDiploma 2010 - 2014", current_year=2026) == 5
+
+
+def test_a_skill_named_experience_starts_no_employment():
+    assert find_years_experience("Skills\nUser Experience\nPython 2015 - present", current_year=2026) is None
+
+
+def test_dates_outside_employment_change_neither_the_stored_years_nor_the_score(app, c, store):
+    """From the uploaded Word file to the score: three years at work are half of the six asked for, with or without a degree."""
+    up = app.test_client()
+    up.post("/preview-role", data={"role": "uploader"})
+    job = "Required: Python.\n6+ years of experience."
+    bodies = {"Paid Synth": PAID + "Skills\nPython", "Degree Synth": PAID + "Academic Qualifications\nMaster of Education in Teacher Leadership 2011 - 2015\nSkills\nPython",
+              "Garden Synth": PAID.replace("2020 - 2023", "2017 - 2023") + "Volunteer Experience\nCommunity garden 2011 - 2017\nSkills\nPython"}
+    for name, body in bodies.items():
+        up.post("/upload/", data={"name": name, "email": name.split()[0] + "@example.com", "resume": (io.BytesIO(make_docx(f"{name}\nCoordinator\n{body}")), "cv.docx")},
+                content_type="multipart/form-data")
+    people = [r for r in store.list_resumes() if r.candidate_name in bodies]
+    assert {r.candidate_name: r.years_experience for r in people} == {"Paid Synth": 3, "Degree Synth": 3, "Garden Synth": 6}
+    found = {m.candidate_name: m for m in match_job(job, people).matches}
+    assert {name: m.display_score for name, m in found.items()} == {"Paid Synth": "75", "Degree Synth": "75", "Garden Synth": "100"}
+    assert [r.requirement for r in found["Degree Synth"].met if r.partial] == ["6+ years of experience"] and not any(r.partial for r in found["Garden Synth"].met)
+
+
+def test_a_resume_that_ends_with_a_date_still_opens(c, store):
+    body = "Work Experience\n2019 - 2023"
+    assert find_roles(resume_sections(body)) == ["2019 - 2023"]
+    assert "2019 - 2023" in text(c.get(f"/recruiter/resumes/{add(store, body=body, years_experience=4).id}"))
+
+
+@pytest.mark.parametrize("body, role", [
+    ("North Basin Hospital, 2018 - 2021\nChief Perfusionist\n- Ran bypass", "Chief Perfusionist, North Basin Hospital, 2018 - 2021"),
+    ("Foxfield Services · People Generalist Jun 2022 - Present\nHillside House\n- Ran", "Foxfield Services · People Generalist Jun 2022 - Present"),
+    ("Foxfield Services – People Generalist – Jun 2022 – Present\nHillside House\n- Ran", "Foxfield Services – People Generalist – Jun 2022 – Present"),
+    ("Cedar Hospital\nWard Sister 2018 - 2022\n- Ran nights", "Ward Sister 2018 - 2022")])
+def test_titles_are_found_after_a_comma_and_after_other_separators(body, role):
+    assert find_roles(resume_sections("Experience\n" + body)) == [role]
+
+
+def test_entries_of_a_list_are_not_taken_for_the_next_heading(c, store):
+    body = ("Licences\nSLS archival certificate\nTower crane certification\nManual handling training\nCertifications\nMerchandise planning certificate\n"
+            "Skills\nCommunication skills\nWelding\nEducation\nDiploma")
+    sections = resume_sections(body)
+    assert section_lines(sections, "credentials") == ["SLS archival certificate", "Tower crane certification", "Manual handling training", "Merchandise planning certificate"]
+    assert section_lines(sections, "skills") == ["Communication skills", "Welding"]
+    assert [heading for heading, _ in reading_text(body, "")] == ["", "Licences", "Certifications", "Skills", "Education"]
+    page = text(c.get(f"/recruiter/resumes/{add(store, body=body).id}"))
+    assert "Tower crane certification" in page[page.index('id="qualifications"'):page.index('id="contact"')]
+
+
+def test_every_jump_link_has_its_heading(c, store):
+    page = text(c.get(f"/recruiter/resumes/{add(store, body=RESUMES['nurse.pdf'][2]).id}"))
+    links = re.findall(r'<a href="#(part-\d+)">([^<]+)</a>', page)
+    assert len(links) > 4 and links == re.findall(r'<h3 id="(part-\d+)">([^<]+)</h3>', page)
 
 
 def test_only_sentences_broken_by_the_page_are_joined():
