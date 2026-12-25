@@ -48,9 +48,9 @@ corner to preview each role:
 
 | Role | Lands on | Can do |
 |---|---|---|
-| **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Several resumes** can be uploaded at once at `/upload/bulk` |
-| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description, or pick a saved one, and get the top 5; keep results in the matching history |
-| **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+| **Uploader** | `/upload/home` | **Home**: how it works, and the form. They upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Several resumes** can be uploaded at once at `/upload/bulk` |
+| **Recruiter** | `/welcome/` | **Home**: what the app does, with a link to each part. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description, or pick a saved one, and get the top 5; keep results in the matching history |
+| **Admin** | `/welcome/` | Everything a recruiter can do, plus **Upload** and the **Admin** page: add/remove people and set their role. The last admin can't be removed or demoted |
 
 ### Several resumes at once, and duplicates
 
@@ -413,7 +413,7 @@ app/
                         and the process a configured engine runs in
   csrf.py, safelog.py   request protection, privacy-safe logging
   processes.py          how the app starts Python processes of its own
-  templates/, static/   pages and styles (one CSS file per feature)
+  templates/, static/   pages and styles (design tokens and shared components in style.css, plus one CSS file per feature)
   seed/                 FAKE sample resumes (+ generated fake PDFs) used to seed the mock store
   static/vendor/        PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)
 matchers/               put replacement matching engines here
