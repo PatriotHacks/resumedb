@@ -70,7 +70,8 @@ corner to preview each role:
 
 - **Search** in the library is for finding particular people; to rank candidates for a job, use Job match. All words must appear, as whole
   words. Candidates whose name contains them come first, then those with the most mentions. If a word is only in the resume text, the
-  result quotes the place.
+  result quotes the place, without the contact details around it. Rows show the town, not the street; the full address is in the profile.
+  Where the app recognises fewer than three skills, a row shows those the resume lists itself.
 - **Filters** (under the library search box): job title, location, skills, minimum / maximum years and tags. Everything
   filled in must match. The filters in force are listed above the results and can be removed one by one. The order is chosen next to the count. Skills match whole names or common spellings ("postgres" finds PostgreSQL). A year limit leaves out
   resumes whose experience is unknown.
@@ -136,15 +137,21 @@ corner to preview each role:
 
 ### Viewing a resume
 
-Opening a resume shows two tabs:
+A profile starts with the candidate's **qualifications**: years and positions, education, certifications and licences, and skills. They are
+quoted from the resume by its headings ("Clinical experience", "Bar admissions", "Tickets"), so they work for any profession and also show
+what the app has no name for. This is automatic and approximate: "Not found" means it couldn't be read, not that the candidate lacks it. Contact details,
+tags, shortlists and notes stand beside it.
 
-- **Document** (default) shows the original file, byte for byte as it was
+The resume itself has two tabs:
+
+- **Document** (first, except on phones) shows the original file, byte for byte as it was
   submitted. If the same person uploaded a newer version, a note links to it.
   - **PDF:** drawn page by page with PDF.js.
   - **Word (.docx):** rendered with docx-preview.
   - Both libraries are stored in `app/static/vendor/<name>-<version>/` (with their licenses; the version in the folder name lets browsers cache them for a year), so
     resumes are never sent to an outside viewing service.
-- **Text** shows the extracted text, with search words highlighted (the first 1,000 of them).
+- **Text** (first on phones) shows the extracted text, laid out for reading: headings stand out and can be jumped to, sentences broken at the edge
+  of a page are joined, and search words are highlighted (the first 1,000 of them). Nothing is left out.
 
 If there's no file, or it can't be displayed (an old `.doc`, or a broken file),
 the Text tab opens with a note saying why. The download button is always there
@@ -226,7 +233,7 @@ text similarity.
 
    **"Not scored":** requirement lines in a qualifications section that contain
    no skill, years, degree or certification (e.g. "Strong written and verbal
-   communication skills") are listed on the results page as "Not scored".
+   communication skills") are listed on the results page as "Not scored", and a note above the ranking says how many there are.
    Rules can't judge them; AI matching can.
 
    **Degree "or equivalent practical experience":** a candidate with no degree
@@ -268,8 +275,9 @@ text similarity.
      - years below the minimum get the fraction met (e.g. 3 of 5 years = 0.6)
      - a degree one level below what's asked gets 0.5
    - Weights live in `WEIGHTS` in `app/services/matching/requirements.py`.
-4. **Results:** the top 5 with score > 0, each listing ✓ met, ◐ partly met
-   and ✗ missing requirements, with short evidence.
+4. **Results:** the top 5 with score > 0, each listing ✗ missing, ◐ partly met
+   and ✓ met requirements, with short evidence. The page shows whatever the engine returns; how the built-in matcher
+   scores is described only in `app/templates/matching/_builtin.html`.
 
 **AI matching is the fuller mode, and it is off by default.** When it is switched on and an
 Anthropic API key is set (see "Turning on AI matching" below), Claude does two jobs:

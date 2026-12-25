@@ -30,7 +30,7 @@ White page, navy type, Salam's teal for what can be used or is selected. Everyth
 
 Content is at most 75rem wide and running text 65 characters. Widths that change the layout: 600 px (navigation at the bottom),
 860 px (comparison labels move above their columns), 1000 px (rows of
-candidates stack, the tray takes two lines), 1200 px (navigation with words at the side).
+candidates stack, the tray takes two lines, help moves below its task), 1200 px (navigation with words at the side), 1360 px (notes beside the resume).
 
 ## Components
 
@@ -43,14 +43,25 @@ candidates stack, the tray takes two lines), 1200 px (navigation with words at t
   line, so the line never moves, and open by themselves only to show an error.
 - **Filters in force** `.applied`: one removable item each, above the results. The filter section stays closed, so the results stay in view.
 - **Count and order** `.result-bar`: directly above the list. The order applies with "Sort", never on selection, for the arrow keys.
-- **Shortlist overview** `.list-rows`: name, the first three candidates, how many, created.
+- **Lists of things** `.list-rows` (shortlists, saved jobs, saved results): name, one line about it, two facts. The name opens it; at most one other action.
 - **Nothing there** `.empty`: what is missing and what to do, at the left edge.
-- **Candidate list** `.pick-list`: tick, candidate, facts. Skills are plain text; only tags, which people add, have an edge. In a search,
+- **Candidate list** `.pick-list`: tick, candidate, facts. Town, not street; no email or phone, also not in a quote. Skills are plain text; only tags, which people add, have an edge. In a search,
   a line quotes the resume where the row itself doesn't show the word (`.rr-excerpt`). The start of the row is the tick's target, at least 44 px; the rest of the
   row opens the profile. A selected row has a tint, a teal bar and the tick, so it never depends on colour alone.
 - **Comparison tray** `.tray`: four numbered slots, one for each column of the comparison, in the same order. It says how many are
   selected and what can be done next, and has a remove button on each slot, "Deselect all" and "Compare". It stays in view and keeps its height.
-  On phones the whole slot is the remove button. "×" always means from the selection; from a shortlist it is "Remove from list".
+  On phones the whole slot is the remove button, and the explanation has a line of its own: nothing that can be pressed lies over words. "×" always means from the selection; from a shortlist it is "Remove from list".
+- **Profile** `.profile`: who, then qualifications, then the resume. Facts are quoted in the resume's own words (`.facts`: name of the fact at the left,
+  a hairline between them), never reduced to the skills the app knows. Contact, tags and lists stand at the side; from 1360 px so do the notes, beside the resume.
+  Links at the top lead to each part.
+- **Resume text** `.rec-text`: set for reading, not as code: the page's type, at most 72 characters a line, the resume's headings as headings. On phones it comes
+  before the drawn page, which is too small to read there.
+- **Task and help** `.split`, `.side`: the task at the left, what helps with it at the right, below it when narrow. The side never holds something needed to
+  understand the main part: a warning about a result stands above the result.
+- **Ranked candidates** `.match-list`, `.reasons`: open rows. Rank, name, count of requirements and score, then missing, partly met and met, each with
+  its evidence on the same line. What is missing comes first, because that is what to ask about. A mark always has a word.
+- **Any matching engine**: a results page shows only what an engine returns through its contract, and copes with the parts it leaves out (importance, weights,
+  explanations). Wording, weights or limits of the built-in matcher belong in `matching/_builtin.html`.
 - **Comparison** `.cmp`: one column per candidate, the same facts on the same line. Skills that at least two have come first, in the
   same order everywhere, with a check or a dash; the rest below. No score, order or colour may suggest a ranking.
 
@@ -68,7 +79,7 @@ candidates stack, the tray takes two lines), 1200 px (navigation with words at t
 ## Words
 
 Plain verbs, sentence case, short. A button says what happens and keeps its name everywhere ("Compare", "Remove"). "Not found" means
-the app couldn't read it, never that the candidate lacks it.
+the app couldn't read it, never that the candidate lacks it. Examples and labels come from different lines of work, not only technology.
 
 ## Before handing over a page
 
