@@ -406,10 +406,11 @@ def find_roles(sections) -> List[str]:
             before = [j for j in (i - 2, i - 1) if beside(j) and (j == i - 1 or beside(i - 1))]
             entry = [lines[j] for j in before] + entry if before else entry + [lines[i + 1]] * beside(i + 1)
         elif not _TITLE_WORDS.search(rest):
-            for j in (i - 1, i + 1):
-                if beside(j) and _TITLE_WORDS.search(lines[j]):
-                    entry.insert(0, lines[j])
-                    break
+            # The line with a known title; for any other title, the one between a lone employer and the first bullet.
+            named = [j for j in (i - 1, i + 1) if beside(j) and _TITLE_WORDS.search(lines[j])]
+            if not named and not re.search("[,|]", rest) and beside(i + 1) and i + 2 < len(lines) and _BULLET.match(lines[i + 2]):
+                named = [i + 1]
+            entry = [lines[j] for j in named[:1]] + entry
         roles.append(", ".join(part.strip(" ,|·-–—") for part in entry))
     return roles
 

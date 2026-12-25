@@ -90,6 +90,11 @@ def test_a_position_keeps_the_lines_that_name_it():
     assert find_roles(resume_sections(employer_only)) == ["Staff Nurse, Cedar Basin Hospital, 2015 - 2018"]
 
 
+def test_a_title_the_app_has_never_heard_of_is_found_by_its_place():
+    body = "Experience\nFoxfield Services Jun 2022 - Present\nPeople Generalist\n• Ran onboarding\nHillside Advisory May 2018 - Aug 2019\nPaid internally"
+    assert find_roles(resume_sections(body)) == ["People Generalist, Foxfield Services Jun 2022 - Present", "Hillside Advisory May 2018 - Aug 2019"]
+
+
 def test_a_teacher_works_at_a_school_and_a_student_studies_there():
     years = lambda line: extract_fields(f"Ann Synth\nExperience\n{line}\n", name="Ann Synth", current_year=2026).years_experience   # noqa: E731
     assert years("Teacher of Mathematics, Moorcroft High School, 2016 - present") == 10
