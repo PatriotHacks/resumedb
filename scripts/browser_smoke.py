@@ -7,7 +7,6 @@ the pages draw, nothing errors in the console, and no page scrolls sideways at 3
     pip install -r requirements-dev.txt && playwright install chromium
     python scripts/browser_smoke.py            # PW_CHANNEL=chrome to use installed Chrome
 """
-import io
 import logging
 import os
 import re
@@ -462,10 +461,11 @@ def main():
         check(sorted(picks(ppg)) == ["fx001", "fx004", "fx055"], "without JavaScript the ticks are compared too")
         check(not errors, f"no console errors in the comparison workflow {errors[:2]}")
         # Phase 9A.4: nothing that removes candidates lies over words, and names have room to be typed on a phone.
-        for w in (320, 360, 390, 480, 600, 601, 820, 1000, 1280):
+        for w, name in [(w, name) for w in (320, 360, 390, 480, 600, 601, 820, 1000, 1001, 1280)
+                        for name in ("Rukmini Balasubramanian-Thorne", "Rukmini Balasubramanian-Thorne-Montgomery")]:
             npg.set_viewport_size({"width": w, "height": 700})
             npg.goto(start + "&" + "&".join(f"compare=fx00{i}" for i in range(4)))
-            npg.evaluate("document.querySelector('[data-hint]').textContent = '4 is the most. Remove one to add Rukmini Balasubramanian-Thorne.'")
+            npg.evaluate("name => { document.querySelector('[data-hint]').textContent = `4 is the most. Remove one to add ${name}.`; }", name)
             wrong = npg.evaluate("""() => { const box = e => e.getBoundingClientRect(), clear = document.querySelector(".tray-clear"), words = document.createRange(), out = [];
               for (const e of [document.querySelector(".tray-status strong"), document.querySelector("[data-hint]")]) { words.selectNodeContents(e);
                 for (const r of words.getClientRects()) for (const c of document.querySelectorAll(".tray-clear, .tray .btn, .tray-x")) { const b = box(c);
@@ -473,7 +473,7 @@ def main():
               const c = box(clear), b = box(document.querySelector(".tray .btn")), h = document.querySelector("[data-hint]");
               if (c.height < 44 || b.height < 44) out.push("small"); if (c.right > b.left - 8 || words.selectNodeContents(document.querySelector(".tray-status strong")) || words.getBoundingClientRect().right > c.left - 8) out.push("no gap"); if (h.scrollHeight > h.clientHeight + 1) out.push("cut");
               return out; }""")
-            check(not wrong, f"{w} px: the tray's buttons are 44 px high and lie over no words {wrong}")
+            check(not wrong, f"{w} px, a name of {len(name)} letters: the tray's buttons are 44 px high and lie over no words {wrong}")
         npg.set_viewport_size({"width": 320, "height": 700})
         npg.goto(f"{base}/recruiter/shortlists/{origin.id}")
         npg.click("summary:has-text('Rename')")
