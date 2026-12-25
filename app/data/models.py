@@ -93,7 +93,7 @@ class Resume:
         return cls(**d)
 
 
-# Library sort orders. "" is the default: most keyword hits first, then newest.
+# Library sort orders. "" is the default: names that contain the words first, then most keyword hits, then newest.
 SORTS = ("", "newest", "oldest", "name", "most_experience", "least_experience")
 
 

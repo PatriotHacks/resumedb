@@ -229,7 +229,10 @@ def main():
         # Filters open, then a resume with a long tag and note.
         npg.goto(base + "/recruiter/?min_years=1&sort=name")
         width = npg.evaluate("document.documentElement.scrollWidth")
-        check(npg.locator("#skills").is_visible() and width <= 320, f"library filters fit a 320 px screen (page width {width})")
+        closed = not npg.locator("#skills").is_visible() and npg.get_by_role("link", name="Remove filter Minimum years: 1", exact=True).count() == 1
+        npg.click(".rec-filters summary")
+        width = max(width, npg.evaluate("document.documentElement.scrollWidth"))
+        check(closed and npg.locator("#skills").is_visible() and width <= 320, f"applied filters are listed, and the library filters fit a 320 px screen (page width {width})")
         npg.locator(".rec-name").first.click()
         npg.fill("#tag", "W" * 40)
         npg.click("text=Add tag")
@@ -249,11 +252,12 @@ def main():
             store.add_tag(first.id, f"Limit {i:02}")
         store.add_tag(second.id, "Zz last")
         npg.goto(base + "/recruiter/?sort=name")
-        npg.click("text=Filters and sorting")
+        npg.click(".rec-filters summary")
         for box in npg.locator("input[name=tag]").all()[:20]:
             box.check()
         npg.click("text=Apply")
         check(npg.locator(".rec-name").all_inner_texts() == [first.candidate_name], "20 ticked tags are all applied")
+        npg.click(".rec-filters summary")
         npg.check("input[value='Zz last']")
         npg.click("text=Apply")
         npg.wait_for_selector("[role=alert]")
@@ -408,7 +412,39 @@ def main():
             check(gone and focus == "Remove Fixture 002 from the selection" and picks(p) is None and "0 of 4 selected" in said()
                   and p.locator("input[name=compare]:checked").count() == 0 and p.evaluate("document.activeElement.className") == "tray-status",
                   f"{label}: candidates are removed from the tray with the keyboard ({focus})")
+            # The reason for refusing a fifth can be read to its end, and every slot is numbered and easy to hit.
+            p.goto(start + "&" + "&".join(f"compare=fx00{i}" for i in range(4)))
+            p.evaluate("() => { document.querySelector('.resume-row:nth-child(5) .rec-name').textContent = 'Jordan Mbeki-Larsen'; }")
+            p.locator(".resume-row:nth-child(5) input[name=compare]").press("Space")
+            cut = p.evaluate("(h => h.scrollHeight > h.clientHeight || !h.textContent.includes('add Jordan Mbeki-Larsen.'))(document.querySelector('[data-hint]'))")
+            small = p.evaluate("""() => [...document.querySelectorAll('.tray-slot')].filter(s => {
+              const r = s.getBoundingClientRect(), x = s.querySelector('.tray-x'), at = d => document.elementFromPoint(r.right - d, r.top + r.height / 2).closest('.tray-x');
+              return getComputedStyle(s, '::before').display === 'none' || at(3) !== x || at(38) !== x; }).length""")
+            check(not cut and not small, f"{label}: a refused fifth is explained in full, and slots are numbered with targets of 38 px or more {[cut, small]}")
+            # Choosing an order with the arrow keys doesn't leave the page; "Sort" and removing a filter keep the ticks.
+            p.goto(start)
+            for name in ("Fixture 007", "Fixture 003"):
+                p.get_by_label(f"Compare {name}", exact=True).check()
+            at = p.url
+            p.locator("#sort").focus()
+            p.locator("#sort").select_option("oldest")
+            p.wait_for_timeout(200)
+            stayed = p.url == at
+            follow(p, ".result-sort button")
+            sorted_ok = "sort=oldest" in p.url and "location=Port" in p.url and picks(p) == ["fx007", "fx003"]
+            follow(p, ".applied a:has-text('Location: Port')")
+            check(stayed and sorted_ok and "location" not in p.url and "sort=oldest" in p.url and picks(p) == ["fx007", "fx003"],
+                  f"{label}: sorting and removing a filter keep the ticks, and choosing an order doesn't leave the page")
+            # Removing from the list is not removing from the selection; both are said, and messages don't fade in.
+            store.add_to_shortlist(origin.id, "fx021")
+            p.goto(f"{base}/recruiter/shortlists/{origin.id}?compare=fx021")
+            with p.expect_navigation():
+                p.get_by_role("button", name="Remove from list Fixture 021", exact=True).click()
+            fades = p.evaluate("document.getAnimations().some(a => a.effect.getKeyframes().some(k => 'opacity' in k))")
+            check("Removed from this shortlist" in p.inner_text(".flash") and not fades and picks(p) == ["fx021"] and listed(p) == ["Fixture 021"]
+                  and store.get_shortlist(origin.id).resume_ids == ["fx020"], f"{label}: removing from a shortlist says so at once and keeps the selection")
             # Focus moving up the list is never behind the tray.
+            p.goto(start)
             p.get_by_label("Compare Fixture 030", exact=True).focus()
             hidden = []
             for _ in range(40):

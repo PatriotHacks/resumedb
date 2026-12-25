@@ -37,11 +37,12 @@
 </form>
 {% endmacro %}
 
-{% macro resume_rows(resumes, resume_tags, top_skills, link_args={}, picked=[], shortlist=None) %}
-<div class="rec-cols" aria-hidden="true">
-  <span>Compare</span><span>Candidate</span><span>Top skills</span><span>Experience</span><span>Uploaded</span><span>Source</span>
+{# `excerpts`: for a search, why a resume was found if its row doesn't show it. `shortlist`: the list these rows can be removed from. #}
+{% macro resume_rows(resumes, resume_tags, top_skills, link_args={}, picked=[], shortlist=None, excerpts={}) %}
+<div class="rec-cols{% if shortlist %} has-remove{% endif %}" aria-hidden="true">
+  <span>Compare</span><span>Candidate</span><span>Top skills</span><span>Location</span><span>Experience</span><span>Uploaded</span>
 </div>
-<ul class="pick-list">
+<ul class="pick-list{% if shortlist %} has-remove{% endif %}">
   {% for r in resumes %}
   <li class="resume-row">
     <label class="rr-pick"><input type="checkbox" form="compare-form" name="compare" value="{{ r.id }}" {% if r.id in picked %}checked{% endif %}
@@ -50,32 +51,24 @@
       {# The name link stretches over the whole row, so anywhere on it opens the resume. #}
       <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **link_args) }}">{{ r.candidate_name }}</a>
       {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
-      {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags">{% for t in resume_tags[r.id] %}<span class="badge rec-tag">{{ t }}</span>{% endfor %}</div>{% endif %}
+      {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags" role="group">{% for t in resume_tags[r.id] %}<span class="badge">{{ t }}</span>{% endfor %}</div>{% endif %}
     </div>
     <div class="rr-skills">
-      <span class="cell-label">Top skills</span>
-      <div class="rec-badges">
-        {% for s in r.skills[:top_skills] %}<span class="badge">{{ s }}</span>{% endfor %}
-        {% if r.skills|length > top_skills %}<span class="muted rec-more">+{{ r.skills|length - top_skills }}</span>{% endif %}
-      </div>
+      <span class="visually-hidden">Top skills</span>
+      {{ r.skills[:top_skills]|join(", ") or "—" }}{% if r.skills|length > top_skills %} <span class="muted">+{{ r.skills|length - top_skills }}</span>{% endif %}
     </div>
-    <div class="rr-exp">
-      <span class="cell-label">Experience</span>
-      {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}<span class="muted">—</span>{% endif %}
+    <div class="rr-facts">
+      <div><span class="visually-hidden">Location</span> {{ r.location or "—" }}</div>
+      <div><span class="cell-label">Experience</span> {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}—{% endif %}</div>
+      <div><span class="cell-label">Uploaded</span> {{ r.uploaded_at[:10] }}{% if r.source == "sample" %} <span class="rr-sample muted">Sample</span>{% endif %}</div>
     </div>
-    <div class="rr-date">
-      <span class="cell-label">Uploaded</span>
-      {{ r.uploaded_at[:10] }}
-    </div>
-    <div class="rr-source">
-      <span class="badge rec-source-{{ r.source }}">{{ r.source|capitalize }}</span>
-      {% if shortlist %}
-      <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=r.id, **link_args) }}">{{ csrf_field() }}
-        <input type="hidden" name="shortlist" value="{{ shortlist.id }}"><input type="hidden" name="stay" value="1">
-        <button class="rec-row-remove" type="submit" aria-label="Remove {{ r.candidate_name }} from this shortlist">Remove</button>
-      </form>
-      {% endif %}
-    </div>
+    {% if excerpts.get(r.id) %}<p class="rr-excerpt muted"><span class="visually-hidden">Found in the resume text: </span>{{ excerpts[r.id] }}</p>{% endif %}
+    {% if shortlist %}
+    <form class="rr-remove" method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=r.id, **link_args) }}">{{ csrf_field() }}
+      <input type="hidden" name="shortlist" value="{{ shortlist.id }}"><input type="hidden" name="stay" value="1">
+      <button class="rec-row-remove" type="submit">Remove from list <span class="visually-hidden">{{ r.candidate_name }}</span></button>
+    </form>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

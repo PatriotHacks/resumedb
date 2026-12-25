@@ -31,7 +31,7 @@
 }
 
 .match-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; }
-/* Result cards fade up in rank order and answer the pointer (same as .lift / .rise-in). */
+/* Result cards rise in rank order and answer the pointer (same as .lift / .rise-in). */
 .match-card {
   padding: 1.25rem 1.5rem;
   min-width: 0; overflow-wrap: anywhere;   /* a grid item may shrink below its content: fits 320 px screens */

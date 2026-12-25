@@ -279,7 +279,8 @@ tbody tr:hover { background: var(--tint-2); }
 .page-foot { background: var(--navy); color: var(--on-navy); padding: var(--s7) var(--gutter); }
 
 /* ---- Motion ---------------------------------------------------------------- */
-@keyframes rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* Movement only: text that fades in is too pale to read until it is done. */
+@keyframes rise-in { from { transform: translateY(4px); } to { transform: none; } }
 .rise-in { animation: rise-in var(--med) var(--ease) backwards; animation-delay: calc(var(--i, 0) * 25ms); }
 
 /* Respect "reduce motion": no movement, near-instant transitions. */

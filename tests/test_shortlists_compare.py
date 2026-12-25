@@ -90,6 +90,31 @@ def test_a_candidate_can_be_in_several_lists_but_only_once_in_each(c, store):
     assert store.get_shortlist(a.id).resume_ids == ["r1"] and store.get_shortlist(b.id).resume_ids == []
 
 
+def test_the_overview_names_the_first_candidates_of_each_list(c, store):
+    full, one, none = (store.add_shortlist(n) for n in ("Full", "One", "None"))
+    for i in range(5):
+        store.add_to_shortlist(full.id, f"r{i}")
+    store.add_to_shortlist(one.id, "r4")
+    page = text(c.get(LISTS))
+    assert "Cand0 Synth, Cand1 Synth, Cand2 Synth and 2 more<" in page and ">Cand4 Synth<" in page and "Nobody added yet" in page
+    store.delete_resume("r1")
+    assert "Cand0 Synth, Cand2 Synth, Cand3 Synth and 1 more<" in text(c.get(LISTS))
+
+
+def test_removing_from_a_list_is_confirmed_and_keeps_the_selection(c, store):
+    s = store.add_shortlist("A")
+    add(c, s.id)
+    page = text(c.post("/recruiter/resumes/r0/shortlists/remove?compare=r0", data={"shortlist": s.id, "stay": "1"}, follow_redirects=True))
+    assert "Removed from this shortlist. The resume is still in the library." in page and tray(page)[0] == ("r0", "Cand0 Synth")
+
+
+def test_a_refused_name_is_shown_where_it_was_typed(c, store):
+    s = store.add_shortlist("Other")
+    assert '<details class="disclosure" >' in text(c.get(f"{LISTS}/{s.id}"))
+    page = text(c.post(f"{LISTS}/{s.id}/rename", data={"name": ""}))
+    assert '<details class="disclosure" open>' in page and 'aria-describedby="name-error"' in page and 'id="name-error"' in page
+
+
 def test_a_list_has_a_limited_size(store):
     s, db = store.add_shortlist("Full"), store._read()
     db["shortlists"][0]["resume_ids"] = [f"x{i}" for i in range(MAX_SHORTLIST)]

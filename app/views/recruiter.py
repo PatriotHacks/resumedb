@@ -31,8 +31,11 @@ bp = Blueprint("recruiter", __name__, url_prefix="/recruiter")
 # Resumes per library page. Every match is reachable through the pager.
 PAGE_SIZE = 50
 
-# How many skills to show as badges in the library table.
+# How many skills to show in a row of the library.
 TOP_SKILLS = 5
+
+# How many candidates to name for each list in the shortlist overview.
+SHOWN_MEMBERS = 3
 
 # Search words marked in a resume's text. The text after the last mark is still shown, unmarked.
 MAX_MARKS = 1000
@@ -49,6 +52,12 @@ def _query_terms(query: str) -> List[str]:
     return terms
 
 
+def _whole_words(terms: List[str]) -> "re.Pattern":
+    # Mirror the store's whole-word, case-insensitive matching. (?<!\w)/(?!\w)
+    # are used instead of \b so terms like "c++" or "ci/cd" still match.
+    return re.compile(r"(?<!\w)(" + "|".join(re.escape(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
+
+
 def highlight(text: str, query: str) -> Markup:
     """Return `text` HTML-escaped, with whole-word query matches in <mark>.
 
@@ -59,17 +68,29 @@ def highlight(text: str, query: str) -> Markup:
     terms = _query_terms(query)
     if not terms:
         return escape(text)
-    # Mirror the store's whole-word, case-insensitive matching. (?<!\w)/(?!\w)
-    # are used instead of \b so terms like "c++" or "ci/cd" still match.
-    pattern = re.compile(
-        r"(?<!\w)(" + "|".join(re.escape(t) for t in terms) + r")(?!\w)",
-        re.IGNORECASE,
-    )
+    pattern = _whole_words(terms)
     out, last = [], 0
     for m in islice(pattern.finditer(text), MAX_MARKS):
         out += [escape(text[last:m.start()]), Markup("<mark>"), escape(m.group(0)), Markup("</mark>")]
         last = m.end()
     return Markup("").join([*out, escape(text[last:])])
+
+
+def excerpt(resume: Resume, query: str) -> Markup:
+    """The words around the first search word that the resume's row in the library doesn't show, so that every
+    result says why it was found. Empty if the row shows them all."""
+    row = " ".join([resume.candidate_name, resume.headline, *resume.skills[:TOP_SKILLS]])
+    text = " ".join(resume.text.split())
+    for pattern in (_whole_words([t]) for t in _query_terms(query)):
+        found = None if pattern.search(row) else pattern.search(text)
+        if found:
+            before, after = text[:found.start()], text[found.end():]
+            if len(before) > 60:
+                before = "…" + before[-60:].partition(" ")[2]
+            if len(after) > 90:
+                after = after[:90].rpartition(" ")[0] + "…"
+            return highlight(before + found.group() + after, query)
+    return Markup("")
 
 
 def _get_resume_or_404(resume_id: str) -> Resume:
@@ -81,7 +102,7 @@ def _get_resume_or_404(resume_id: str) -> Resume:
 
 # Filter fields of the library form, besides the search box, tags and sort order.
 FILTER_FIELDS = ("title", "location", "skills", "min_years", "max_years")
-SORT_LABELS = dict(zip(SORTS, ("Best match", "Newest first", "Oldest first", "Name (A to Z)", "Most experience",
+SORT_LABELS = dict(zip(SORTS, ("Name matches first", "Newest first", "Oldest first", "Name (A to Z)", "Most experience",
                                "Least experience")))
 
 
@@ -132,6 +153,18 @@ def _filters(args: dict) -> Tuple[ResumeFilters, str]:
                          **years), ""
 
 
+def _applied(args: dict) -> List[Tuple[str, str]]:
+    """Each filter in `args` in words, with the library's address without it."""
+    def without(key, rest=None):
+        return url_for("recruiter.library", **{**args, "page": None, key: rest or None})
+    skills = [s.strip() for s in args.get("skills", "").split(",") if s.strip()]
+    tags = args.get("tag", [])
+    return ([(f"{label}: {args[key]}", without(key)) for key, label in
+             (("title", "Job title"), ("location", "Location"), ("min_years", "Minimum years"), ("max_years", "Maximum years")) if key in args]
+            + [(f"Skill: {s}", without("skills", ", ".join(skills[:i] + skills[i + 1:]))) for i, s in enumerate(skills)]
+            + [(f"Tag: {t}", without("tag", [x for x in tags if x != t])) for t in tags])
+
+
 @bp.route("/", methods=["GET"])
 @require_role(Role.RECRUITER)
 def library():
@@ -155,9 +188,14 @@ def library():
     known_keys = {k.casefold() for k in known}
     all_tags = known + [t for t in selected if t.casefold() not in known_keys]
     first = (page - 1) * PAGE_SIZE + 1 if resumes else 0
+    # Without search words the default order is "Newest first", so it is offered once, under that name.
+    sort_labels = SORT_LABELS if q else {k: v for k, v in SORT_LABELS.items() if k != ("" if args.get("sort") == "newest" else "newest")}
+    if "" in sort_labels and not q:
+        sort_labels[""] = SORT_LABELS["newest"]
     return render_template("recruiter/library.html", title="Resume library", q=q, resumes=resumes,
                            args=args, error=error, filtered=bool(args.keys() & {*FILTER_FIELDS, "tag"}),
-                           sort_labels=SORT_LABELS, all_tags=all_tags,
+                           sort_labels=sort_labels, all_tags=all_tags,
+                           applied=_applied(args), excerpts={r.id: excerpt(r, q) for r in resumes} if q else {},
                            selected_tags={t.casefold() for t in selected},
                            resume_tags=store.get_tags([r.id for r in resumes]), max_compare=MAX_COMPARE,
                            picked=store.get_resumes(args.get("compare", [])),
@@ -349,7 +387,11 @@ def _list_args() -> dict:
 
 
 def _shortlists_page(status: int = 200, **form_state):
-    return render_template("recruiter/shortlists.html", title="Shortlists", shortlists=get_store().list_shortlists(), args=_list_args(),
+    store = get_store()
+    lists = store.list_shortlists()
+    names = {r.id: r.candidate_name for r in store.get_resumes([i for s in lists for i in s.resume_ids[:SHOWN_MEMBERS]])}
+    return render_template("recruiter/shortlists.html", title="Shortlists", shortlists=lists, args=_list_args(),
+                           members={s.id: [names[i] for i in s.resume_ids[:SHOWN_MEMBERS] if i in names] for s in lists},
                            max_name=MAX_SHORTLIST_NAME, **form_state), status
 
 
@@ -440,6 +482,7 @@ def shortlist_member_remove(resume_id):
     except NotFound:
         abort(404)
     if "stay" in request.form:                  # removed on the shortlist page
+        flash("Removed from this shortlist. The resume is still in the library.", "success")
         return redirect(url_for("recruiter.shortlist", shortlist_id=shortlist_id, **_list_args()))
     return _back_to_detail(resume_id, "shortlists")
 
