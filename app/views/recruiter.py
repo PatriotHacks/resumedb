@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+from collections import Counter
 from itertools import islice
 from typing import List, Optional, Tuple
 
@@ -149,7 +150,6 @@ def library():
     if page == 1:
         del args["page"]
     selected = args.get("tag", [])
-    on_page = {r.id for r in resumes}
     known = store.list_tags()
     # A selected tag nobody has any more stays listed, so it can be seen and unticked.
     known_keys = {k.casefold() for k in known}
@@ -160,7 +160,7 @@ def library():
                            sort_labels=SORT_LABELS, all_tags=all_tags,
                            selected_tags={t.casefold() for t in selected},
                            resume_tags=store.get_tags([r.id for r in resumes]), max_compare=MAX_COMPARE,
-                           picked_elsewhere=[r for r in store.get_resumes(args.get("compare", [])) if r.id not in on_page],
+                           picked=store.get_resumes(args.get("compare", [])),
                            max_years=MAX_YEARS, max_tags=MAX_TAGS,
                            top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
                            first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
@@ -356,11 +356,11 @@ def _shortlists_page(status: int = 200, **form_state):
 def _shortlist_page(shortlist, status: int = 200, **form_state):
     store = get_store()
     resumes = store.get_resumes(shortlist.resume_ids)
-    args, members = _list_args(), {r.id for r in resumes}
+    args = _list_args()
     return render_template("recruiter/shortlist.html", title=shortlist.name, shortlist=shortlist, resumes=resumes,
                            resume_tags=store.get_tags([r.id for r in resumes]), top_skills=TOP_SKILLS,
                            args=args, max_compare=MAX_COMPARE, max_name=MAX_SHORTLIST_NAME,
-                           picked_elsewhere=[r for r in store.get_resumes(args.get("compare", [])) if r.id not in members],
+                           picked=store.get_resumes(args.get("compare", [])),
                            **form_state), status
 
 
@@ -454,8 +454,12 @@ def compare():
     ids = args.get("compare", [])
     resumes = get_store().get_resumes(ids)
     too_many = len(resumes) > MAX_COMPARE
+    # Skills at least two of them have, the most common first. The letter case is that of the first resume.
+    named = {s.lower(): s for r in reversed(resumes) for s in reversed(r.skills)}
+    counts = Counter(s for r in resumes for s in dict.fromkeys(s.lower() for s in r.skills))
     return render_template("recruiter/compare.html", title="Compare candidates", args=args, origin=_origin(args), resumes=resumes,
                            education={} if too_many else {r.id: find_education(r.text) for r in resumes},
+                           shared_skills=[named[s] for s, n in counts.most_common() if n > 1],
                            missing=len(ids) - len(resumes), too_many=too_many, max_compare=MAX_COMPARE,
                            without=lambda r: dict(args, compare=[i for i in args["compare"] if i != r.id])
                            ), 400 if too_many else 200

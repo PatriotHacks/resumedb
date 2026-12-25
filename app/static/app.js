@@ -7,24 +7,98 @@
     sel.addEventListener("change", function () { sel.form.submit(); });
   });
 
-  /* ---- Compare form: send the picks in the order they were ticked ----
-     A form sends checkboxes in page order. Earlier picks come first, in the order the server knows. */
-  var compareForm = document.getElementById("compare-form");
-  if (compareForm) {
-    var order = compareForm.getAttribute("data-picked").split(" ");
+  /* ---- Comparison tray (library, shortlist) ----
+     The slots of the tray hold the picks, in the order ticked. Every change goes into the page's address, its links to
+     other library pages and its forms at once, so paging, searching or opening a profile never loses a tick. */
+  var tray = document.getElementById("compare-form");
+  if (tray) {
+    var slots = tray.querySelector(".tray-slots"), status = tray.querySelector(".tray-status");
+    var max = Number(tray.dataset.max), hints = JSON.parse(tray.dataset.hints);
+    var library = new URL(tray.dataset.library, location.href).pathname;
+    var chosen = function () { return Array.prototype.slice.call(slots.querySelectorAll("[data-id]")); };
+    var picks = function () { return chosen().map(function (li) { return li.dataset.id; }); };
+    var boxes = function () { return Array.prototype.slice.call(document.querySelectorAll("input[type=checkbox][name=compare]")); };
+    var withPicks = function (address, ids) {
+      var url = new URL(address, location.href);
+      url.searchParams.delete("compare");
+      ids.forEach(function (id) { url.searchParams.append("compare", id); });
+      return url.pathname + url.search + url.hash;
+    };
+    var carries = function (address) {              // library, shortlists, profiles and the comparison; not job match or admin
+      var url = new URL(address, location.href);
+      return url.origin === location.origin && url.pathname.indexOf(library) === 0 &&
+        /^($|resumes\/|shortlists|compare$)/.test(url.pathname.slice(library.length));
+    };
+    var show = function (hint) {
+      var ids = picks();
+      tray.querySelector("[data-count]").textContent = ids.length;
+      tray.querySelector("[data-hint]").textContent = hint || hints[Math.min(ids.length, max)];
+      tray.querySelector("button[type=submit]").disabled = ids.length < 2;
+      boxes().forEach(function (box) {
+        box.checked = ids.indexOf(box.value) >= 0;
+        // Still focusable, so that ticking it can say why not.
+        if (ids.length >= max && !box.checked) box.setAttribute("aria-disabled", "true"); else box.removeAttribute("aria-disabled");
+      });
+    };
+    var changed = function () {
+      var ids = picks();
+      Array.prototype.forEach.call(slots.querySelectorAll(".tray-empty"), function (li) { li.remove(); });
+      for (var i = ids.length; i < max; i++) {
+        var empty = document.createElement("li");
+        empty.className = "tray-empty";
+        empty.setAttribute("aria-hidden", "true");
+        slots.appendChild(empty);
+      }
+      history.replaceState(history.state, "", withPicks(location.href, ids));
+      Array.prototype.forEach.call(document.querySelectorAll("a[href]"), function (a) {
+        if (!tray.contains(a) && carries(a.href)) a.setAttribute("href", withPicks(a.href, ids));
+      });
+      Array.prototype.forEach.call(document.querySelectorAll("form[method=post][action]"), function (form) {
+        var action = form.getAttribute("action");
+        if (carries(action)) form.setAttribute("action", withPicks(action, ids));
+      });
+      chosen().forEach(function (li) {
+        li.querySelector("a").setAttribute("href", withPicks(location.href, ids.filter(function (id) { return id !== li.dataset.id; })));
+      });
+      var clear = tray.querySelector(".tray-clear");
+      clear.setAttribute("href", withPicks(location.href, []));
+      clear.hidden = !ids.length;
+      show();
+    };
     document.addEventListener("change", function (e) {
-      if (e.target.name !== "compare") return;
-      order = order.filter(function (id) { return id !== e.target.value; });
-      if (e.target.checked) order.push(e.target.value);
+      var box = e.target;
+      if (box.name !== "compare") return;
+      if (!box.checked) {
+        chosen().forEach(function (li) { if (li.dataset.id === box.value) li.remove(); });
+        return changed();
+      }
+      var name = box.closest(".resume-row").querySelector(".rec-name").textContent;
+      if (picks().length >= max) return show(max + " is the most. Remove one to add " + name + ".");
+      var slot = tray.querySelector("template").content.cloneNode(true).querySelector("li");
+      slot.dataset.id = box.value;
+      slot.querySelector(".tray-name").textContent = name;
+      slot.querySelector("a").setAttribute("aria-label", "Remove " + name + " from the selection");
+      var before = chosen();
+      slots.insertBefore(slot, before.length ? before[before.length - 1].nextSibling : slots.firstChild);
+      changed();
     });
-    compareForm.addEventListener("formdata", function (e) {
-      var ticked = e.formData.getAll("compare");
+    tray.addEventListener("click", function (e) {
+      var link = e.target.closest("a");
+      if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      var li = link.closest("[data-id]"), at = chosen().indexOf(li);
+      (li ? [li] : chosen()).forEach(function (one) { one.remove(); });
+      changed();
+      var left = chosen();                          // keyboard focus goes to the next one, not back to the top of the page
+      (left.length ? left[Math.min(at, left.length - 1)].querySelector("a") : status).focus();
+    });
+    // The search form and the comparison send the picks in the order ticked, not in page order.
+    document.addEventListener("formdata", function (e) {
+      if (!e.target.hasAttribute("data-picks")) return;
       e.formData.delete("compare");
-      // Boxes the browser restored without a change event are not in `order`; they go last.
-      order.filter(function (id) { return ticked.indexOf(id) >= 0; })
-        .concat(ticked.filter(function (id) { return order.indexOf(id) < 0; }))
-        .forEach(function (id) { e.formData.append("compare", id); });
+      picks().forEach(function (id) { e.formData.append("compare", id); });
     });
+    show();
   }
 
   /* ---- Slow forms (job match): show progress and ignore a second submit ---- */

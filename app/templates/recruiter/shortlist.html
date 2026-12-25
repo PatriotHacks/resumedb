@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "recruiter/_rows.html" import compare_bar, resume_rows with context %}
+{% from "recruiter/_rows.html" import compare_tray, resume_rows with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
 <p class="rec-back"><a href="{{ url_for('recruiter.shortlists', **args) }}">&larr; All shortlists</a></p>
@@ -35,9 +35,9 @@
   </details>
 </div>
 
-{% if resumes %}
 {% set here = dict(args, shortlist=shortlist.id) %}
-{{ compare_bar(max_compare, here, picked_elsewhere) }}
+{% if resumes or picked %}{{ compare_tray(max_compare, here, picked, resumes, ("recruiter.shortlist", dict(args, shortlist_id=shortlist.id))) }}{% endif %}
+{% if resumes %}
 {{ resume_rows(resumes, resume_tags, top_skills, here, args.get("compare", []), shortlist) }}
 {% else %}
 <div class="card rec-empty">

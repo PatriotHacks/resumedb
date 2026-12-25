@@ -66,7 +66,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-block: var(--s8) var(--s5); }   /* below the compare bar */
+html { -webkit-text-size-adjust: 100%; scroll-padding-block: var(--s8) var(--s5); }   /* pages with something sticky set their own */
 body {
   margin: 0; min-height: 100vh; color: var(--text); background: var(--surface);
   font: var(--text-md)/1.6 var(--font);

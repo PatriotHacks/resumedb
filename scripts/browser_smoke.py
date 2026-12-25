@@ -249,6 +249,7 @@ def main():
             store.add_tag(first.id, f"Limit {i:02}")
         store.add_tag(second.id, "Zz last")
         npg.goto(base + "/recruiter/?sort=name")
+        npg.click("text=Filters and sorting")
         for box in npg.locator("input[name=tag]").all()[:20]:
             box.check()
         npg.click("text=Apply")
@@ -276,15 +277,15 @@ def main():
         # Comparison from the ticks, on a phone and on a desktop screen.
         for box in npg.locator(".resume-row input[name=compare]").all():
             box.check()
-        npg.click("text=Compare ticked")
+        npg.click("#compare-form button")
         npg.wait_for_selector(".cmp")
-        check(npg.locator(".cmp-who").first.is_visible() and npg.evaluate(fits), "the comparison stacks and fits a 320 px screen")
+        cells = [c.bounding_box() for c in npg.locator(".cmp tbody tr").first.locator("td").all()]
+        check(npg.locator(".cmp-who").first.is_visible() and npg.evaluate(fits) and cells[0]["y"] == cells[1]["y"]
+              and cells[1]["x"] + cells[1]["width"] <= 320, "two candidates are side by side on a 320 px screen")
         npg.goto(base + "/recruiter/?sort=name")
-        for box in npg.locator(".resume-row input[name=compare]").all()[:5]:
-            box.check()
-        npg.click("text=Compare ticked")
-        npg.wait_for_selector("[role=alert]")
-        check(npg.locator(".cmp").count() == 0 and npg.evaluate(fits), "five ticked candidates are refused with a reason")
+        ids = npg.locator(".resume-row input[name=compare]").evaluate_all("b => b.slice(0, 5).map(x => x.value)")
+        npg.goto(base + "/recruiter/compare?" + "&".join("compare=" + i for i in ids))
+        check(npg.locator(".cmp").count() == 0 and npg.evaluate(fits), "five candidates in the address are refused with a reason")
         npg.locator("a.rec-tag-x").last.click()
         npg.wait_for_selector(".cmp")
         pg.goto(npg.url)
@@ -313,7 +314,7 @@ def main():
 
         def compare_ticked(p):
             with p.expect_navigation():
-                p.click("text=Compare ticked")
+                p.click("#compare-form button")
 
         def follow(p, selector):
             with p.expect_navigation():
@@ -344,16 +345,83 @@ def main():
             follow(p, "text=View comparison")
             order = picks(p)
             follow(p, "text=Back to shortlist")
-            kept = p.locator("input[name=compare]:checked").count() == 4 and urlsplit(p.url).path.endswith(origin.id)
+            kept = p.locator(".tray-slot").count() == 4 and p.locator("input[name=compare]:checked").count() == 1 and urlsplit(p.url).path.endswith(origin.id)
             follow(p, ".sidebar a[title=Library]")
             check(order == picks(p) == ["fx004", "fx001", "fx055", "fx020"] and kept and "Page 2" in p.inner_text(".rec-pager")
                   and all(part in p.url for part in filters.split("&")),
                   f"{label}: shortlist, profile and comparison keep picks, order, filters and page")
-            follow(p, "text=Compare ticked")
+            follow(p, "#compare-form button")
             cell = p.locator(".cmp tr", has_text="Approximate excerpt").inner_text()
             fits_now = p.evaluate("document.documentElement.scrollWidth <= innerWidth")
             check("BSc Example College" in cell and "Skills:" not in cell and "Check resume" in cell and fits_now,
                   f"{label}: education excerpt is labelled, ends at the next section and fits")
+        # Ticks alone, without pressing Compare: nothing that leaves the page may lose them, and the tray always tells.
+        listed = lambda p: p.locator(".tray-name").all_inner_texts()
+        for p, label in ((pg, "1280 px"), (npg, "320 px")):
+            start = f"{base}/recruiter/?{filters}"
+            leave = {"next page": "a[rel=next]", "search": ".rec-search-row button", "a profile and back": ".pick-list .rec-name",
+                     "shortlists and back": ".sidebar a[title=Shortlists]", "renaming a shortlist": None, "reload": None}
+            lost = []
+            for how, selector in leave.items():
+                p.goto(start)
+                if how == "renaming a shortlist":
+                    p.goto(f"{base}/recruiter/shortlists/{origin.id}?compare=fx009")
+                    p.get_by_label("Compare Fixture 020", exact=True).check()
+                    p.click("summary:has-text('Rename')")
+                    follow(p, "text=Save name")
+                    if picks(p) != ["fx009", "fx020"]:
+                        lost.append(how)
+                    continue
+                for name in ("Fixture 007", "Fixture 003"):
+                    p.get_by_label(f"Compare {name}", exact=True).check()
+                if how == "reload":
+                    p.reload()
+                else:
+                    follow(p, selector)
+                if "and back" in how:
+                    follow(p, "text=Back to library" if "profile" in how else ".sidebar a[title=Library]")
+                if picks(p) != ["fx007", "fx003"] or listed(p) != ["Fixture 007", "Fixture 003"]:
+                    lost.append(how)
+            check(not lost, f"{label}: ticks not yet compared survive paging, searching, profiles, shortlists, a form and a reload {lost}")
+            # The limit is said at the fifth tick, and the count, the slots and the button follow every change.
+            p.goto(start)
+            compare = p.locator("#compare-form button")
+            said, height = lambda: p.inner_text(".tray-status"), p.locator(".tray").bounding_box()["height"]
+            ok = "0 of 4 selected" in said() and compare.is_disabled()
+            for i in range(4):
+                p.get_by_label(f"Compare Fixture 00{i}", exact=True).check()
+                ok = ok and f"{i + 1} of 4 selected" in said() and compare.is_enabled() == (i > 0)
+            ok = ok and p.locator(".tray").bounding_box()["height"] == height
+            fifth = p.get_by_label("Compare Fixture 004", exact=True)
+            fifth.focus()
+            p.keyboard.press("Space")
+            check(ok and not fifth.is_checked() and "4 is the most. Remove one to add Fixture 004." in said() and len(listed(p)) == 4
+                  and picks(p) == ["fx000", "fx001", "fx002", "fx003"] and p.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+                  f"{label}: the tray counts, keeps its height and says why a fifth candidate is not added")
+            # Removing with the keyboard: the tick goes too, and focus stays in the tray.
+            p.get_by_label("Remove Fixture 001 from the selection", exact=True).focus()
+            p.keyboard.press("Enter")
+            focus = p.evaluate("document.activeElement.getAttribute('aria-label')")
+            gone = not p.get_by_label("Compare Fixture 001", exact=True).is_checked()
+            p.locator(".tray-clear").focus()
+            p.keyboard.press("Enter")
+            check(gone and focus == "Remove Fixture 002 from the selection" and picks(p) is None and "0 of 4 selected" in said()
+                  and p.locator("input[name=compare]:checked").count() == 0 and p.evaluate("document.activeElement.className") == "tray-status",
+                  f"{label}: candidates are removed from the tray with the keyboard ({focus})")
+            # Focus moving up the list is never behind the tray.
+            p.get_by_label("Compare Fixture 030", exact=True).focus()
+            hidden = []
+            for _ in range(40):
+                p.keyboard.press("Shift+Tab")
+                box, bar = p.evaluate("[document.activeElement, document.querySelector('.tray')].map(e => e.getBoundingClientRect().toJSON())")
+                if box["top"] < bar["bottom"]:
+                    hidden.append(p.evaluate("document.activeElement.outerHTML.slice(0, 60)"))
+            check(not hidden, f"{label}: focus is never behind the tray {hidden[:2]}")
+        ppg.goto(f"{base}/recruiter/?{filters}&compare=fx055")
+        for name in ("Fixture 004", "Fixture 001"):
+            ppg.get_by_label(f"Compare {name}", exact=True).check()
+        follow(ppg, "#compare-form button")
+        check(sorted(picks(ppg)) == ["fx001", "fx004", "fx055"], "without JavaScript the ticks are compared too")
         check(not errors, f"no console errors in the comparison workflow {errors[:2]}")
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")

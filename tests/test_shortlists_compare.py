@@ -233,10 +233,53 @@ def test_unknown_and_deleted_candidates_are_reported(c, store):
     assert "No candidates picked" in text(pick(c)) and "No candidates picked" in text(pick(c, "nope"))
 
 
+def tray(page):
+    """The (id, name) in each filled slot of the comparison tray; the last, empty one is the script's template."""
+    return re.findall(r'data-id="([^"]+)"><span class="tray-name">([^<]*)<', page)
+
+
+def test_the_tray_shows_the_picks_the_room_left_and_how_to_remove_them(c, store):
+    page = text(c.get("/recruiter/?sort=name"))
+    assert ">0</span> of 4 selected" in page and "Tick up to 4 candidates" in page and page.count('class="tray-empty"') == 4
+    page = text(c.get("/recruiter/?sort=name&compare=r3&compare=r1"))
+    assert tray(page) == [("r3", "Cand3 Synth"), ("r1", "Cand1 Synth")] and page.count('class="tray-empty"') == 2
+    assert ">2</span> of 4 selected" in page and "Room for 2 more." in page
+    href, = re.findall(r'class="tray-x" href="([^"]*)" aria-label="Remove Cand3 Synth from the selection"', page)
+    assert "compare=r1" in href and "compare=r3" not in href and "sort=name" in href
+    href, = re.findall(r'class="tray-clear" href="([^"]*)" >Deselect all', page)
+    assert "compare=" not in href and "sort=name" in href
+    full = text(c.get("/recruiter/?" + "&".join(f"compare=r{i}" for i in range(4))))
+    assert "That is the most. Remove one to add another." in full and 'class="tray-empty"' not in full
+    add(c, sid := store.add_shortlist("L").id, "r1")
+    page = text(c.get(f"{LISTS}/{sid}?compare=r3&compare=r1"))
+    href, = re.findall(r'class="tray-x" href="([^"]*)" aria-label="Remove Cand1 Synth from the selection"', page)
+    assert href == f"{LISTS}/{sid}?compare=r3" and tray(page)[0] == ("r3", "Cand3 Synth")
+
+
+def test_the_tray_stays_when_the_list_is_empty(c, store):
+    """The picks were invisible, though still in the address, after a search without results or on an empty shortlist."""
+    for url in ("/recruiter/?q=zzzz&", "/recruiter/?min_years=x&", f"{LISTS}/{store.add_shortlist('Empty').id}?"):
+        assert tray(text(c.get(url + "compare=r1"))) == [("r1", "Cand1 Synth")], url
+        assert 'id="compare-form"' not in text(c.get(url)), url
+
+
+def test_skills_in_common_line_up_and_the_rest_are_listed_apart(c, store):
+    for rid, skills in (("s1", ["Go", "python", "Excel"]), ("s2", ["Python", "Rust", "Go"]), ("s3", ["Python"]), ("s4", [])):
+        store.add_resume(Resume(candidate_name=rid, text="x", id=rid, skills=skills))
+    page = text(pick(c, "s1", "s2", "s3", "s4"))
+    cells = [re.sub(r"<svg.*?</svg>", "+", cell, flags=re.S) for cell in re.findall(r'<ul class="cmp-shared">(.*?)</ul>', page, re.S)]
+    cells = [re.findall(r"<li[^>]*>(?:<span[^>]*>)?([+–])(?:</span>)?(\w+)", cell) for cell in cells]
+    assert cells == [[("+", "python"), ("+", "Go")], [("+", "python"), ("+", "Go")], [("+", "python"), ("–", "Go")], [("–", "python"), ("–", "Go")]]
+    other = page[page.index("Other skills"):]
+    assert re.findall(r'class="badge">(\w+)<', other) == ["Excel", "Rust"] and "No others" in other and "None recognised" in other
+    page = text(pick(c, "s1", "s4"))
+    assert "Skills in common" not in page and "Other skills" not in page and page.count('class="badge">') == 3
+
+
 def test_picks_survive_searching_and_paging_in_the_library(c):
     page = text(c.get("/recruiter/?compare=r0&compare=r1&q=Cand1"))
-    assert "Also picked" in page and page.count(" checked>") == 1                # r0 is not on this page
-    assert re.search(r'value="r1" checked', page) and '<input type="hidden" name="compare" value="r0">' in page
+    assert tray(page) == [("r0", "Cand0 Synth"), ("r1", "Cand1 Synth")]          # r0 is not on this page
+    assert re.search(r'value="r1" checked', page) and page.count('<input type="hidden" name="compare" value="r0">') == 2     # search, tray
     assert "compare=r0" in re.search(r'<a class="btn btn-secondary" href="([^"]+)">Clear<', page).group(1)
     detail = text(c.get("/recruiter/resumes/r0?compare=r0&compare=r1"))
     assert "/recruiter/compare?compare=r0&amp;compare=r1" in detail
@@ -292,7 +335,7 @@ def test_every_recruiter_page_passes_the_picks_and_filters_on(c, store):
     page = text(c.get(f"{here}?{STATE}"))
     assert all(carries_state(q) and origin in q for q in links(page, "/recruiter/resumes/r3"))
     assert f'name="shortlist" value="{s.id}"' in page and 'name="location" value="Port"' in page       # the compare form
-    assert 'data-picked="r3 r1"' in page and re.search(r'value="r3" checked', page) and "Cand1 Synth" in page
+    assert tray(page) == [("r3", "Cand3 Synth"), ("r1", "Cand1 Synth")] and re.search(r'value="r3" checked', page)
     for path in ("/recruiter/resumes/r3", COMPARE):                                                    # and back again
         page = text(c.get(f"{path}?{STATE}&{origin}"))
         assert "Back to shortlist “Origin”" in page and all(carries_state(q) for q in links(page, here))

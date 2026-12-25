@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_pager.html" import pager %}
-{% from "recruiter/_rows.html" import compare_bar, resume_rows with context %}
+{% from "recruiter/_rows.html" import compare_tray, resume_rows with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
 {% set all_url = url_for("recruiter.library", compare=args.get("compare")) %}
@@ -13,7 +13,7 @@
   <a class="btn btn-secondary" href="{{ url_for('matching.index') }}">{{ icon("match", 18) }}Job match</a>
 </div>
 
-<form class="rec-search card card-tint" method="get" action="{{ url_for('recruiter.library') }}" role="search">
+<form class="rec-search card card-tint" method="get" action="{{ url_for('recruiter.library') }}" role="search" data-picks>
   {% for id in args.get("compare", []) %}<input type="hidden" name="compare" value="{{ id }}">{% endfor %}
   <div class="field">
     <label for="q">Search resumes</label>
@@ -28,7 +28,7 @@
     </div>
     <span class="muted hint">All words must appear. Searches name, headline, skills and resume text.</span>
   </div>
-  <details class="rec-filters" {% if filtered or args.sort %}open{% endif %}>
+  <details class="rec-filters" {% if filtered %}open{% endif %}>
     <summary>Filters and sorting</summary>
     <div class="rec-filter-grid">
       <div class="field"><label for="title">Job title</label>
@@ -64,17 +64,18 @@
 <p class="muted rec-count" aria-live="polite">
   {% if q %}
     {{ total }} {{ "resume" if total == 1 else "resumes" }} matching “{{ q }}”{% if filtered %} and your filters{% endif %}
-  {% elif filtered %}
+  {%- elif filtered %}
     {{ total }} {{ "resume" if total == 1 else "resumes" }} matching your filters
-  {% else %}
+  {%- else %}
     {{ total }} {{ "resume" if total == 1 else "resumes" }} in the library
-  {% endif %}
-  {% if pages > 1 %}· showing {{ first }}–{{ last }}{% endif %}
+  {%- endif %}
+  {%- if pages > 1 %}, showing {{ first }}–{{ last }}{% endif %}
+  {%- if args.sort %}, sorted by: {{ sort_labels[args.sort] }}{% endif %}
 </p>
 {% endif %}
 
+{% if resumes or picked %}{{ compare_tray(max_compare, args, picked, resumes, ("recruiter.library", args)) }}{% endif %}
 {% if resumes %}
-{{ compare_bar(max_compare, args, picked_elsewhere) }}
 {{ resume_rows(resumes, resume_tags, top_skills, args, args.get("compare", [])) }}
 {% if pages > 1 %}
 {{ pager("recruiter.library", args, page, pages, "Library pages") }}

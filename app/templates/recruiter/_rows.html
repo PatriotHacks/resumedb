@@ -1,28 +1,53 @@
-{# Resume cards and the "Compare" bar, shared by the library and shortlist pages. The checkboxes in the cards
-   belong to the bar's form. Import "with context" (the forms need the CSRF token). #}
-{% macro compare_bar(max_compare, args={}, elsewhere=[]) %}
-<p class="muted hint rec-compare-hint" id="compare-hint">Tick up to {{ max_compare }} candidates. To pick from several pages, compare the first ones, then go back and add more.
-  <noscript>Without JavaScript they are compared in page order, not in the order ticked.</noscript></p>
-<form class="rec-compare-bar" id="compare-form" data-picked="{{ args.get("compare", [])|join(" ") }}" method="get" action="{{ url_for('recruiter.compare') }}">
+{# The list of candidates and the comparison tray above it, shared by the library and shortlist pages. The checkboxes
+   in the list belong to the tray's form. Import "with context" (the forms need the CSRF token). #}
+
+{# One chosen candidate in the tray. app.js fills an empty one from the <template>. #}
+{% macro slot(id="", name="", href="") %}
+<li class="tray-slot" data-id="{{ id }}"><span class="tray-name">{{ name }}</span>
+  <a class="tray-x" href="{{ href }}" aria-label="Remove {{ name }} from the selection"><span aria-hidden="true">&times;</span></a></li>
+{%- endmacro %}
+
+{# `picked`: the chosen resumes, in order. `resumes`: those on this page. `here`: (endpoint, arguments) of this page.
+   Without JavaScript the ticks count once "Compare" is pressed; with it, app.js puts every tick into the page's address,
+   links and forms at once. #}
+{% macro compare_tray(max_compare, args, picked, resumes, here) %}
+{% set hints = ["Tick up to " ~ max_compare ~ " candidates to see them side by side.", "Tick at least one more to compare."] %}
+{% for n in range(2, max_compare) %}{% set _ = hints.append("Room for " ~ (max_compare - n) ~ " more.") %}{% endfor %}
+{% set _ = hints.append("That is the most. Remove one to add another.") %}
+{% set on_page = resumes|map(attribute="id")|list %}
+<form class="tray" id="compare-form" data-picks data-max="{{ max_compare }}" data-hints="{{ hints|tojson|forceescape }}" data-library="{{ url_for('recruiter.library') }}"
+      method="get" action="{{ url_for('recruiter.compare') }}" aria-label="Candidates to compare">
   {% for key, value in args.items() if key not in ("compare", "tag") %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
   {% for t in args.get("tag", []) %}<input type="hidden" name="tag" value="{{ t }}">{% endfor %}
-  <button class="btn btn-secondary btn-small" type="submit" aria-describedby="compare-hint">Compare ticked</button>
-  {% if elsewhere %}
-  <span class="rec-elsewhere">Also picked:
-    {% for r in elsewhere %}<label class="rec-pick"><input type="checkbox" name="compare" value="{{ r.id }}" checked> {{ r.candidate_name }}</label>{% endfor %}</span>
-  {% endif %}
+  {% for r in picked if r.id not in on_page %}<input type="hidden" name="compare" value="{{ r.id }}">{% endfor %}
+  <div class="tray-status" role="status" tabindex="-1">
+    <strong><span data-count>{{ picked|length }}</span> of {{ max_compare }} selected</strong>
+    <span class="tray-hint" data-hint>{{ hints[[picked|length, max_compare]|min] }}</span>
+  </div>
+  <ol class="tray-slots" aria-label="Selected, in the order they will be compared">
+    {% for r in picked %}{{ slot(r.id, r.candidate_name, url_for(here[0], **dict(here[1], compare=picked|map(attribute="id")|reject("equalto", r.id)|list))) }}{% endfor %}
+    {% for _ in range(max_compare - picked|length) %}<li class="tray-empty" aria-hidden="true"></li>{% endfor %}
+  </ol>
+  <div class="tray-actions">
+    <button class="btn" type="submit">Compare</button>
+    <a class="tray-clear" href="{{ url_for(here[0], **dict(here[1], compare=None)) }}" {% if not picked %}hidden{% endif %}>Deselect all</a>
+  </div>
+  <template>{{ slot() }}</template>
+  <noscript><p class="muted hint">Without JavaScript, ticks count once you press Compare, in page order.</p></noscript>
 </form>
 {% endmacro %}
 
 {% macro resume_rows(resumes, resume_tags, top_skills, link_args={}, picked=[], shortlist=None) %}
 <div class="rec-cols" aria-hidden="true">
-  <span>Candidate</span><span>Top skills</span><span>Experience</span><span>Uploaded</span><span>Source</span>
+  <span>Compare</span><span>Candidate</span><span>Top skills</span><span>Experience</span><span>Uploaded</span><span>Source</span>
 </div>
-<ul class="resume-list">
+<ul class="pick-list">
   {% for r in resumes %}
-  <li class="card resume-row lift rise-in" style="--i: {{ [loop.index0, 8]|min }}">
+  <li class="resume-row">
+    <label class="rr-pick"><input type="checkbox" form="compare-form" name="compare" value="{{ r.id }}" {% if r.id in picked %}checked{% endif %}
+      autocomplete="off" aria-label="Compare {{ r.candidate_name }}"></label>
     <div class="rr-who">
-      {# The name link stretches over the whole card, so anywhere on it opens the resume. #}
+      {# The name link stretches over the whole row, so anywhere on it opens the resume. #}
       <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **link_args) }}">{{ r.candidate_name }}</a>
       {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
       {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags">{% for t in resume_tags[r.id] %}<span class="badge rec-tag">{{ t }}</span>{% endfor %}</div>{% endif %}
@@ -44,8 +69,6 @@
     </div>
     <div class="rr-source">
       <span class="badge rec-source-{{ r.source }}">{{ r.source|capitalize }}</span>
-      <label class="rec-pick"><input type="checkbox" form="compare-form" name="compare" value="{{ r.id }}" {% if r.id in picked %}checked{% endif %}
-        aria-label="Compare {{ r.candidate_name }}"> Compare</label>
       {% if shortlist %}
       <form method="post" action="{{ url_for('recruiter.shortlist_member_remove', resume_id=r.id, **link_args) }}">{{ csrf_field() }}
         <input type="hidden" name="shortlist" value="{{ shortlist.id }}"><input type="hidden" name="stay" value="1">
