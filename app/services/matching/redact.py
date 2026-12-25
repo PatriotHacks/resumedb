@@ -192,10 +192,27 @@ def redact_text(text: str, names: Optional[List[str]] = None, literals: Optional
     return text
 
 
+# Any exact day: in a list it can only be a birth date or something nobody needs there.
+_ISO_DAY_RE = re.compile(r"(?<![\w-])(?:19|20)\d{2}([-/.])\d{1,2}\1\d{1,2}(?![\w-])")
+
+
+# "555-01-23" and "555-0123" have too few digits to be redacted for matching, where they could be a quantity.
+_SHORT_PHONE_RE = re.compile(r"(?<![\w-])\d{3}(?:[-. ]\d{2}[-. ]\d{2}|-\d{4})(?![\w-])")
+
+
+def hide_personal_lines(text: str) -> str:
+    """`text` with each line that is about where someone lives, how to reach them or what they are ("Location: Leeds",
+    "Nationality: …") as "…"; for lists, together with hide_contact_details()."""
+    for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE, CONTACT_LABEL_RE):
+        text = rx.sub("…", text)
+    return text
+
+
 def hide_contact_details(text: str) -> str:
     """`text`, a few words of a resume, with emails, links, phone and ID numbers, street addresses and birth dates as "…".
     For pages that list many people, where these are not needed. Best effort, like redact_text()."""
-    for label, rx, exempt in [*FIRST_DETECTORS, *_detectors(False), ("unit", UNIT_RE, None), *EXTRA_DETECTORS]:
+    in_lists = [("unit", UNIT_RE, None), ("day", _ISO_DAY_RE, None), ("phone number", _SHORT_PHONE_RE, None)]
+    for label, rx, exempt in [*FIRST_DETECTORS, *_detectors(False), *in_lists, *EXTRA_DETECTORS]:
         if label not in ("address line", "contact line", "personal characteristic"):     # these take the whole line
             text = _replace(rx, exempt, text)
     return text.replace(REDACTED, "…")

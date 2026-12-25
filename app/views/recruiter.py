@@ -21,7 +21,7 @@ from app.data import EditedMeanwhile, NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching import forget_prepared
-from app.services.matching.redact import POSTAL_RE, hide_contact_details
+from app.services.matching.redact import POSTAL_RE, STREET_FIRST_RE, STREET_RE, hide_contact_details, hide_personal_lines
 from app.services.matching.text import skill_aliases
 from app.services.resume_fields import find_education, find_roles, resume_sections, section_kinds, section_lines, unwrap
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
@@ -43,6 +43,9 @@ MAX_HEADINGS = 60
 
 # How many candidates to name for each list in the shortlist overview.
 SHOWN_MEMBERS = 3
+
+# How many places of a word to try for one that can be shown in a list, each some 400 characters long.
+MAX_EXCERPT_TRIES = 20
 
 # Search words marked in a resume's text. The text after the last mark is still shown, unmarked.
 MAX_MARKS = 1000
@@ -102,34 +105,43 @@ def excerpt(resume: Resume, query: str, skills: List[str]) -> Markup:
     result says why it was found. Empty if the row shows them all. Contact details stay out: a list shows many
     people at once, and they are one click away in the profile."""
     row = " ".join([resume.candidate_name, resume.headline, *skills[:TOP_SKILLS]])
-    text = " ".join(resume.text.split())
+    text = " ".join(hide_personal_lines(resume.text).split())
     for pattern in (_whole_words([t]) for t in _query_terms(query)):
-        found = None if pattern.search(row) else pattern.search(text)
-        if found:
+        if pattern.search(row):
+            continue
+        seen = 0
+        for _ in range(MAX_EXCERPT_TRIES):
+            found = pattern.search(text, seen)
+            if not found:
+                break
             # Hidden before it is cut to length, or half a phone number would be left at the edge.
             start = max(0, found.start() - 200)
             around = hide_contact_details(text[start:found.end() + 200])
             again = pattern.search(around)
-            if not again:
-                return Markup("Only in the contact details")
-            before, after = around[:again.start()], around[again.end():]
-            if start or len(before) > 60:
-                before = "…" + before[-60:].partition(" ")[2]
-            if len(after) > 90:
-                after = after[:90].rpartition(" ")[0] + "…"
-            return highlight(before + again.group() + after, query)
+            if again:
+                before, after = around[:again.start()], around[again.end():]
+                if start or len(before) > 60:
+                    before = "…" + before[-60:].partition(" ")[2]
+                if len(after) > 90:
+                    after = after[:90].rpartition(" ")[0] + "…"
+                return highlight(before + again.group() + after, query)
+            seen = found.end() + 100                            # what comes before was in `around`
+        if seen or pattern.search(" ".join(resume.text.split())):
+            return Markup("Only in the contact details")
     return Markup("")
 
 
 def row_skills(resume: Resume) -> List[str]:
     """The skills to show in a list. The app recognises a fixed set of skill names, which says little about many
-    professions; where it found fewer than three, those the resume itself lists under "Skills" come first."""
+    professions; where it found fewer than three, those the resume itself lists under "Skills" come first, without any
+    contact details that stand there."""
     if len(resume.skills) > 2:
         return resume.skills
     # shortcut: only the first 20,000 characters (some seven pages) are read, because a page lists up to 50 resumes.
     lines = section_lines(resume_sections(resume.text[:20_000]), "skills")
-    own = [part.strip(" .") for line in lines for part in re.split(r"[,;|•·]", line)]
-    shown = {s.lower(): s for s in own if s and len(s) <= 50 and not re.search(r"@|\d{4}|…", s)}
+    own = [part.strip(" .") for part in re.split(r"[,;|•·\n]", hide_contact_details(hide_personal_lines("\n".join(lines))))]
+    # Six digits are a short phone number ("555-01-23"), four a year or a postal code.
+    shown = {s.lower(): s for s in own if s and len(s) <= 50 and not re.search(r"@|\d{4}|(?:\d\D*){6}|…", s)}
     return list({**shown, **{s.lower(): s for s in resume.skills if s.lower() not in shown}}.values())
 
 
@@ -138,6 +150,9 @@ def place(location: str) -> str:
     """Town and region of a location, for lists of people: the street, unit and postal code are left out."""
     text = re.sub(r"\b([A-Z]{2}) \d{5}(?:-\d{4})?\b", r"\1", location)              # "IL 62704" keeps its state
     parts = [part.strip(" .") for part in POSTAL_RE.sub("", text).split(",")]
+    # "10115 Berlin" is a town, "10115 Berlin Road" a street.
+    parts = [part if STREET_RE.search(part) or STREET_FIRST_RE.search(part)
+             else re.sub(r"^(?:[A-Z]{1,2}-)?\d{5,6} (?=\D+$)|(?<=\D) \d{5,6}$", "", part) for part in parts]
     kept = [part for part in parts if part and not re.search(r"\d", part)]
     return ", ".join(kept) or ("See profile" if parts != [""] else "")
 

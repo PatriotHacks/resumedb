@@ -236,7 +236,9 @@ def test_missing_facts_are_named_not_hidden(c, store):
 
 @pytest.mark.parametrize("location, shown", [
     ("48 Larkspur Lane, Tacoma, WA 98402", "Tacoma, WA"), ("Flat 4, 22 Beacon Hill, Leeds LS6 2AB", "Leeds"), ("Tacoma, WA", "Tacoma, WA"),
-    ("London SW1A 1AA, UK", "London, UK"), ("12 Elm St", "See profile"), ("Menlo Park, CA", "Menlo Park, CA"), ("Remote", "Remote"), ("", ""),
+    ("London SW1A 1AA, UK", "London, UK"),
+    ("10115 Berlin, Germany", "Berlin, Germany"), ("75001 Paris, France", "Paris, France"), ("D-10115 Berlin", "Berlin"), ("Singapore 238823", "Singapore"),
+    ("10115 Berlin Road, Leeds", "Leeds"), ("12 Elm St", "See profile"), ("Menlo Park, CA", "Menlo Park, CA"), ("Remote", "Remote"), ("", ""),
 ])
 def test_a_list_shows_the_town_not_the_street(location, shown):
     assert place(location) == shown
@@ -255,6 +257,32 @@ def test_excerpts_hide_contact_details_around_the_word_that_was_found():
     assert "she led bakery audits with … and others." in shown.replace("<mark>", "").replace("</mark>", "")
     assert not re.search(r"example\.org|010-7788|Quarry", shown)
     assert excerpt(r, "7788", []) == "Only in the contact details"
+
+
+def test_an_excerpt_goes_on_to_a_place_that_can_be_shown():
+    r = Resume(candidate_name="Ann Synth", text="Write to bakery@example.org. " + "word " * 100 + "She led the bakery for ten years.")
+    assert "She led the <mark>bakery</mark> for ten years." in excerpt(r, "bakery", [])
+
+
+def test_an_exact_day_is_hidden_in_lists():
+    assert hide_contact_details("Born in Leeds on 1988-05-12, at work since 2019-20") == "Born in Leeds on …, at work since 2019-20"
+
+
+def test_lists_show_no_contact_detail_from_the_skills_section(c, store):
+    body = ("Quillon Synth\nSkills\nWelding, https://portfolio.example.org, www.example.com/cv, 555-01-23, 12 Oak Lane, NVQ Level 3\n"
+            "Mailing address: 8 Quill Road\nLocation: Oakhouse, Veilton\nNationality: Synthetic\nExperience\nReached at www.example.com/cv in 2020.")
+    r = add(store, "Quillon Synth", body)
+    assert row_skills(r) == ["Welding", "NVQ Level 3"]
+    shortlist = store.add_shortlist("Welders")
+    store.add_to_shortlist(shortlist.id, r.id)
+    for url in ("/recruiter/?q=quillon", "/recruiter/?q=portfolio", "/recruiter/?location=&q=reached", f"/recruiter/shortlists/{shortlist.id}"):
+        page = text(c.get(url))
+        row = page[page.index('class="resume-row"'):]
+        assert "Welding, NVQ Level 3" in row, url
+        for detail in ("example.org", "example.com", "555-01", "Oak Lane", "Quill Road", "Veilton", "Synthetic"):
+            assert detail not in row, (url, detail)
+    for word in ("portfolio", "oakhouse"):
+        assert "Only in the contact details" in text(c.get(f"/recruiter/?q={word}"))
 
 
 def test_hiding_contact_details_keeps_ordinary_words():
