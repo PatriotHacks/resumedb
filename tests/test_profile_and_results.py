@@ -332,8 +332,69 @@ def test_a_replacement_engine_is_shown_without_any_built_in_assumption(app, c):
     assert "Matched with Salam ranking" in page and "worked nights since 2019" in page and "Paediatric licence" in page
     assert shown.index("no mention") < shown.index("worked nights since 2019")                       # the gap comes first
     assert "1 met · 1 missing" in page and "What was scored" in page
-    for words in ("weight", "Rule-based", "rules can't judge", "Required</dt>", "partly met", "AI matching"):
+    for words in ("weight", "Rule-based", "rules can't judge", "Required</dt>", "partly met", "AI matching", "<dl", ">required<", ">preferred<"):
         assert words not in shown, words
+
+
+class Mixed(Plain):
+    """States the importance of some requirements only, and grades one as half met."""
+    def match(self, request):
+        return EngineResponse([CandidateResult(c.candidate_id, 62.5, [MatchReason("Night shifts", "", 1.0), MatchReason("Weekend cover", "", 0.5, "nice")],
+                                               [MatchReason("Paediatric licence", "", 0.0, "must")]) for c in request.candidates[:1]],
+                              criteria=[Criterion("Night shifts"), Criterion("Weekend cover", "nice"), Criterion("Paediatric licence", "must")])
+
+
+def saved(c, page):
+    r = c.post("/recruiter/match/history", data={"result": html.unescape(re.search(r'name="result" value="([^"]+)"', page)[1])})
+    return text(c.get(r.location))
+
+
+def said_of(page, requirement):
+    """What the cards say about how important a requirement is."""
+    return set(re.findall(rf'<strong>{requirement}</strong>(?: <span class="muted">(\w+)</span>)?</span>', page))
+
+
+def test_an_importance_the_engine_did_not_state_is_not_made_up(app, c):
+    page = result(app, c, Plain())
+    assert said_of(page, "Night shifts") == said_of(page, "Paediatric licence") == {""}
+    kept = saved(c, page)
+    assert said_of(kept, "Other requirement") == {""}                         # saved labels are only those that quote the job
+    for shown in (page, kept):
+        assert re.findall(r'aria-valuenow="([\d.]+)"', shown) == ["80.0", "70.0", "60.0"]
+    page = result(app, c, Mixed())
+    assert (said_of(page, "Night shifts"), said_of(page, "Weekend cover"), said_of(page, "Paediatric licence")) == ({""}, {"preferred"}, {"required"})
+    assert [t for t in re.findall(r"<dt>([^<]+)</dt>", page) if t in ("Required", "Preferred", "Importance not stated")] == ["Required", "Preferred", "Importance not stated"]
+
+
+def test_a_list_of_criteria_is_valid_with_and_without_importance(app, c):
+    for engine in (Plain(), Mixed()):
+        page = result(app, c, engine)
+        for shown in (page, saved(c, page)):
+            for part in re.findall(r"<dl class=\"criteria\">.*?</dl>", shown, re.S):
+                assert part.count("<dt>") == part.count("<dd>") > 0
+    assert '<div class="criteria">' in result(app, c, Plain())
+
+
+def test_a_saved_result_says_that_requirements_were_left_out(c):
+    page = saved(c, text(c.post("/recruiter/match/", data={"job_text": JOBS["ICU charge nurse"]})))
+    assert "The scores leave out 4 requirements of the job, which rules can't judge." in page
+    assert "The scores leave out" not in saved(c, text(c.post("/recruiter/match/", data={"job_text": "Must have: Excel, budgeting"})))
+
+
+@pytest.mark.parametrize("reads", [0, 1])
+def test_a_store_that_fails_while_matching_keeps_the_pasted_text(app, c, store, monkeypatch, reads):
+    """It failed from the first read on, or after the saved job was looked up."""
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+    real, left = store._read, [reads]
+
+    def failing():
+        left[0] -= 1
+        if left[0] < 0:
+            raise OSError("synthetic")
+        return real()
+    monkeypatch.setattr(store, "_read", failing)
+    r = c.post("/recruiter/match/", data={"job_text": "Must have: tower cranes"})
+    assert r.status_code == 503 and "Must have: tower cranes" in r.get_data(as_text=True) and "couldn't be read right now" in html.unescape(r.get_data(as_text=True))
 
 
 def test_an_engine_without_explanations_is_not_shown_as_no_match(app, c):

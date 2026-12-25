@@ -37,17 +37,25 @@
 </section>
 {% endmacro %}
 
+{% macro criteria_items(items) %}
+<ul>{% for c in items %}<li>{{ c.label }}{% if c.weight is defined and c.weight is not none %} <span class="muted">weight {{ c.weight|weight }}</span>{% endif %}</li>{% endfor %}</ul>
+{% endmacro %}
+
 {# What was scored, as the engine lists it: {label, importance ("must", "nice" or none), weight or none}. #}
 {% macro criteria_list(criteria) %}
+{% if not criteria|selectattr("importance")|list %}{# Nothing to group by, and a <dl> needs terms. #}
+<div class="criteria">{{ criteria_items(criteria) }}</div>
+{% else %}
 <dl class="criteria">
   {% for key, title in (("must", "Required"), ("nice", "Preferred"), ("", "Importance not stated")) %}
   {% set group = criteria|selectattr("importance", "equalto", key)|list + (criteria|selectattr("importance", "none")|list if not key else []) %}
   {% if group %}
-  {% if key or criteria|length > group|length %}<dt>{{ title }}</dt>{% endif %}
-  <dd><ul>{% for c in group %}<li>{{ c.label }}{% if c.weight is defined and c.weight is not none %} <span class="muted">weight {{ c.weight|weight }}</span>{% endif %}</li>{% endfor %}</ul></dd>
+  <dt>{{ title }}</dt>
+  <dd>{{ criteria_items(group) }}</dd>
   {% endif %}
   {% endfor %}
 </dl>
+{% endif %}
 {% endmacro %}
 
 {# One group of requirements of a candidate: each with its importance and, beside it, the evidence or what is missing. #}

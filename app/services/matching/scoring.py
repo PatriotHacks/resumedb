@@ -36,7 +36,7 @@ class Reason:
     requirement: str        # requirement label, e.g. "Python"
     detail: str             # short evidence or what's missing
     credit: float           # 0..1
-    importance: str         # "must" | "nice"
+    importance: str         # "must" | "nice" | "" if a replacement engine doesn't say
 
     @property
     def partial(self) -> bool:

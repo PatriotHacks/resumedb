@@ -238,7 +238,7 @@ required" is part of your algorithm.
 `MatchReason(requirement, detail="", credit=None, importance=None)`: `requirement` is a short label
 ("Python", "5+ years of experience"); `detail` is the evidence or what is missing ("listed in skills", "not found");
 `credit` is 0.0 to 1.0 (1.0 met, in between = partly met, `None` if you do not grade); `importance` is
-`"must"`, `"nice"` or `None`.
+`"must"`, `"nice"` or `None`, which is shown as it is: neither "required" nor "preferred", also in a saved result.
 
 ### 3.3 Example
 

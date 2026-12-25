@@ -451,7 +451,7 @@ def _score(safe_job, resumes, top_n, profiles, withheld, ids, request, job_findi
 
 def _to_match(result, resume_id: str, source: str, label: str) -> CandidateMatch:
     def reason(r, default_credit):
-        return Reason(r.requirement, r.detail, default_credit if r.credit is None else r.credit, r.importance or "must")
+        return Reason(r.requirement, r.detail, default_credit if r.credit is None else r.credit, r.importance or "")
     met = [reason(r, 1.0) for r in result.reasons]
     missing = [reason(r, 0.0) for r in result.missing]
     must_met = sum(1 for r in met if r.importance == "must" and r.credit >= 0.999)
