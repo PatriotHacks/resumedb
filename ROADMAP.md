@@ -5,8 +5,8 @@
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
 analytics), 8A (matcher integration hardening), 8C (bounded document reading), 8D (documentation) and 8E (maintenance and
-hardening) are complete. Phase 9A (visual redesign) is under way: its first part, 9A.1, is verified; the second, 9A.2, is
-implemented and waits for independent verification. Phase 8B (identity, permissions and
+hardening) are complete. Phase 9A (visual redesign) is under way: its first parts, 9A.1 and 9A.2, are verified; the third,
+9A.3, is implemented and waits for independent verification. Phase 8B (identity, permissions and
 storage) has not started: it waits for the decisions below. The app is not ready for real candidate data; see "Before real
 resumes are used" in the [README](README.md).
 
@@ -42,8 +42,9 @@ features, frameworks or dependencies. The rules are in [DESIGN.md](DESIGN.md).
 | Part | Scope | Status |
 |---|---|---|
 | 9A.1 | Design tokens and shared components, navigation, all home pages | Complete: `b1db153`, `e1467c0` |
-| 9A.2 | Candidate library, selecting candidates and the comparison tray, comparison page, `DESIGN.md` | Implemented, in review |
-| Later parts | Shortlists (their lists of candidates are done), profiles, uploads, matching, analytics, administration | Not started. These pages use the new shared styles, but keep their old layout |
+| 9A.2 | Candidate library, selecting candidates and the comparison tray, comparison page, `DESIGN.md` | Complete: `2650fa5`, `700da2f` |
+| 9A.3 | Library search apart from job matching, filters, sorting and denser results, shortlist overview and management | Implemented, in review |
+| Later parts | Profiles, uploads, matching, analytics, administration | Not started. These pages use the new shared styles, but keep their old layout |
 
 ## Upcoming
 

@@ -68,8 +68,11 @@ corner to preview each role:
 
 ### Filters, tags and notes
 
-- **Filters and sorting** (under the library search box): job title, location, skills, minimum / maximum years and tags. Everything
-  filled in must match. Skills match whole names or common spellings ("postgres" finds PostgreSQL). A year limit leaves out
+- **Search** in the library is for finding particular people; to rank candidates for a job, use Job match. All words must appear, as whole
+  words. Candidates whose name contains them come first, then those with the most mentions. If a word is only in the resume text, the
+  result quotes the place.
+- **Filters** (under the library search box): job title, location, skills, minimum / maximum years and tags. Everything
+  filled in must match. The filters in force are listed above the results and can be removed one by one. The order is chosen next to the count. Skills match whole names or common spellings ("postgres" finds PostgreSQL). A year limit leaves out
   resumes whose experience is unknown.
 - **Tags** are short labels shared by all recruiters and admins. Letter case is ignored, so "Remote" and "remote" are one tag. A tag
   disappears when the last resume loses it.
