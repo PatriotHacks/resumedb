@@ -635,8 +635,11 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
     headings, ranges not next to school words), merged so overlapping jobs
     count once. Dates of education, volunteering, licences and other sections
     never count; a resume with only those gives "unknown". A school is an
-    employer where the line, or the title beside it, names a job, but not for
-    a job that began while the person studied there. Section
+    employer where the line, or the title beside it, names a job. Work at a
+    school counts before, during and after studying; only for a student's job
+    (such as lab assistant, tutor or intern) are the years left out in which
+    the education section says the person was enrolled at that same school,
+    unless the job is called full-time, permanent, staff or paid. Section
     headings are recognised by common names, so an unusual one can still add
     or lose years: check them in the resume. Numbers that aren't about experience ("migrated 10 years of
     data") are ignored. Resumes uploaded before this change keep the values

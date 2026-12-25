@@ -138,14 +138,65 @@ def test_more_headings_start_employment(heading):
     assert find_years_experience(f"{heading}\nCook, Cedar Works 2015 - 2020\nEducation\nDiploma 2010 - 2014", current_year=2026) == 5
 
 
-@pytest.mark.parametrize("education, years", [
-    ("Lime Valley College Aug 2015 - May 2019", 3), ("BSc Economics, Lime Valley College, 2019", 3), ("LIME VALLEY COLLEGE 2015 - 2019", 3), ("Lime Valley College\nBSc Economics 2015 - 2019", 3),
-    ("BSc Economics, 2015 - 2019\nLime Valley College", 3),
-    ("Lime Valley College 2010 - 2014", 5), ("Lime Valley College", 5), ("Oakwood College 2015 - 2019", 5)])       # after graduating, no date, another school
-def test_a_job_at_the_school_where_someone_still_studies_is_not_professional_experience(education, years):
-    body = f"{PAID}Lime Valley College Sep 2016 - May 2018\nComputer Lab Assistant\n- Helped"
-    assert find_years_experience(f"{body}\nEducation\n{education}", current_year=2026) == years
-    assert find_years_experience(f"Education\n{education}\n{body}", current_year=2026) == years
+def layout(work, study, heading="Education"):
+    return f"Work Experience\n{work}\n{heading}\n{study}\nSkills\nPython"
+
+
+STUDIED = "Alder University, 2018 - 2022"
+AT_A_SCHOOL = [   # the years each resume shows, whoever the employer is
+    ("before studying there", layout("Systems Administrator, Alder University, 2012 - 2020", "Alder University, 2021 - 2024"), 8),
+    ("before studying there, a student's title", layout("Research Assistant, Alder University, 2012 - 2020", "Alder University, 2021 - 2024"), 8),
+    ("after graduating", layout("Lab Manager, Alder University, 2022 - 2025", STUDIED), 3),
+    ("from the year of graduation", layout("Law Librarian, Alder University, 2021 - 2025", "Alder University 2017 - 2021", "Academic Qualifications"), 4),
+    ("regular job while studying", layout("Full-time Mathematics Teacher, Alder University, 2018 - 2024", "Part-time Master of Education, Alder University, 2017 - 2022"), 6),
+    ("lecturer taking a doctorate", layout("Lecturer, Alder University, 2017 - 2022", "PhD, Alder University, 2020 - 2024"), 5),
+    ("permanent assistant while studying", layout("Research Assistant (permanent), Alder University, 2019 - 2021", STUDIED), 2),
+    ("student's job", layout("Computer Lab Assistant, Alder University, 2019 - 2021", STUDIED), None),
+    ("student's job, school in capitals", layout("Computer Lab Assistant, Alder University, 2019 - 2021", "ALDER UNIVERSITY, 2018 - 2022"), None),
+    ("student's job, a line for each part", layout("Computer Lab Assistant\nAlder University\n2019 - 2021", STUDIED), None),
+    ("student's job, dates beside the title", layout("Computer Lab Assistant 2019 - 2021\nAlder University", STUDIED), None),
+    ("student's job, dates first", layout("2019 - 2021\nComputer Lab Assistant\nAlder University", STUDIED), None),
+    ("student's job, study on three lines", layout("Peer Tutor, Alder University, 2019 - 2021", "Alder University\nBSc Economics\n2018 - 2022"), None),
+    ("student's job with a dated bullet", layout("Lab Assistant, Alder University, 2017 - 2023\n- Maintained systems during 2020 - 2021", "Alder University, 2016 - 2024"), None),
+    ("student's job kept after graduating", layout("Campus Lab Assistant, Alder University, 2019 - 2025", STUDIED), 3),
+    ("student's job and another", layout("Computer Lab Assistant, Alder University, 2019 - 2021\nDeveloper, Pine Works, 2023 - 2025", STUDIED), 2),
+    ("other school", layout("Lab Assistant, Birch University, 2019 - 2025", STUDIED), 6),
+    ("school with a longer name", layout("Library Assistant, North Alder University, 2019 - 2025", STUDIED), 6),
+    ("university of", layout("Library Assistant, University of Alder, 2019 - 2025", "University of Birch, 2018 - 2022"), 6),
+    ("only a year of graduation", layout("Lab Assistant, Alder University, 2016 - 2018", "BSc, Alder University, 2019"), 2),
+    ("study elsewhere in the same section", layout("Lab Assistant, Alder University, 2019 - 2025", "Alder University\nGraduated 2018\nPhD, Birch University 2019 - 2025"), 6),
+    ("volunteering there", layout("Lab Assistant, Alder University, 2017 - 2022", "Volunteer mentor, Alder University, 2016 - 2025", "Volunteer Experience"), 5),
+    ("an award from there", layout("Library Assistant, Alder University, 2017 - 2023", "Prize of Alder University 2016 - 2024", "Awards"), 6),
+    ("paid internship at another school", layout("Paid Engineering Intern, Alder University, 2019 - 2021", "Birch University, 2018 - 2022"), 2),
+    ("jobs that overlap study", layout("Supervisor, Fir Works, 2014 - 2021\nManager, Larch Works, 2018 - 2023", STUDIED), 9),
+    ("unpaid tutor", layout("Coordinator, Cedar Works 2020 - 2023\nUnpaid volunteer tutor, Civic Centre 2014 - 2018", STUDIED), 3),
+]
+
+
+class Listener(MatchEngine):
+    """Records what a replacement engine is given."""
+    engine_id, display_name, version, external = "listener", "Listener", "1", False
+
+    def match(self, request):
+        self.years = [p.years_experience for p in request.candidates]
+        return EngineResponse([CandidateResult(p.candidate_id, 71.25) for p in request.candidates])
+
+
+@pytest.mark.parametrize("body, years", [case[1:] for case in AT_A_SCHOOL], ids=[case[0] for case in AT_A_SCHOOL])
+def test_work_at_a_school_counts_but_for_a_students_job_while_enrolled_there(app, store, body, years):
+    """The same in the stored record, the built-in score and what another engine receives."""
+    up = app.test_client()
+    up.post("/preview-role", data={"role": "uploader"})
+    up.post("/upload/", data={"name": "Campus Synth", "email": "campus@example.com", "resume": (io.BytesIO(make_docx("Campus Synth\n" + body)), "cv.docx")},
+            content_type="multipart/form-data")
+    person = next(r for r in store.list_resumes() if r.candidate_name == "Campus Synth")
+    assert person.years_experience == years
+    job = "Required: Python.\n8+ years of experience."
+    assert match_job(job, [person]).matches[0].raw_score == pytest.approx(50 + 50 * min((years or 0) / 8, 1))
+    app.config["MATCH_ENGINE"] = engine = Listener()
+    with app.app_context():
+        match_job(job, [person])
+    assert engine.years == [years]
 
 
 def test_a_course_for_a_job_is_not_the_job():
@@ -282,6 +333,19 @@ def test_excerpts_hide_contact_details_around_the_word_that_was_found():
 def test_an_excerpt_goes_on_to_a_place_that_can_be_shown():
     r = Resume(candidate_name="Ann Synth", text="Write to bakery@example.org. " + "word " * 100 + "She led the bakery for ten years.")
     assert "She led the <mark>bakery</mark> for ten years." in excerpt(r, "bakery", [])
+
+
+def test_an_excerpt_keeps_what_follows_a_contact_on_the_same_line():
+    r = Resume(candidate_name="Ann Synth", text="Email: london@example.test | London branch manager for ten years.")
+    shown = str(excerpt(r, "london", []))
+    assert "<mark>London</mark> branch manager for ten years." in shown and "example.test" not in shown
+
+
+@pytest.mark.parametrize("line, skills", [
+    ("See www.example.com/cv, Plumbing, Location: Leeds, Nationality: British", ["Plumbing"]), ("Plumbing; Address: Oakhouse, Veilton", ["Plumbing"]),
+    ("Plumbing | Date of birth - 1988 | Welding", ["Plumbing"]), ("Tools: lathe, Plumbing, Welding: MIG", ["Tools: lathe", "Plumbing", "Welding: MIG"])])
+def test_a_personal_label_inside_a_line_of_skills_is_hidden(line, skills):
+    assert row_skills(Resume(candidate_name="Ann Synth", text=f"Skills\n{line}")) == skills
 
 
 def test_an_exact_day_is_hidden_in_lists():

@@ -347,7 +347,8 @@ _WITHIN_JOB = re.compile(r"^(?:[a-z]+ ){0,2}(?:achievements|accomplishments|resp
 # "Licences" and "Board Certifications" name a section. "Tower crane certification" below it is one of its entries.
 _GENERIC_HEADING = re.compile(
     r"^(?:(?:professional|technical|soft|hard|key|core|industry|board|state|current|relevant|additional|other|personal|computer|"
-    r"language|management|and|education|academic|further|higher|continuing|formal|vocational|selected|recent|research|projects|activities|certifications|certificates|licen[sc]es|licensure|registrations|credentials|accreditations|admissions|tickets|areas|of|clinical|"
+    r"language|management|and|education|academic|further|higher|continuing|formal|vocational|"
+    r"selected|recent|research|projects|activities|certifications|certificates|licen[sc]es|licensure|registrations|credentials|accreditations|admissions|tickets|areas|of|clinical|"
     r"training|courses|skills|competenc(?:y|ies)|strengths|expertise|proficiencies|tools|technologies)(?: |$))+$", re.I)
 _EMPLOYER_NOUN = re.compile(r"\b(?:education|training|courses|projects|activities)\b", re.I)
 _BULLET = re.compile(r"^[-–—*•·▪◦‣●○■□➢✓]\s")
@@ -478,9 +479,10 @@ def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
     return total
 
 
-# What says that a line in the work section is about studying: a degree, or being a student.
+# What says that a line in the work section is not a job: a degree, a student's place or volunteering.
 _STUDY = re.compile(
-    r"\b(?:(?:student|volunteer)(?!\s+(?:coordinator|manager|services|support|affairs)\b)|trainee|intern|undergraduate|graduated|post-?graduate|"
+    r"\b(?:volunteer(?!\s+(?:coordinator|manager|services|support)\b)|student(?=\s*(?:$|[,|(]|\s(?:nurse|teacher|midwife|paramedic|therapist|"
+    r"pharmacist|counsell?or|assistant|worker|technician|tutor|ambassador|at|of|in)\b))|undergraduate|graduated|post-?graduate|"
     r"graduate\s+(?:student|certificate|diploma|degree|program\w*|studies)|bachelor\w*|(?:associate|doctor)(?:'?s)?\s+(?:of|in|degree)|juris|"
     r"doctorate|ph\.?d|diploma|degree|certificate|gpa|coursework|b\.s\.?c?|bsc|b\.a|m\.s\.?c?|msc|m\.?b\.?a|[bm]\.\s?ed|(?:ba|bs|ma|ms)\s+(?:in|of)|"
     r"(?-i:[BM]Ed|EdD|PGCE|BSN|MSN|LLB|LLM|MPhil)|major(?:ed)?\s+in|minor\s+in|dean'?s\s+list|cum\s+laude|"
@@ -490,21 +492,46 @@ _STUDY_SUBJECT = re.compile(r"\s+(?:training|education|leadership|preparation|st
 
 
 _SCHOOL_NAME = re.compile(r"(?:\b[A-Z][\w'&.-]{0,30}\s+){1,5}(?i:University|College|School|Institute|Academy)\b|\b(?i:University\s+of)(?:\s+[A-Z][\w'-]{1,30}){1,3}")
-_LAST_YEAR = re.compile(rf"\b(?:{_YEAR}|present|current|now|today)\b", re.I)
-_MAX_SCHOOLS = 50
+_NOT_PAID = re.compile(r"^\W*(?:unpaid|volunteer(?!\s+(?:coordinator|manager|services|support)\b))\b", re.I)
+# Jobs that students do at their own school, unless the resume says it was a regular one.
+_CAMPUS_JOB = re.compile(r"\b(?:student|campus|tutor|trainee|intern|(?:lab|laboratory|teaching|research|library|support|services)\s+assistant)\b", re.I)
+_REGULAR_JOB = re.compile(r"\b(?:full[- ]time|permanent|staff|paid)\b", re.I)
 
 
-def _years_left(lines: List[str], kinds: List[str], now: int) -> Dict[str, int]:
-    """Until when the person studied at each school named outside the employment section, from the line or the ones beside it."""
-    left: Dict[str, int] = {}
-    section = ""
-    for i, line in enumerate(lines):
-        section = kinds[i] or section
-        if section != "other" or len(left) >= _MAX_SCHOOLS:
+def _school(line: str) -> str:
+    """The first school the line names, in lower case, or ""."""
+    m = _SCHOOL_NAME.search(line[:_EDUCATION_LINE_CHARS])
+    return " ".join(m.group().lower().split()).removeprefix("the ") if m else ""
+
+
+def _periods(line: str, now: int) -> List[Tuple[int, int]]:
+    found = [(int(start), int(end) if end.isdigit() else now) for start, end in _RANGE_RE.findall(line)]
+    return [(start, end) for start, end in found if start <= end <= now]
+
+
+def _enrolments(lines: List[str], sections: List[str], now: int) -> Dict[str, List[Tuple[int, int]]]:
+    """When the person studied at each school, by the education section. Only a period with a start and an end counts, on the
+    line of the school or on the next line that has one."""
+    enrolled: Dict[str, List[Tuple[int, int]]] = {}
+    school, periods, section = "", [], ""
+    for line, kind in zip(lines, sections):
+        section = kind or section
+        if kind or section != "education":
+            school, periods = "", []
             continue
-        for school in _SCHOOL_NAME.findall(line[:_EDUCATION_LINE_CHARS]):
-            years = next(filter(None, (_LAST_YEAR.findall(near[:_EDUCATION_LINE_CHARS]) for near in [line] + lines[i + 1:i + 2] + lines[max(0, i - 1):i])), [])
-            left[school.lower()] = max([left.get(school.lower(), 0)] + [int(year) if year.isdigit() else now for year in years])
+        named, dated = _school(line), _periods(line, now)
+        school, periods = named or school, dated or periods
+        if school and periods:
+            enrolled.setdefault(school, []).extend(periods)
+            school, periods = "", []
+    return enrolled
+
+
+def _without(period: Tuple[int, int], others: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """What is left of the period outside the others."""
+    left = [period]
+    for start, end in others:
+        left = [part for a, b in left for part in ((a, min(b, start)), (max(a, end), b)) if part[0] < part[1]]
     return left
 
 
@@ -517,53 +544,61 @@ def _names_job(line: str) -> bool:
 def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
     """(start_year, end_year) of each date range that is employment: inside an
     experience section, or (when the resume has no section headings at all) not
-    near a school word. In an experience section a school is an employer where the line, or the title beside it, names a job,
-    unless the person still studied there when it began: a student's job on campus is not professional experience."""
+    near a school word. In an experience section a school is an employer where the line, or the title beside it, names a job.
+    Only for a student's job (_CAMPUS_JOB) at a school are the years left out in which the education section says the
+    person was enrolled at that same school."""
     lines = text.splitlines()
+    sections = list(section_kinds(lines))
     kinds = [_heading_kind(ln) for ln in lines]
-    for i, kind in enumerate(section_kinds(lines)):
+    for i, kind in enumerate(sections):
         if kind not in ("", "summary") and not kinds[i] and not _WITHIN_JOB.match(_heading_words(lines[i])):
             kinds[i] = "work" if kind == "experience" else "other"
+        sections[i] = kind or kinds[i]
     has_headings = any(kinds)
-    section, ranges, taken, left = "", [], -1, _years_left(lines, kinds, now)
+    section, ranges, taken, enrolled = "", [], -1, _enrolments(lines, sections, now)
+    skipped, studying = False, []                    # of the entry that the line belongs to
+
+    def plain(j: int) -> bool:
+        """Can line j be the title or the employer of the dates beside it, and is it of no other entry?"""
+        line = lines[j].strip() if taken < j < len(lines) else ""
+        return bool(line) and len(line) <= 80 and not kinds[j] and not _BULLET.match(line) and not _RANGE_RE.search(line)
 
     def title_beside(i: int) -> int:
-        """The line above or below that names the job at the employer in line i, unless another entry has it; or -1."""
-        for j in (i - 1, i + 1):
-            line = lines[j].strip() if 0 <= j < len(lines) else ""
-            if line and j != taken and len(line) <= 80 and not kinds[j] and not _BULLET.match(line) and not _RANGE_RE.search(line) \
-                    and _names_job(line) and not (j > i and _RANGE_RE.fullmatch("".join(lines[j + 1:j + 2]).strip())):
-                return j
-        return -1
+        """The line above or below that names the job at the employer in line i, or -1."""
+        return next((j for j in (i - 1, i + 1) if plain(j) and _names_job(lines[j])
+                     and not (j > i and _RANGE_RE.fullmatch("".join(lines[j + 1:j + 2]).strip()))), -1)
     for i, line in enumerate(lines):
         if kinds[i]:
-            section = kinds[i]
+            section, skipped, studying = kinds[i], False, []
             continue
         if has_headings and section != "work":
             continue                                 # education, projects, skills, ...
-        found = _RANGE_RE.findall(line)
         # Once per line, not per range: one line can hold thousands of ranges.
-        if not found:
+        if not _RANGE_RE.search(line):
             continue
-        if section == "work":
-            if section_of(line.partition(":")[0]) in ("education", "credentials", "other"):
-                continue                             # "Volunteer work: Food bank 2015 - 2020"
-            named = _names_job(line)
-            beside = -1 if named else title_beside(i)
-            taken = max(taken, beside)
-            if _SCHOOL_WORDS.search(line) and (_STUDY.search(line) or not named and beside < 0):
-                continue
-        elif _SCHOOL_WORDS.search(" ".join(lines[max(0, i - 1):i + 2])):
+        if section != "work":
+            if not _SCHOOL_WORDS.search(" ".join(lines[max(0, i - 1):i + 2])):
+                ranges += _periods(line, now)
             continue
-        employer = " ".join(_SCHOOL_NAME.findall(line[:_EDUCATION_LINE_CHARS])).lower() if section == "work" else ""
-        until = max([year for school, year in left.items() if employer and (school in employer or employer in school)], default=0)
-        for start, end in found:
-            start_year = int(start)
-            if start_year < until:
-                continue
-            end_year = int(end) if end.isdigit() else now
-            if start_year <= end_year <= now:
-                ranges.append((start_year, end_year))
+        if section_of(line.partition(":")[0]) in ("education", "credentials", "other"):
+            continue                                 # "Volunteer work: Food bank 2015 - 2020"
+        named = _names_job(line)
+        if named or not _BULLET.match(line.strip()):    # a bullet without a job's title belongs to the entry above
+            alone = not re.search(r"[^\W\d_]{2}", _RANGE_RE.sub("", line))
+            if alone:                                # title and employer have lines of their own, above the dates or below
+                beside = [j for j in (i - 2, i - 1) if plain(j) and plain(i - 1)] or [j for j in (i + 1, i + 2) if plain(i + 1) and plain(j)]
+            else:
+                beside = [j for j in [-1 if named else title_beside(i)] if j >= 0]
+            entry = [line.strip(), *(lines[j].strip() for j in beside)]
+            whole = ", ".join(entry)
+            skipped = any(_NOT_PAID.match(part) for part in entry) or bool(
+                _SCHOOL_WORDS.search(whole) and (any(map(_STUDY.search, entry)) or not (named or beside)))
+            student = _CAMPUS_JOB.search(whole) and not _REGULAR_JOB.search(whole)
+            near = entry + [lines[j] for j in (i + 1, i - 1) if plain(j)] if student else []        # "Lab Assistant 2019 - 2021", then the school
+            studying = enrolled.get(next(filter(None, map(_school, near)), ""), [])
+            taken = max([taken, i, *beside])
+        if not skipped:
+            ranges += [part for period in _periods(line, now) for part in (_without(period, studying) if studying else [period])]
     return ranges
 
 
