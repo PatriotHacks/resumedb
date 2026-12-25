@@ -139,7 +139,10 @@ def row_skills(resume: Resume) -> List[str]:
         return resume.skills
     # shortcut: only the first 20,000 characters (some seven pages) are read, because a page lists up to 50 resumes.
     lines = section_lines(resume_sections(resume.text[:20_000]), "skills")
-    own = [part.strip(" .") for part in re.split(r"[,;|•·\n]", hide_contact_details(hide_personal_lines("\n".join(lines))))]
+    # A label inside a line ("Welding, Location: Leeds") gets a line of its own, to be hidden like any other.
+    listed = re.sub(r"[,;|•·]\s*(?=[A-Za-z.' ]{2,30}(?::|\s[-–—]\s))", "\n", "\n".join(lines))
+    listed = re.sub(r"((?:https?://|www\.)\S+?)(?=[,;|](?:\s|$))", r"\1 ", listed)           # the comma isn't part of the address
+    own = [part.strip(" .") for part in re.split(r"[,;|•·\n]", hide_contact_details(hide_personal_lines(listed)))]
     # Six digits are a short phone number ("555-01-23"), four a year or a postal code.
     shown = {s.lower(): s for s in own if s and len(s) <= 50 and not re.search(r"@|\d{4}|(?:\d\D*){6}|…", s)}
     return list({**shown, **{s.lower(): s for s in resume.skills if s.lower() not in shown}}.values())

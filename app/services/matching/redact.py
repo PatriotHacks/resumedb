@@ -202,10 +202,11 @@ _SHORT_PHONE_RE = re.compile(r"(?<![\w-])\d{3}(?:[-. ]\d{2}[-. ]\d{2}|-\d{4})(?!
 
 def hide_personal_lines(text: str) -> str:
     """`text` with each line that is about where someone lives, how to reach them or what they are ("Location: Leeds",
-    "Nationality: …") as "…"; for lists, together with hide_contact_details()."""
-    for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE, CONTACT_LABEL_RE):
+    "Nationality: …") as "…"; for lists, together with hide_contact_details(). What follows a contact on the same line, after
+    "|" or another separator, stays."""
+    for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE):
         text = rx.sub("…", text)
-    return text
+    return CONTACT_LABEL_RE.sub(lambda m: re.sub(r"^[^|•·;]*", "… ", m[0]), text)
 
 
 def hide_contact_details(text: str) -> str:
