@@ -293,7 +293,7 @@ def test_the_page_shows_the_held_back_section_without_implying_comparability(tmp
     assert "Held back by the privacy check (1)" in page and "Ivy Injection" in page
     assert "not comparable with the scores above" in page and "Local rules score" in page
     assert page.index("Ivy Injection") > page.index("Held back by the privacy check")
-    assert page.count('class="card match-card"') == 5
+    assert page.count('class="match-card"') == 5
 
 
 def test_a_rules_only_builtin_run_keeps_one_ranking():

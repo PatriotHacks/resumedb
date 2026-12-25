@@ -281,7 +281,6 @@ tbody tr:hover { background: var(--tint-2); }
 /* ---- Motion ---------------------------------------------------------------- */
 /* Movement only: text that fades in is too pale to read until it is done. */
 @keyframes rise-in { from { transform: translateY(4px); } to { transform: none; } }
-.rise-in { animation: rise-in var(--med) var(--ease) backwards; animation-delay: calc(var(--i, 0) * 25ms); }
 
 /* Respect "reduce motion": no movement, near-instant transitions. */
 @media (prefers-reduced-motion: reduce) {

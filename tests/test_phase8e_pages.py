@@ -66,7 +66,7 @@ def test_controls_that_look_alike_have_names_of_their_own(client, store):
 def test_the_rank_is_read_out_with_its_number(client):
     """aria-label="Rank" on the number replaced it, or was ignored."""
     page = text(as_role(client, "recruiter").post("/recruiter/match/", data={"job_text": "Must have: Python"}))
-    assert '<span class="visually-hidden">Rank </span>#1</span>' in page and 'aria-label="Rank"' not in page
+    assert '<span class="visually-hidden">Rank </span>1</span>' in page and 'aria-label="Rank"' not in page
 
 
 def test_tests_never_open_the_folder_of_the_running_app(tmp_path):

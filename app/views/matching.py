@@ -18,7 +18,7 @@ from app.auth import context, current_author, require_role
 from app.data import EditedMeanwhile, FeedbackChanged, NotFound, ResultDeleted, get_store
 from app.data.models import ASSESSMENTS, Role, SavedCandidate, SavedJob, SavedMatch
 from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
-from app.validation import MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, filename_error, job_title_error
+from app.validation import MAX_COMPARE, MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, filename_error, job_title_error
 from app.services.document_reader import ReaderFailed, read_document
 from app.services.parsing import ParseLimits, UnsupportedFile
 
@@ -26,6 +26,7 @@ bp = Blueprint("matching", __name__, url_prefix="/recruiter/match")
 
 TOP_N = 5
 PAGE_SIZE = 20                        # saved jobs or results per page
+RECENT_JOBS = 5                       # saved jobs offered beside the form
 SAVE_WITHIN = 12 * 60 * 60            # seconds a shown result can still be saved
 
 
@@ -118,7 +119,8 @@ def index():
                     # text) in the textarea so the recruiter can tweak and re-run.
                     job_text = full_text
 
-    return render_template("matching/index.html", title="Job match", job_text=job_text,
+    return render_template("matching/index.html", title="Job match", job_text=job_text, max_compare=MAX_COMPARE,
+                           recent_jobs=[] if report else get_store().job_page("", 1, RECENT_JOBS)[0],
                            error=error, report=report, job=job, save_token=save_token), status
 
 
@@ -299,7 +301,7 @@ def saved_result(match_id):
     except NotFound:
         job = None
     return render_template(
-        "matching/saved_result.html", title=f"Saved result: {match.title}", match=match, job=job,
+        "matching/saved_result.html", title=f"Saved result: {match.title}", match=match, job=job, max_compare=MAX_COMPARE,
         job_edited=bool(job and job.updated_at > match.matched_at),
         feedback=store.get_feedback(match.id), assessments=ASSESSMENTS,
         groups=[list(g) for _, g in groupby(match.candidates, key=lambda c: c.group)],

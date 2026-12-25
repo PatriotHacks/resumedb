@@ -1,0 +1,48 @@
+{# Only for results of the built-in matcher. Everything it says about how it works is here: the rest of the results page
+   shows what any engine returns through its contract (docs/matcher-integration.md), and assumes nothing about scoring. #}
+{% macro builtin_method(report) %}
+{% if report.mode == "ai" %}
+<p><strong>{{ "Matched with AI" if not report.rules_only else "Partly matched with AI" }}</strong> <span class="muted">({{ report.model }})</span></p>
+<p>{{ report.notice }}</p>
+{% if report.flagged %}<p>{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "is" if report.flagged == 1 else "are" }} listed separately.</p>{% endif %}
+{% else %}
+<p><strong>Rule-based matching</strong></p>
+{% if report.fallback_code in ("no_key", "ai_disabled", "fallback_no_ai") %}<p>AI matching is off because {{ report.fallback_reason }}. {{ report.fallback_hint }}</p>
+{% elif report.notice and not report.fallback_code %}<p>{{ report.notice }}</p>{% endif %}
+{% endif %}
+{% endmacro %}
+
+{# What changes how the results should be read: shown above them. #}
+{% macro builtin_warnings(report) %}
+{% if report.mode != "ai" and report.fallback_code and report.fallback_code not in ("no_key", "ai_disabled", "fallback_no_ai") %}
+<div class="match-engine match-engine-fallback" role="alert">
+  <strong>AI matching unavailable: rule-based matching was used instead</strong>
+  <p>Why: {{ report.fallback_reason }}.{% if report.fallback_hint %} {{ report.fallback_hint }}{% endif %}</p>
+  {% if report.fallback_stage == "assessment" and report.requirements_source == "ai" %}<p>The AI had already read the job description, but rating the candidates failed, so every score below comes from the rules.</p>{% endif %}
+  <p class="muted">Reason code: {{ report.fallback_code }}</p>
+</div>
+{% endif %}
+{% set left_out = (report.requirements.other + report.requirements.other_nice) if report.requirements and report.mode != "ai" and report.matches else [] %}
+{% if left_out %}
+<div class="flash flash-info" role="note"><strong>The scores leave out {{ left_out|length }} {{ "requirement" if left_out|length == 1 else "requirements" }} of this job{% if left_out|length > 1 %}, such as{% else %}:{% endif %} “{{ left_out[0] }}”.</strong>
+  Rules can't judge {{ "it" if left_out|length == 1 else "them" }}, so a high score doesn't mean a candidate meets {{ "it" if left_out|length == 1 else "them" }}. <a href="#not-scored">See what was not scored</a> and check it in the resumes.</div>
+{% endif %}
+{% if report.no_requirements %}
+<div class="flash flash-info" role="status"><strong>No scoreable requirements were found.</strong>
+  None of this text could be read as skills, years of experience, a degree or certifications{% if report.mode != "ai" %} (rule-based matching reads only those, and knows a fixed list of skills, most of them in technology and business){% endif %},
+  so {% if report.scored_requirements %}results are based on the role title only{% else %}no candidates were scored{% endif %}.
+  Add the requirements as a list, for example “Must have: budgeting, Excel. 3+ years of experience. Bachelor's degree.”</div>
+{% endif %}
+{% endmacro %}
+
+{% macro builtin_criteria_note(report) %}
+{% set req = report.requirements %}
+{% if req and (req.other or req.other_nice) and report.mode != "ai" %}
+<dl class="criteria" id="not-scored">
+  <dt>Not scored</dt>
+  <dd><ul>{% for o in req.other %}<li>{{ o }}</li>{% endfor %}{% for o in req.other_nice %}<li>{{ o }} <span class="muted">(preferred)</span></li>{% endfor %}</ul>
+    <p class="muted hint">In the job description, but rules can't judge these (AI matching can). Check them yourself.</p></dd>
+</dl>
+{% endif %}
+<p class="muted hint">Read from the job description by {{ "AI" if req and req.source == "ai" else "rules" }}. The score is the share of these requirements that a candidate meets, counted by weight. A partly met one counts in part.</p>
+{% endmacro %}

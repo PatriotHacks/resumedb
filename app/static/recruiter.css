@@ -15,7 +15,6 @@
 
 /* ---- Lists ---------------------------------------------------------------- */
 .rec-cols, .list-cols { padding-bottom: var(--s2); font-size: var(--text-xs); font-weight: 600; color: var(--navy); }
-.resume-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
 .resume-row { position: relative; display: grid; align-items: center; gap: .5rem 1.25rem; padding: 1rem 1.5rem; }
 .rr-who { min-width: 0; overflow-wrap: anywhere; }
 .rec-name { font-weight: 700; font-size: 1.02rem; color: var(--navy); text-decoration: none; }
@@ -27,52 +26,79 @@
 .cell-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }      /* the heading says it; for screen readers */
 
 .rec-badges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
-.rec-source-sample { background: var(--warn-soft); color: var(--warn-ink); }
-.rec-source-upload { background: var(--ok-soft); color: var(--ok); }
 .rec-empty { text-align: center; }
 .rec-empty p { margin: .25rem 0; }
 
 .empty { padding-block: var(--s5); border-top: 1px solid var(--border); }
 .empty p { margin: 0 0 var(--s2); max-width: 65ch; }
 
-/* ---- Detail -------------------------------------------------------------- */
+/* ---- Candidate profile ----------------------------------------------------
+   Who it is, what they bring in the resume's own words, then the resume. Contact, tags and lists stand at the side,
+   and on wide screens the notes too, beside the resume they are about. */
 .rec-back { margin: 0 0 .9rem; overflow-wrap: anywhere; }
 .rec-back a { font-weight: 600; text-decoration: none; }
-.rec-profile { display: grid; gap: 1.25rem; }
-.rec-profile-head {
-  display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
-  margin: -1.25rem -1.5rem 0; padding: 1.25rem 1.5rem;
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: var(--tint-2);
-  border-bottom: 1px solid var(--border);
+.profile-head { margin-bottom: var(--s4); }
+.profile-head .profile-headline { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.jump { display: flex; flex-wrap: wrap; gap: 0 var(--s5); margin-bottom: var(--s4); font-size: var(--text-sm); }
+.jump a { display: inline-flex; align-items: center; min-height: var(--control-sm); font-weight: 600; overflow-wrap: anywhere; }
+.profile { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6) var(--s7); }
+.profile > * { min-width: 0; }
+.profile h2 { margin-top: 0; }
+.profile-side { display: grid; gap: var(--s5); align-content: start; }
+.profile-side > section + section, .side > section + section { padding-top: var(--s5); border-top: 1px solid var(--border); }
+.profile-resume, .profile-notes, .profile-end { padding-top: var(--s5); border-top: 1px solid var(--navy); }
+@media (min-width: 900px) {
+  .profile { grid-template-columns: minmax(0, 1fr) 17rem; grid-template-areas: "summary side" "resume resume" "notes notes" "end end"; }
+  .profile-summary { grid-area: summary; }
+  .profile-side { grid-area: side; }
+  .profile-resume { grid-area: resume; }
+  .profile-notes { grid-area: notes; }
+  .profile-end { grid-area: end; }
 }
-.rec-avatar {
-  display: grid; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: var(--radius); flex: none;
-  background: var(--navy); color: #fff;
+@media (min-width: 1360px) {
+  .profile { grid-template-columns: minmax(0, 1fr) 18rem; grid-template-areas: "summary side" "resume notes" "end end"; }
 }
-.rec-profile-title { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.rec-profile-title h1 { margin: 0; }
-.rec-headline { margin: .2rem 0 0; color: var(--muted); font-weight: 500; }
-.rec-profile h2 { margin-top: 0; }
-
-.rec-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .9rem 1.5rem; margin: 0; }
-.rec-facts dt { font-size: .74rem; font-weight: 700; color: var(--muted); }
-.rec-facts dd { margin: .15rem 0 0; overflow-wrap: anywhere; color: var(--text); }
-
-.rec-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; padding-top: .25rem; }
 .rec-delete .confirm-body { max-width: 26rem; }
 
-.rec-text-card { margin-top: 1rem; }
-.rec-text-card h2 { margin-top: 0; }
-.rec-text {
-  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
-  font: .9rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text);
-  background: var(--tint-2); padding: 1.1rem 1.25rem; border-radius: var(--radius-sm); border: 1px solid var(--border);
-}
-.rec-text mark { background: #FFE9A8; color: var(--text); border-radius: 3px; padding: 0 .1em; box-shadow: 0 0 0 1px rgba(69, 133, 147, .45); }
+/* A fact on each line: its name at the left, what the resume says beside it. */
+.facts, .contact-facts { margin: 0; }
+.facts > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--s1) var(--s5); padding-block: var(--s4); border-top: 1px solid var(--border); }
+.facts > div:last-child { border-bottom: 1px solid var(--border); }
+.facts dt, .contact-facts dt { font-size: var(--text-sm); font-weight: 600; color: var(--navy); }
+.facts dd, .contact-facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts dd > .hint { display: block; margin-top: var(--s2); }
+.facts-figure { display: block; margin-bottom: var(--s2); font-size: var(--text-xl); font-weight: 600; line-height: 1.2; color: var(--navy); font-variant-numeric: tabular-nums; }
+.facts-list, .plain-list, .side-links { list-style: none; margin: 0; padding: 0; }
+.facts-list li { max-width: 65ch; }
+.facts-list li + li { margin-top: var(--s1); }
+.facts + .hint { max-width: 65ch; margin: var(--s3) 0 0; }
+.contact-facts > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 var(--s3); padding-block: var(--s1); font-size: var(--text-sm); }
+@media (max-width: 600px) { .facts > div { grid-template-columns: minmax(0, 1fr); padding-block: var(--s3); } }
 
-/* ---- Resume: Document / Text tabs ---------------------------------------- */
-.rec-doc-card { margin-top: 1.25rem; }
+/* Two columns: the task, and what helps with it. One below the other when narrow, in the same order. */
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6) var(--s7); }
+.split > * { min-width: 0; }
+.split h2 { margin-top: 0; }
+.side { display: grid; gap: var(--s5); align-content: start; font-size: var(--text-sm); }
+.side p { margin: 0 0 var(--s2); }
+.side ul { overflow-wrap: anywhere; }
+.plain-list li { padding-block: var(--s1); }
+.side-links { margin-bottom: var(--s2); }
+.side-links a { display: flex; align-items: center; min-height: var(--control-sm); }
+.side-links a[aria-current] { font-weight: 600; color: var(--navy); }
+@media (min-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr) 18rem; } }
+
+/* ---- Resume: Document / Text tabs ----------------------------------------
+   The text is set for reading: the page's own type, a short line, the resume's headings as headings. Line breaks and
+   spaces are the file's own. */
+.rec-text { padding: var(--s5); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.rec-text-body { max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rec-text h3 { margin: var(--s5) 0 var(--s2); padding-top: var(--s3); border-top: 1px solid var(--border); font-size: var(--text-md); overflow-wrap: anywhere; }
+.rec-text > h3:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.rec-text mark { background: #FFE9A8; color: var(--text); padding: 0 .1em; box-shadow: 0 0 0 1px rgba(69, 133, 147, .45); }
+.jump-text { margin-bottom: var(--s3); }
+@media (max-width: 600px) { .rec-text { padding: var(--s4); } }
+
 .rec-doc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
 .rec-doc-head h2 { margin: 0; }
 .rec-tabs { display: inline-flex; gap: var(--s5); }
@@ -84,14 +110,13 @@
 }
 .rec-tab:hover { color: var(--navy); border-bottom-color: var(--border); }
 .rec-tab[aria-selected="true"] { color: var(--navy); border-bottom-color: var(--teal); }
-.rec-doc-reason { margin: 0 0 1rem; }
 .rec-doc-note { margin: 0 0 1rem; }
 .rec-panel + .rec-panel { margin-top: 1rem; }       /* no-JS: both panels stacked */
 .rec-panel[hidden] { display: none; }
 
 /* Viewer: full width, tall enough to read; pages scroll inside it. */
 .rec-viewer {
-  position: relative; width: 100%; height: clamp(560px, 80vh, 1100px);
+  position: relative; width: 100%; height: clamp(28rem, 85vh, 68rem);
   overflow: auto; border-radius: var(--radius); background: var(--tint);
   border: 1px solid var(--border); -webkit-overflow-scrolling: touch;
 }
@@ -137,6 +162,8 @@
 .list-new { max-width: 40rem; margin-bottom: var(--s6); }
 @media (max-width: 860px) { .manage { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .disclosure-body { padding: var(--s4); }
+  .manage > form, .list-new { grid-template-columns: minmax(0, 1fr); }       /* the whole width for the name */
+  .manage > form .btn, .list-new .btn { margin-top: 0; justify-self: start; }
   .find .rec-search-input { flex-basis: 8rem; min-width: 0; }
   .find .rec-search-input input { min-width: 0; padding-inline: 2.5rem var(--s2); font-size: 1rem; }
   .find .rec-search-row .btn { padding-inline: var(--s4); }
@@ -164,12 +191,11 @@
 .rec-tag-list { list-style: none; margin: 0 0 .75rem; padding: 0; }
 .rec-tag-list .rec-tag { display: inline-flex; align-items: center; gap: .25rem; }
 .rec-tag-list form { display: inline-flex; margin: 0; }
-.rec-tag-x { font: inherit; font-size: 1.15rem; line-height: 1; min-width: 28px; min-height: 28px; border: 0; border-radius: 2px; background: transparent; color: inherit; cursor: pointer; }
+.rec-tag-list .rec-tag { padding-block: 0; }
+.rec-tag-x { font: inherit; font-size: 1.15rem; line-height: 1; min-width: var(--control-sm); min-height: var(--control-sm); margin-right: calc(-1 * var(--s2)); border: 0; border-radius: 2px; background: transparent; color: inherit; cursor: pointer; }
 .rec-tag-x:hover, .rec-tag-x:focus-visible { background: rgba(255, 255, 255, .25); outline: 2px solid #fff; }
 .rec-tag-add { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
 .rec-tag-add .field { flex: 0 1 18rem; min-width: 0; }
-.rec-notes { margin-top: 1.25rem; }
-.rec-notes h2 { margin-top: 0; }
 .rec-notes .btn { margin-top: .6rem; }
 .rec-notes form.confirm-body { background: var(--tint); border-color: var(--border); }
 .rec-note-input { min-height: 5rem; box-sizing: border-box; }
@@ -202,7 +228,7 @@ html:has(.tray) { scroll-padding-top: 7rem; }
 .tray-x { flex: none; display: grid; place-items: center; align-self: stretch; width: 2.5rem; font-size: 1.25rem; line-height: 1; color: var(--navy); text-decoration: none; }
 .tray-x:hover { background: var(--navy); color: #fff; }
 .tray-x:focus-visible { outline-offset: -2px; }
-.tray-actions { display: flex; flex-direction: row-reverse; align-items: center; gap: var(--s4); }
+.tray-actions { display: flex; align-items: center; gap: var(--s4); }
 .tray-actions .btn:disabled { cursor: not-allowed; }
 .tray-clear { display: inline-flex; align-items: center; min-height: var(--control); font-size: var(--text-sm); font-weight: 600; }
 .tray-clear[hidden] { display: inline-flex; visibility: hidden; }        /* keeps its place */
@@ -215,12 +241,15 @@ html:has(.tray) { scroll-padding-top: 7rem; }
   .tray-hint { -webkit-line-clamp: 2; }
 }
 @media (max-width: 600px) {
-  /* "Deselect all" sits beside the count, so the line below it is wide enough for a name that didn't fit in. */
-  .tray { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s2); padding: var(--s2) 0; }
-  .tray-status { grid-area: 1 / 1 / 2 / 3; }
+  /* The hint has a line of its own below the buttons, so nothing that can be pressed lies over it. */
+  .tray { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--s3); padding: var(--s2) 0; }
+  .tray-status { grid-area: 1 / 1 / 2 / -1; }
+  .tray-status strong { font-size: var(--text-sm); line-height: var(--control); white-space: nowrap; }
+  .tray-hint { margin-block: var(--s1) var(--s2); }
   .tray-actions { display: contents; }
+  .tray-actions > * { align-self: start; z-index: 1; }
+  .tray-clear { grid-area: 1 / 2; font-size: var(--text-xs); }
   .tray-actions .btn { grid-area: 1 / 3; padding-inline: var(--s3); }
-  .tray-clear { grid-area: 1 / 2; align-self: start; z-index: 1; min-height: 2.25rem; margin-block: calc(-1 * var(--s2)) 0; font-size: var(--text-xs); }
   .tray-slots { gap: var(--s1); }
   /* The whole slot removes its candidate: the "x" alone is too narrow for a thumb. */
   .tray-slot { position: relative; }
@@ -228,7 +257,6 @@ html:has(.tray) { scroll-padding-top: 7rem; }
   .tray-x::after { content: ""; position: absolute; inset: -3px 0 0; }
   .tray-slot::before { position: absolute; top: 0; right: 0; width: 1.625rem; padding: 0; text-align: center; }
   .tray-name { padding-left: var(--s1); font-size: .75rem; }
-  .tray-status strong { white-space: nowrap; }
 }
 /* A phone on its side: the list needs the height more. */
 @media (max-height: 480px) { .tray { position: static; } html:has(.tray) { scroll-padding-top: var(--s4); } }
@@ -266,12 +294,14 @@ html:has(.tray) { scroll-padding-top: 7rem; }
 }
 
 /* ---- Shortlist overview ---------------------------------------------------- */
-.rec-shortlists.list-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--navy); }
-.list-row, .list-cols { display: grid; grid-template-columns: minmax(0, 1fr) 8rem 6rem; gap: var(--s1) var(--s5); align-items: center; }
+.list-row, .list-cols { display: grid; grid-template-columns: minmax(0, 1fr) 10rem 6rem; gap: var(--s1) var(--s5); align-items: center; }
 .list-row { position: relative; padding-block: var(--s4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); font-variant-numeric: tabular-nums; transition: background-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
 .list-row .rec-name { font-size: var(--text-lg); }
 .list-row:hover { background: var(--tint-2); box-shadow: var(--shadow-lift); }
 .list-row .stretched:focus-visible::after { outline-offset: -2px; }
+.list-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--navy); }
+.list-preview { max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.list-action { position: relative; z-index: 1; justify-self: end; }
 @media (max-width: 600px) {
   .list-cols { display: none; }
   .list-row { grid-template-columns: auto minmax(0, 1fr); }
@@ -284,11 +314,7 @@ html:has(.tray) { scroll-padding-top: 7rem; }
 .rec-row-remove { font: inherit; font-size: var(--text-sm); min-height: var(--control-sm); padding: 0; border: 0; background: none; color: var(--teal-ink); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .rec-row-remove:hover { color: var(--danger); }
 .rec-row-remove:focus-visible { outline: 2px solid var(--teal-ink); outline-offset: 2px; border-radius: 6px; }
-.rec-shortlists { margin-top: 1.25rem; }
-.rec-shortlists .resume-row { grid-template-columns: 1fr auto; overflow-wrap: anywhere; }
 .rec-long { overflow-wrap: anywhere; }
-.rec-shortlist-actions { margin-bottom: 1.25rem; }
-.rec-plain { background: var(--tint); border-color: var(--border); }
 .rec-tag-list .rec-tag > a { color: inherit; }
 a.rec-tag-x { display: inline-grid; place-items: center; text-decoration: none; }
 .rec-tag-add select { width: 100%; }

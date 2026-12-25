@@ -247,7 +247,8 @@ _MAX_YEARS = 60  # anything above this is surely a parsing mistake
 # Section headings, to tell jobs from school. Only date ranges in an employment
 # section (or in a resume with no headings, outside any school line) count.
 _EMPLOYMENT_HEADING = re.compile(
-    r"^(?:(?:professional|relevant|work|employment|career|industry)\s+)?"
+    r"^(?:(?:professional|relevant|work|employment|career|industry|clinical|nursing|medical|teaching|legal|culinary|"
+    r"hospitality|retail|sales|trade|construction|site|field|management|military)\s+)?"
     r"(?:experience|history|background|employment)(?:\s+(?:history|summary))?$"
     r"|^(?:work|employment|career)\s+history$|^experience$|^professional\s+(?:experience|background)$", re.I)
 _OTHER_HEADING = re.compile(
@@ -259,6 +260,10 @@ _SCHOOL_WORDS = re.compile(
     r"\b(?:universit\w*|college|school|institute|academy|bachelor\w*|master\w*|ph\.?d|doctorate|"
     r"b\.?s\.?c?|b\.?a\.?|m\.?s\.?c?|m\.?b\.?a|diploma|degree|gpa|graduat\w*|undergraduate|"
     r"coursework|major(?:ed)?\s+in|minor\s+in|dean'?s\s+list|cum\s+laude|student)\b", re.I)
+
+# A school is also a place to work: "Teacher of Mathematics, Moorcroft Academy, 2017 to present".
+_SCHOOL_JOB = re.compile(r"^(?!.*\b(?:student|undergraduate|trainee|intern)\b).*\b(?:teacher|head\s+teacher|head\s+of|headmaster|headmistress|"
+                         r"principal|professor|lecturer|librarian|nurse|counsell?or|caretaker|registrar|bursar)\b", re.I)
 
 
 def _heading_kind(line: str) -> str:
@@ -276,7 +281,7 @@ _EDUCATION_HEADING = re.compile(
     r"^(?:education\w*|academics?|academic\s+(?:background|history|qualifications?)|degrees?)"
     r"(?:\s+(?:background|history|qualifications?|and\s+\w+|\w*training|certifications?))?$", re.I)
 _EDUCATION_INLINE = re.compile(r"^\s*education\s*[:\-–]\s*(\S.*)$", re.I)
-_EDUCATION_LINES, _EDUCATION_LINE_CHARS = 8, 200
+_EDUCATION_LINES, _EDUCATION_LINE_CHARS = 8, 200         # also the limits of the other excerpts
 # "Skills: Python" starts another section, but these labels are normal inside an education section.
 _ACADEMIC_LABEL = re.compile(r"^(?:academic\w*|qualifications?|degrees?|courses?|coursework|awards?|honou?rs)$", re.I)
 # Section names _heading_kind doesn't know, by their last word: "Key Achievements", "Core Competencies".
@@ -290,7 +295,7 @@ def _ends_education(line: str) -> bool:
     head, *rest = re.split(r"\s*:\s*|\s+[-–—]\s+", line, maxsplit=1)
     if rest and rest[0] and _ACADEMIC_LABEL.match(head):
         return False
-    return bool(_heading_kind(head) or _NEXT_SECTION.match(head))
+    return bool(_heading_kind(head) or _NEXT_SECTION.match(head) or section_of(line) not in ("", "education"))
 
 
 def find_education(text: str) -> List[str]:
@@ -316,6 +321,97 @@ def find_education(text: str) -> List[str]:
                 return found + ["…"]
             found.append(line if len(line) <= _EDUCATION_LINE_CHARS else line[:_EDUCATION_LINE_CHARS] + "…")
     return found
+
+
+# Headings of any profession's resume, by what follows them. For showing a resume, not for reading fields: a wrong guess
+# here only puts a line in bold or in an excerpt that is called approximate.
+_SECTIONS = [(kind, re.compile(rf"^(?:{pattern})$", re.I)) for kind, pattern in (
+    ("summary", r"(?:[a-z]+ ){0,2}(?:summary|profile|objective|statement|overview)|about(?: me)?"),
+    ("other", r"(?:volunteer\w*|voluntary|community|research|project|personal|life)(?: [a-z]+)? (?:experience|work)"),
+    ("experience", r"(?:[a-z]+ ){0,3}(?:experience|employment|(?:work|employment|career|job|professional) (?:history|background|record))"
+                   r"|career|employment|positions held|appointments"),
+    ("education", r"(?:[a-z]+ )?education(?: [a-z]+){0,3}|academic (?:background|history|record|qualifications?)|qualifications?|degrees?"),
+    ("credentials", r"(?:[a-z]+ ){0,2}(?:certifications?|certificates?|licen[sc]es?|licensure|registrations?|credentials|accreditations?|"
+                    r"admissions?|tickets)(?: (?:and )?[a-z]+){0,2}|qualifications? and (?:certificat\w+|licen[sc]es?|tickets)"),
+    ("skills", r"(?:[a-z]+ ){0,3}(?:skills|competenc(?:y|ies)|strengths|expertise|proficiencies)(?: and [a-z]+)?|technologies|tools"),
+    ("other", r"(?:[a-z]+ ){0,2}(?:projects|achievements|accomplishments|memberships|affiliations|publications|awards|training|courses|"
+              r"interests|activities|responsibilities|matters|committees|highlights)(?: and [a-z]+)?|hono(?:u)?rs(?: and awards)?|languages|"
+              r"referees|references|hobbies(?: and interests)?|volunteer(?:ing)?|pro bono|additional information|military service"))]
+_BULLET = re.compile(r"^[-–—*•·▪◦‣●○■□➢✓]\s")
+
+
+def section_of(line: str) -> str:
+    """The kind of section this line is the heading of, or "". A heading stands alone, starts with a capital and is short."""
+    line = line.strip()
+    if not line or len(line) > 60 or line[0].islower() or line[-1] in ".,;" or _BULLET.match(line):
+        return ""
+    words = " ".join(re.sub(r"[^A-Za-z ]", " ", re.sub(r"[&/+]", " and ", line)).split())
+    return next((kind for kind, pattern in _SECTIONS if pattern.match(words)), "") if len(words.split()) <= 6 else ""
+
+
+def unwrap(text: str) -> str:
+    """The text with sentences that a file broke at the edge of its page in one piece again: a line that starts in lower
+    case after a long one goes on from it. Other line breaks stay."""
+    lines: List[str] = []
+    last = 0                                                    # how long the line above was in the file
+    for line in text.split("\n"):
+        if last >= 60 and line[:1].islower():
+            lines[-1] += " " + line
+        else:
+            lines.append(line)
+        last = len(line)
+    return "\n".join(lines)
+
+
+def resume_sections(text: str) -> List[Tuple[str, str, List[str]]]:
+    """The resume's lines, all of them and as written, as (kind, heading, lines) in order. What comes before the first
+    heading has the kind and heading ""."""
+    sections: List[Tuple[str, str, List[str]]] = [("", "", [])]
+    for line in unwrap(text).split("\n"):
+        kind = section_of(line)
+        if kind:
+            sections.append((kind, line, []))
+        else:
+            sections[-1][2].append(line)
+    return sections
+
+
+def section_lines(sections, kind: str) -> List[str]:
+    """What the sections of this kind say, as written but without blank lines and bullets; long ones end with "…"."""
+    lines = [_BULLET.sub("", line.strip()) for k, _, body in sections if k == kind for line in body if line.strip()]
+    return [line[:_EDUCATION_LINE_CHARS] + "…" * (len(line) > _EDUCATION_LINE_CHARS) for line in lines[:_EDUCATION_LINES]] \
+        + ["…"] * (len(lines) > _EDUCATION_LINES)
+
+
+def find_roles(sections) -> List[str]:
+    """The positions in the experience sections, in the resume's own words: each line with a period ("2018 - present") and,
+    where that line doesn't name the job, the lines beside it that do. Nothing is interpreted.
+
+    shortcut: goes by the usual places of title, employer and dates, so an unusual layout can miss one or add a line.
+    Callers must present this as approximate; stored positions would replace it."""
+    lines = [line.strip() for kind, _, body in sections if kind == "experience" for line in body if line.strip()]
+
+    def beside(i: int) -> bool:
+        """Is line i there, and could it be the title or the employer?"""
+        line = lines[i] if 0 <= i < len(lines) else ""
+        return bool(line and len(line) <= 80 and line[0].isupper() and line[-1] not in ".:;" and not _BULLET.match(line)
+                    and not _RANGE_RE.search(line))
+    roles = []
+    for i, line in enumerate(lines):
+        dates = None if len(line) > 160 or _BULLET.match(line) else _RANGE_RE.search(line)
+        if not dates:
+            continue
+        rest, entry = line[:dates.start()] + line[dates.end():], [line]
+        if len(re.findall(r"[^\W\d_]{2,}", rest)) < 2:                      # the dates stand alone
+            before = [j for j in (i - 2, i - 1) if beside(j) and (j == i - 1 or beside(i - 1))]
+            entry = [lines[j] for j in before] + entry if before else entry + [lines[i + 1]] * beside(i + 1)
+        elif not _TITLE_WORDS.search(rest):
+            for j in (i - 1, i + 1):
+                if beside(j) and _TITLE_WORDS.search(lines[j]):
+                    entry.insert(0, lines[j])
+                    break
+        roles.append(", ".join(part.strip(" ,|·-–—") for part in entry))
+    return roles
 
 
 def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
@@ -349,7 +445,8 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
             continue                                 # education, projects, skills, ...
         found = _RANGE_RE.findall(line)
         # Once per line, not per range: one line can hold thousands of ranges.
-        if not found or _SCHOOL_WORDS.search(line if section == "work" else " ".join(lines[max(0, i - 1):i + 2])):
+        if not found or _SCHOOL_WORDS.search(line if section == "work" else " ".join(lines[max(0, i - 1):i + 2])) \
+                and not (section == "work" and _SCHOOL_JOB.search(line)):
             continue
         for start, end in found:
             start_year = int(start)
@@ -404,7 +501,11 @@ _TITLE_WORDS = re.compile(
     r"manager|director|consultant|specialist|administrator|lead|officer|"
     r"coordinator|accountant|recruiter|executive|associate|technician|"
     r"strategist|marketer|writer|editor|owner|founder|head|vp|president|"
-    r"intern|assistant|representative|advisor|nurse|teacher|attorney)s?\b",
+    r"intern|assistant|representative|advisor|nurse|teacher|attorney|counsel|lawyer|solicitor|paralegal|clerk|chef|cook|"
+    r"baker|server|bartender|electrician|plumber|carpenter|joiner|welder|mechanic|machinist|operator|driver|dispatcher|"
+    r"supervisor|foreman|surveyor|inspector|therapist|pharmacist|physician|doctor|paramedic|dentist|veterinarian|caregiver|"
+    r"carer|professor|lecturer|instructor|tutor|principal|librarian|counsell?or|social\s+worker|firefighter|guard|"
+    r"receptionist|secretary|bookkeeper|auditor|buyer|planner|cashier|agent|broker|journalist|photographer|translator)s?\b",
     re.IGNORECASE)
 _SKIP_LINE = re.compile(r"@|https?://|www\.|resume|curriculum vitae|\d{3}", re.IGNORECASE)
 
@@ -416,7 +517,7 @@ def find_headline(text: str, name: str = "") -> str:
     for line in lines:
         if name and line.lower() == name.strip().lower():
             continue
-        if _SKIP_LINE.search(line) or len(line) > 60 or len(line.split()) > 8:
+        if _SKIP_LINE.search(line) or len(line) > 60 or len(line.split()) > 8 or section_of(line):
             continue
         if _TITLE_WORDS.search(line):
             return line

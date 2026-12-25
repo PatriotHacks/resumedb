@@ -29,8 +29,8 @@
     {% for _ in range(max_compare - picked|length) %}<li class="tray-empty" aria-hidden="true"></li>{% endfor %}
   </ol>
   <div class="tray-actions">
-    <button class="btn" type="submit">Compare</button>
     <a class="tray-clear" href="{{ url_for(here[0], **dict(here[1], compare=None)) }}" {% if not picked %}hidden{% endif %}>Deselect all</a>
+    <button class="btn" type="submit">Compare</button>
   </div>
   <template>{{ slot() }}</template>
   <noscript><p class="muted hint">Without JavaScript, ticks count once you press Compare, in page order.</p></noscript>
@@ -38,12 +38,12 @@
 {% endmacro %}
 
 {# `excerpts`: for a search, why a resume was found if its row doesn't show it. `shortlist`: the list these rows can be removed from. #}
-{% macro resume_rows(resumes, resume_tags, top_skills, link_args={}, picked=[], shortlist=None, excerpts={}) %}
+{% macro resume_rows(resumes, resume_tags, skills, top_skills, link_args={}, picked=[], shortlist=None, excerpts={}) %}
 <div class="rec-cols{% if shortlist %} has-remove{% endif %}" aria-hidden="true">
   <span>Compare</span><span>Candidate</span><span>Top skills</span><span>Location</span><span>Experience</span><span>Uploaded</span>
 </div>
 <ul class="pick-list{% if shortlist %} has-remove{% endif %}">
-  {% for r in resumes %}
+  {% for r in resumes %}{% set own = skills[r.id] %}
   <li class="resume-row">
     <label class="rr-pick"><input type="checkbox" form="compare-form" name="compare" value="{{ r.id }}" {% if r.id in picked %}checked{% endif %}
       autocomplete="off" aria-label="Compare {{ r.candidate_name }}"></label>
@@ -55,10 +55,10 @@
     </div>
     <div class="rr-skills">
       <span class="visually-hidden">Top skills</span>
-      {{ r.skills[:top_skills]|join(", ") or "—" }}{% if r.skills|length > top_skills %} <span class="muted">+{{ r.skills|length - top_skills }}</span>{% endif %}
+      {{ own[:top_skills]|join(", ") or "—" }}{% if own|length > top_skills %} <span class="muted">+{{ own|length - top_skills }}</span>{% endif %}
     </div>
     <div class="rr-facts">
-      <div><span class="visually-hidden">Location</span> {{ r.location or "—" }}</div>
+      <div><span class="visually-hidden">Location</span> {{ r.location|place or "—" }}</div>
       <div><span class="cell-label">Experience</span> {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}—{% endif %}</div>
       <div><span class="cell-label">Uploaded</span> {{ r.uploaded_at[:10] }}{% if r.source == "sample" %} <span class="rr-sample muted">Sample</span>{% endif %}</div>
     </div>

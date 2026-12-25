@@ -23,6 +23,8 @@ from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
 from app.data.models import Resume, StoredFile  # noqa: E402
+from app.services.resume_fields import extract_fields  # noqa: E402
+from tests.cross_industry import JOBS, RESUMES  # noqa: E402
 from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
@@ -459,6 +461,72 @@ def main():
         follow(ppg, "#compare-form button")
         check(sorted(picks(ppg)) == ["fx001", "fx004", "fx055"], "without JavaScript the ticks are compared too")
         check(not errors, f"no console errors in the comparison workflow {errors[:2]}")
+        # Phase 9A.4: nothing that removes candidates lies over words, and names have room to be typed on a phone.
+        for w in (320, 360, 390, 480, 600, 601, 820, 1000, 1280):
+            npg.set_viewport_size({"width": w, "height": 700})
+            npg.goto(start + "&" + "&".join(f"compare=fx00{i}" for i in range(4)))
+            npg.evaluate("document.querySelector('[data-hint]').textContent = '4 is the most. Remove one to add Rukmini Balasubramanian-Thorne.'")
+            wrong = npg.evaluate("""() => { const box = e => e.getBoundingClientRect(), clear = document.querySelector(".tray-clear"), words = document.createRange(), out = [];
+              for (const e of [document.querySelector(".tray-status strong"), document.querySelector("[data-hint]")]) { words.selectNodeContents(e);
+                for (const r of words.getClientRects()) for (const c of document.querySelectorAll(".tray-clear, .tray .btn, .tray-x")) { const b = box(c);
+                  if (r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1) out.push(e.className + " under " + c.className); } }
+              const c = box(clear), b = box(document.querySelector(".tray .btn")), h = document.querySelector("[data-hint]");
+              if (c.height < 44 || b.height < 44) out.push("small"); if (c.right > b.left - 8 || words.selectNodeContents(document.querySelector(".tray-status strong")) || words.getBoundingClientRect().right > c.left - 8) out.push("no gap"); if (h.scrollHeight > h.clientHeight + 1) out.push("cut");
+              return out; }""")
+            check(not wrong, f"{w} px: the tray's buttons are 44 px high and lie over no words {wrong}")
+        npg.set_viewport_size({"width": 320, "height": 700})
+        npg.goto(f"{base}/recruiter/shortlists/{origin.id}")
+        npg.click("summary:has-text('Rename')")
+        field = npg.locator(".manage input[name=name]").bounding_box()["width"]
+        check(field >= 200, f"a shortlist's name has room at 320 px ({field:.0f} px)")
+
+        # Profiles from other lines of work: order, readable text, the phone's choice, and the file fetched only when it is looked at.
+        people = {}
+        for file, (name, email, body) in RESUMES.items():
+            fields = extract_fields(body, name=name)
+            people[file] = store.add_resume(Resume(name, body, email=email, headline=fields.headline, location=fields.location, skills=fields.skills,
+                                                   years_experience=fields.years_experience), StoredFile("cv.pdf", "application/pdf", make_pdf(body)))
+        faults = []
+        for w in (320, 390, 820, 1280, 1440):
+            wctx = browser.new_context(viewport={"width": w, "height": 800})
+            switch_role(wctx, base, "recruiter")
+            tab = wctx.new_page()
+            tab.on("pageerror", lambda e: faults.append(str(e)))
+            fetched = []
+            tab.on("request", lambda r: r.url.endswith("/file") and fetched.append(r.url))
+            for file in ("nurse.pdf", "teacher.docx"):
+                tab.goto(f"{base}/recruiter/resumes/{people[file].id}?q=care")
+                phone = w <= 600
+                if tab.locator("#tab-text").get_attribute("aria-selected") != str(phone).lower() or phone == bool(fetched):
+                    faults.append(f"{w} {file}: first tab, file fetched {fetched}")
+                tab.click("#tab-doc")
+                tab.locator(".rec-page").first.wait_for()
+                tab.click("#tab-text")
+                fetched.clear()
+                line = tab.evaluate("Math.max(...[...document.querySelectorAll('.rec-text-body')].map(e => e.clientWidth / parseFloat(getComputedStyle(e).fontSize)))")
+                order = tab.evaluate("['qualifications', 'contact', 'resume', 'notes'].map(i => document.getElementById(i)).every((e, i, a) => !i || a[i - 1].compareDocumentPosition(e) & 4)")
+                if tab.locator(".rec-text h3").count() < 5 or not tab.locator(".rec-text mark").count() or line > 45 or not order or tab.evaluate("document.documentElement.scrollWidth") > w:
+                    faults.append(f"{w} {file}: text {line}")
+            wctx.close()
+        check(not faults, f"profiles of a nurse and a teacher read well and fit at 320 to 1440 px; phones start with the text {faults[:3]}")
+
+        # Results: what is missing first, the form out of the way, profiles in a new tab, and the same without scripts.
+        faults = []
+        for title, tab in (("Finance manager", pg), ("ICU charge nurse", npg), ("Finance manager", ppg)):
+            tab.goto(base + "/recruiter/match/")
+            tab.fill("#job_text", JOBS[title])
+            with tab.expect_navigation():
+                tab.click("text=Find top candidates")
+            card = tab.locator(".match-card").nth(1)
+            groups = card.locator(".reasons-title").all_inner_texts()
+            if tab.locator("#job_text").is_visible() or groups != [g for g in ("Missing", "Partly met", "Met") if g in groups] or card.locator("h3 a").get_attribute("target") != "_blank":
+                faults.append(f"{title}: {groups}")
+            tab.click("summary:has-text('Change the job description')")
+            if not tab.input_value("#job_text").strip().startswith(JOBS[title].strip()[:20]) or tab.evaluate("document.documentElement.scrollWidth > innerWidth"):
+                faults.append(f"{title}: form")
+        check(not faults and not errors, f"results put the candidates first and the job description one press away, also without JavaScript {faults} {errors[:2]}")
+        for r in people.values():
+            store.delete_resume(r.id)
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")
         npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")

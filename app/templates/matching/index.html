@@ -1,190 +1,164 @@
 {% extends "base.html" %}
-{% from "matching/_parts.html" import match_card, section_nav with context %}
+{% from "matching/_parts.html" import criteria_list, match_card, section_nav, writing_tips with context %}
+{% from "matching/_builtin.html" import builtin_criteria_note, builtin_method, builtin_warnings %}
 {% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
 {% endblock %}
 
+{% macro job_form(button) %}
+<form class="stack match-form" data-busy-submit method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">{{ csrf_field() }}
+  {% if job %}
+  <input type="hidden" name="job" value="{{ job.id }}">
+  <p class="match-job">Using the saved job <a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>. Changes made here are not saved to it.</p>
+  {% endif %}
+  <div class="field">
+    <label for="job_text">Job description</label>
+    {% if error %}<p class="field-error" id="job-error" role="alert">{{ error }}</p>{% endif %}
+    <textarea id="job_text" name="job_text" rows="16" {% if error %}aria-invalid="true" aria-describedby="job-error"{% endif %}
+              placeholder="e.g. Finance manager. Required: 5+ years of experience, bachelor's degree, budgeting, CPA. Preferred: Power BI…">{{ job_text }}</textarea>
+  </div>
+  <div class="field">
+    <label for="job_file">Or upload a file <span class="muted">(PDF, Word .docx or .txt)</span></label>
+    <input class="match-file" type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt" aria-describedby="file-hint">
+    <span class="muted hint" id="file-hint">If there is text above as well, both are used together.</span>
+  </div>
+  <div><button class="btn" type="submit">{{ button }}</button></div>
+  <p class="match-busy muted" data-busy-status role="status" hidden>Matching… this can take up to a minute. Please keep this page open.</p>
+</form>
+{% endmacro %}
+
 {% block content %}
+{% if not report %}
 <div class="page-head">
   <div>
     <span class="eyebrow">Recruiter</span>
     <h1>Job match</h1>
-    <p class="muted">Paste or upload a job description to find the best-matching candidates in the library.
-    Candidates are scored only on the job's requirements; names, contact details and addresses are removed before scoring.</p>
+    <p class="muted">Ranks the candidates in the library for one job, and shows the evidence for each requirement. Names, contact details and addresses are removed before scoring, as far as they are recognised.</p>
   </div>
 </div>
+{{ section_nav("match") }}
+<div class="split">
+  <div>{{ job_form("Find top candidates") }}</div>
+  <div class="side">
+    {{ writing_tips() }}
+    <section aria-labelledby="saved-heading">
+      <h2 id="saved-heading">Start from a saved job</h2>
+      {% if recent_jobs %}
+      <ul class="side-links">{% for j in recent_jobs %}<li><a href="{{ url_for('matching.index', job=j.id) }}" {% if job and job.id == j.id %}aria-current="true"{% endif %}>{{ j.title }}</a></li>{% endfor %}</ul>
+      <p><a href="{{ url_for('matching.jobs') }}">All saved jobs</a></p>
+      {% else %}<p class="muted">Matching a job more than once? <a href="{{ url_for('matching.job_new') }}">Save it</a>, and start from it next time.</p>{% endif %}
+    </section>
+  </div>
+</div>
+{% else %}
 
+{% set builtin = report.engine_id == "builtin" %}
+{% set role = job.title if job else (report.requirements.title if report.requirements else "") %}
+{% set criteria = report.scored_requirements or report.engine_criteria %}
+{% set tiers = report.tiers or [{"key": "", "title": "", "explanation": "", "matches": report.matches, "start": 1}] %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Job match · Results</span>
+    <h1 class="rec-long">{{ role or "Best candidates" }}</h1>
+    <p class="muted">{{ report.matches|length }} best {{ "candidate" if report.matches|length == 1 else "candidates" }} of {{ report.candidates_considered }} resume{{ "" if report.candidates_considered == 1 else "s" }} searched · {{ report.engine_label if not builtin else "AI-assisted" if report.mode == "ai" else "Rule-based" }}</p>
+  </div>
+</div>
 {{ section_nav("match") }}
 
-<form class="card card-tint stack match-form" data-busy-submit method="post" enctype="multipart/form-data" action="{{ url_for('matching.index') }}">{{ csrf_field() }}
-  {% if job %}
-  <input type="hidden" name="job" value="{{ job.id }}">
-  <p class="match-job">Using the saved job <a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>. Changes made here are not saved to it.</p>
-  {% else %}<p class="muted match-job">Matching a job more than once? Start from a <a href="{{ url_for('matching.jobs') }}">saved job</a>.</p>{% endif %}
-  <div class="field">
-    <label for="job_text">Job description</label>
-    {% if error %}<p class="field-error" id="job-error" role="alert">{{ error }}</p>{% endif %}
-    <textarea id="job_text" name="job_text" rows="10" {% if error %}aria-invalid="true" aria-describedby="job-error"{% endif %}
-              placeholder="e.g. Senior Python backend engineer. Must have: Django, PostgreSQL, AWS. 5+ years of experience. Nice to have: Kubernetes.">{{ job_text }}</textarea>
-  </div>
-  <div class="field">
-    <label for="job_file">…or upload a file <span class="muted">(PDF, Word .docx or .txt)</span></label>
-    <input class="match-file" type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt">
-  </div>
-  <div class="form-actions"><button class="btn" type="submit">Find top candidates</button></div>
-  <p class="match-busy muted" data-busy-status role="status" hidden>Matching… this can take up to a minute when AI is on. Please keep this page open.</p>
+{% if save_token %}
+<form class="match-save" method="post" action="{{ url_for('matching.history_save') }}">{{ csrf_field() }}
+  <input type="hidden" name="result" value="{{ save_token }}">
+  <p id="save-hint"><strong>Current result, not saved.</strong> Saving keeps a copy that every recruiter and admin can see and delete.
+    {% if not builtin or report.mode == "ai" %}The written explanations are not kept, only which requirements were met.{% endif %}
+    {% if report.matches %}Profiles open in a new tab, so the result stays here.{% endif %}</p>
+  <button class="btn" type="submit" aria-describedby="save-hint">Save this result</button>
 </form>
+{% endif %}
+<details class="disclosure">
+  <summary>Change the job description</summary>
+  <div class="disclosure-body">{{ job_form("Find top candidates") }}</div>
+</details>
 
-{% if report %}
-<section class="match-results" aria-labelledby="results-heading">
-  <h2 id="results-heading">
-    Results
-    {% if report.engine_id != "builtin" %}
-      <span class="badge match-badge-ai">{{ report.engine_label }}</span>
-    {% elif report.mode == "ai" %}
-      <span class="badge match-badge-ai">AI-assisted</span>
-    {% else %}
-      <span class="badge">Rule-based</span>
-    {% endif %}
-  </h2>
+{# What changes how the results should be read. How they were made, if nothing went wrong, is at the side. #}
+{% if report.engine_error %}
+<div class="match-engine match-engine-fallback" role="alert">
+  <strong>{{ report.engine_error.engine }} could not be used: the built-in matcher was used instead</strong>
+  <p>Why: {{ report.engine_error.message }}.</p>
+  <p class="muted">Reason code: {{ report.engine_error.code }}</p>
+</div>
+{% endif %}
+{% if builtin %}{{ builtin_warnings(report) }}{% endif %}
+{% for note in report.engine_notes %}<div class="flash flash-info" role="status">{{ note }}</div>{% endfor %}
+{% if report.job_withheld %}<div class="flash flash-info" role="status"><strong>The job description was not sent anywhere.</strong>
+  It still looked like it contained personal details after contact details were removed, so no matching engine or AI saw it. Every candidate was scored by the built-in rules on this computer.</div>{% endif %}
+{% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="alert">{{ report.warning }}</div>{% endif %}
 
-  {% if save_token %}
-  <form class="card match-save" method="post" action="{{ url_for('matching.history_save') }}">{{ csrf_field() }}
-    <input type="hidden" name="result" value="{{ save_token }}">
-    <p id="save-hint"><strong>Current result, not saved.</strong> Saving keeps a copy that every recruiter and admin can see and delete.
-      {% if report.engine_id != "builtin" or report.mode == "ai" %}The written explanations are not kept, only which requirements were met.{% endif %}</p>
-    <button class="btn btn-secondary" type="submit" aria-describedby="save-hint">Save this result</button>
-  </form>
-  {% endif %}
-
-  {# Which engine produced these results. A replacement engine gets its own panel; the built-in
-     matcher keeps its AI/rules explanation (and why AI wasn't used, if it wasn't). #}
-  {% if report.engine_error %}
-  <div class="match-engine match-engine-fallback" role="alert">
-    <strong>{{ report.engine_error.engine }} could not be used: the built-in matcher was used instead</strong>
-    <p>Why: {{ report.engine_error.message }}.</p>
-    <p class="match-small muted">Reason code: {{ report.engine_error.code }}</p>
+<div class="split">
+<section aria-labelledby="results-heading">
+  <div class="result-bar">
+    <h2 id="results-heading">Ranked candidates</h2>
+    {% if report.matches|length > 1 %}<a href="{{ url_for('recruiter.compare', compare=report.matches[:max_compare]|map(attribute='resume_id')|list) }}" target="_blank" rel="noopener">Compare {{ "both" if report.matches|length == 2 else "the first " ~ [report.matches|length, max_compare]|min }} side by side<span class="visually-hidden"> (new tab)</span></a>{% endif %}
   </div>
-  {% endif %}
-  {% if report.engine_id != "builtin" %}
-  <div class="match-engine match-engine-ai" role="status">
-    <strong>Matched with {{ report.engine_label }}</strong> <span class="muted">(version {{ report.engine_version }})</span>
-    {% if report.engine_summary %}<p>{{ report.engine_summary }}</p>{% endif %}
-    {% if report.withheld %}<p class="match-small">{{ report.withheld }} resume{{ "" if report.withheld == 1 else "s" }} {{ "was" if report.withheld == 1 else "were" }} not sent to the engine (instruction-like text, or personal details the privacy check could not remove) and {{ "is" if report.withheld == 1 else "are" }} listed separately.</p>{% endif %}
-    {% if report.ranking_note %}<p class="match-small">{{ report.ranking_note }}</p>{% endif %}
-  </div>
-  {% for note in report.engine_notes %}<div class="flash flash-info" role="status">{{ note }}</div>{% endfor %}
-  {% elif report.mode == "ai" %}
-  <div class="match-engine match-engine-ai" role="status">
-    <strong>{{ "Matched with AI" if not report.rules_only else "Partly matched with AI" }}</strong> <span class="muted">({{ report.model }})</span>
-    <p>{{ report.notice }}</p>
-    {% if report.flagged %}<p class="match-small">{{ report.flagged }} resume{{ "" if report.flagged == 1 else "s" }} {{ "was" if report.flagged == 1 else "were" }} not sent to the AI (instruction-like text, or personal details the privacy check could not remove) and {{ "is" if report.flagged == 1 else "are" }} listed separately.</p>{% endif %}
-  </div>
-  {% elif report.fallback_code in ("no_key", "ai_disabled", "fallback_no_ai") %}
-  <div class="match-engine match-engine-rules" role="status">
-    <strong>Rule-based matching</strong>
-    <p>AI matching is off because {{ report.fallback_reason }}. {{ report.fallback_hint }}</p>
-  </div>
-  {% elif report.fallback_code %}
-  <div class="match-engine match-engine-fallback" role="alert">
-    <strong>AI matching unavailable: rule-based matching was used instead</strong>
-    <p>Why: {{ report.fallback_reason }}.{% if report.fallback_hint %} {{ report.fallback_hint }}{% endif %}</p>
-    {% if report.fallback_stage == "assessment" and report.requirements_source == "ai" %}<p class="match-small">The AI had already read the job description, but rating the candidates failed, so every score below comes from the rules.</p>{% endif %}
-    <p class="match-small muted">Reason code: {{ report.fallback_code }}</p>
-  </div>
-  {% else %}
-  <div class="match-engine match-engine-rules" role="status"><strong>Rule-based matching</strong></div>
-  {% endif %}
-  {% if report.engine_id == "builtin" and report.no_requirements %}<div class="flash flash-info" role="status"><strong>No scoreable requirements were found.</strong>
-    None of this text could be read as skills, years of experience, a degree or certifications{% if report.mode != "ai" %} (rule-based matching reads only those){% endif %},
-    so {% if report.scored_requirements %}results are based on the role title only{% else %}no candidates were scored{% endif %}.
-    Add the requirements as a list, for example "Must have: Python, Docker. 3+ years."</div>{% endif %}
-  {% if report.job_withheld %}<div class="flash flash-info" role="status"><strong>The job description was not sent anywhere.</strong>
-    It still looked like it contained personal details after contact details were removed, so no matching engine or AI saw it. Every candidate was scored by the built-in rules on this computer.</div>
-  {% elif report.job_redacted %}<p class="muted match-small">Contact details in the job description (such as emails, phone numbers or addresses) were removed before matching.</p>{% endif %}
-  {% if report.warning and not report.fallback_code %}<div class="flash flash-error" role="alert">{{ report.warning }}</div>{% endif %}
-  {% if report.engine_id == "builtin" and report.mode != "ai" and report.notice and not report.fallback_code %}<p class="muted">{{ report.notice }}</p>{% endif %}
-  {% if report.engine_id == "builtin" and report.mode != "ai" and report.requirements and (report.requirements.other or report.requirements.other_nice) %}<p class="muted match-small">Free-text requirements are listed but not scored without AI.</p>{% endif %}
-
-  {% set req = report.requirements %}
-  {% if not req and report.engine_criteria %}
-  <details class="card match-reqs" open>
-    <summary><strong>What was scored</strong> <span class="muted">(listed by {{ report.engine_label }})</span></summary>
-    <ul class="match-criteria">
-      {% for c in report.engine_criteria %}<li>{{ c.label }}{% if c.importance %} <span class="badge {{ '' if c.importance == 'must' else 'match-badge-nice' }}">{{ 'required' if c.importance == 'must' else 'preferred' }}</span>{% endif %}{% if c.weight is not none %} <span class="muted">weight {{ c.weight|weight }}</span>{% endif %}</li>{% endfor %}
-    </ul>
-  </details>
-  {% endif %}
-  {% if req %}
-  <details class="card match-reqs" open>
-    <summary><strong>Requirements scored</strong>
-      <span class="muted">({{ "extracted by AI" if req.source == "ai" else "extracted by rules" }})</span></summary>
-    <dl>
-      {% if req.title %}<dt>Role</dt><dd>{{ req.title }}</dd>{% endif %}
-      <dt>Must-have skills</dt>
-      <dd>{% for s in req.must_have_skills %}<span class="badge">{{ s }}</span> {% else %}<span class="muted">none found</span>{% endfor %}</dd>
-      <dt>Nice-to-have skills</dt>
-      <dd>{% for s in req.nice_to_have_skills %}<span class="badge match-badge-nice">{{ s }}</span> {% else %}<span class="muted">none found</span>{% endfor %}</dd>
-      <dt>Experience</dt>
-      <dd>{% if req.min_years %}{{ req.min_years_label }}+ years{% if not req.years_required %} <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
-      <dt>Education</dt>
-      <dd>{% if req.education_level %}{{ req.education_label }} or higher{% if req.education_equivalent %} <span class="muted">(or equivalent experience)</span>{% endif %}{% if not req.education_required %} <span class="muted">(preferred)</span>{% endif %}{% if req.preferred_education_level %}; {{ req.preferred_education_label }} or higher <span class="muted">(preferred)</span>{% endif %}{% else %}<span class="muted">not specified</span>{% endif %}</dd>
-      {% if req.certifications %}
-      <dt>Certifications</dt>
-      <dd>{% for c in req.certifications %}<span class="badge {{ '' if c.required else 'match-badge-nice' }}">{{ c.name }}{% if not c.required %} (preferred){% endif %}</span> {% endfor %}</dd>
-      {% endif %}
-      {% if req.other or req.other_nice %}
-      <dt>{{ "Other" if report.mode == "ai" else "Not scored" }}</dt>
-      <dd class="match-notscored">
-        {% for o in req.other %}<span class="match-other">{{ o }}</span>{% endfor %}
-        {% for o in req.other_nice %}<span class="match-other">{{ o }} <span class="muted">(preferred)</span></span>{% endfor %}
-        {% if report.mode != "ai" %}<span class="muted match-small">Listed from the job description but not scored: rules can't judge these (AI matching can).</span>{% endif %}
-      </dd>
-      {% endif %}
-    </dl>
-    <p class="muted match-small">Score = weighted share of requirements met. Weights:
-      must-have skill, required years or required certification 3; role fit and required degree 2;
-      anything preferred, or mentioned only outside the qualifications (such as under responsibilities), 1. Partial credit for fewer years than asked or a related degree; "or equivalent experience" degree lines accept 2+ years of experience.</p>
-  </details>
-  {% endif %}
-
+  {% if report.ranking_note %}<p class="muted">{{ report.ranking_note }}</p>{% endif %}
   {% if report.matches %}
-  {% set tiers = report.tiers or [{"key": "", "title": "", "explanation": "", "matches": report.matches, "start": 1}] %}
   {% for tier in tiers %}
   {% if tiers|length > 1 %}
   <div class="match-tier">
     <h3 id="tier-{{ tier.key }}">{{ tier.title }}</h3>
-    <p class="muted match-small">{{ tier.explanation }}</p>
+    <p class="muted">{{ tier.explanation }}</p>
   </div>
   {% endif %}
   <ol class="match-list" start="{{ tier.start }}" {% if tiers|length > 1 %}aria-labelledby="tier-{{ tier.key }}"{% endif %}>
     {% for m in tier.matches %}
-    {{ match_card(m, m.candidate_name or "Unnamed candidate", m.headline, url_for('recruiter.resume_detail', resume_id=m.resume_id), tiers|length > 1) }}
+    {{ match_card(m, m.candidate_name or "Unnamed candidate", m.headline, url_for('recruiter.resume_detail', resume_id=m.resume_id), tiers|length > 1, new_tab=True) }}
     {% endfor %}
   </ol>
   {% endfor %}
   {% elif report.separate and not report.engine_notes %}
-  <div class="card"><p>No candidates sent to matching meet any of these requirements. See the resumes held back below.</p></div>
+  <p class="empty">No candidates sent to matching meet any of these requirements. See the resumes held back below.</p>
   {% else %}
-  <div class="card"><p>No candidates in the library meet any of these requirements.</p></div>
+  <p class="empty">No candidates in the library meet any of these requirements.</p>
   {% endif %}
-    {% if report.separate %}
+
+  {% if report.separate %}
   <section class="match-withheld" aria-labelledby="withheld-heading">
     <h3 id="withheld-heading">Held back by the privacy check ({{ report.separate|length }})</h3>
-    <p class="muted match-small">These resumes were not sent to {{ "the AI" if report.engine_id == "builtin" else report.engine_label }}, so they are not part of the ranking above. Any percentage here comes from the built-in rules on this computer and is not comparable with the scores above. Review them yourself.</p>
+    <p class="muted">These resumes were not sent to {{ "the AI" if builtin else report.engine_label }}, so they are not part of the ranking above. Any percentage here comes from the built-in rules on this computer and is not comparable with the scores above. Review them yourself.</p>
     <ul class="match-withheld-list">
       {% for w in report.separate %}
-      <li class="card">
-        <div><a href="{{ url_for('recruiter.resume_detail', resume_id=w.resume_id) }}"><strong>{{ w.candidate_name or "Unnamed candidate" }}</strong></a>
-          {% if w.headline %}<span class="muted">{{ w.headline }}</span>{% endif %}
-          <div class="muted match-small">Held back because {{ w.reason_text }}.</div></div>
-        <div class="match-withheld-score">{% if w.match %}<strong>{{ w.match.display_score }}%</strong><span class="match-score-kind muted">Local rules score</span>{% else %}<span class="muted match-small">Not scored</span>{% endif %}</div>
+      <li>
+        <div><a class="rec-name" href="{{ url_for('recruiter.resume_detail', resume_id=w.resume_id) }}" target="_blank" rel="noopener">{{ w.candidate_name or "Unnamed candidate" }}<span class="visually-hidden"> (new tab)</span></a>
+          {% if w.headline %}<div>{{ w.headline }}</div>{% endif %}
+          <div class="muted">Held back because {{ w.reason_text }}.</div></div>
+        <div class="match-withheld-score">{% if w.match %}<strong>{{ w.match.display_score }}%</strong><span class="muted">Local rules score</span>{% else %}<span class="muted">Not scored</span>{% endif %}</div>
       </li>
       {% endfor %}
     </ul>
   </section>
   {% endif %}
-  <p class="muted match-small">Searched {{ report.candidates_considered }} resume{{ "" if report.candidates_considered == 1 else "s" }}.</p>
 </section>
+
+<div class="side">
+  {% if criteria or (builtin and report.requirements) %}
+  <section aria-labelledby="scored-heading">
+    <h2 id="scored-heading">{{ "Requirements scored" if builtin else "What was scored" }}</h2>
+    {{ criteria_list(criteria) }}
+    {% if builtin %}{{ builtin_criteria_note(report) }}{% else %}<p class="muted hint">Listed by {{ report.engine_label }}.</p>{% endif %}
+  </section>
+  {% endif %}
+  <section aria-labelledby="method-heading">
+    <h2 id="method-heading">How it was matched</h2>
+    {% if builtin %}{{ builtin_method(report) }}
+    {% else %}
+    <p><strong>Matched with {{ report.engine_label }}</strong> <span class="muted">(version {{ report.engine_version }})</span></p>
+    {% if report.engine_summary %}<p>{{ report.engine_summary }}</p>{% endif %}
+    {% if report.withheld %}<p>{{ report.withheld }} resume{{ "" if report.withheld == 1 else "s" }} {{ "was" if report.withheld == 1 else "were" }} not sent to the engine (instruction-like text, or personal details the privacy check could not remove) and {{ "is" if report.withheld == 1 else "are" }} listed separately.</p>{% endif %}
+    {% endif %}
+    {% if report.job_redacted and not report.job_withheld %}<p>Contact details in the job description (such as emails, phone numbers or addresses) were removed before matching.</p>{% endif %}
+    <p class="muted">A score is a starting point, not a decision. Check the evidence in the resume.</p>
+  </section>
+</div>
+</div>
 {% endif %}
 {% endblock %}

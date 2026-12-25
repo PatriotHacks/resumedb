@@ -43,7 +43,7 @@ def test_paste_and_match(client, store):
     assert JD in html                                           # textarea keeps input
     avery = next(r for r in store.list_resumes() if r.candidate_name == "Avery Quinlan")
     assert f"/recruiter/resumes/{avery.id}" in html
-    assert html.count('class="card match-card"') == 5
+    assert html.count('class="match-card"') == 5
 
 
 def test_empty_input_friendly_error(client):

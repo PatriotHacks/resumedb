@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "matching/_parts.html" import feedback_form, match_card, section_nav, when with context %}
+{% from "matching/_parts.html" import criteria_list, feedback_form, match_card, section_nav, when with context %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
@@ -21,28 +21,18 @@
     {% else %}For a current result, <a href="{{ url_for('matching.index') }}">run a new match</a>.{% endif %}</p>
 </div>
 
-<section class="card match-reqs" aria-labelledby="run-heading">
-  <h2 id="run-heading">How it was matched</h2>
-  <dl>
-    <dt>Engine</dt><dd>{{ match.engine_label }}{% if match.engine_version %} <span class="muted">(version {{ match.engine_version }})</span>{% endif %}</dd>
-    <dt>Method</dt><dd>{{ match.method }}</dd>
-    <dt>Matched</dt><dd>{{ when(match.matched_at) }}</dd>
-    <dt>Saved</dt><dd>{{ when(match.saved_at) }}{% if match.saved_by %} by {{ match.saved_by }}{% endif %}</dd>
-    <dt>Saved job</dt><dd>{% if job %}<a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>{% else %}<span class="muted">Not linked: the text was typed in or changed before matching, or the job was deleted.</span>{% endif %}</dd>
-    <dt>Searched</dt><dd>{{ match.considered }} resume{{ "" if match.considered == 1 else "s" }}{% if match.held_back %}. {{ match.held_back }} held back by the privacy check {{ "is" if match.held_back == 1 else "are" }} not listed here{% endif %}</dd>
-    {% if match.criteria %}<dt>Scored on</dt>
-    <dd>{% for c in match.criteria %}<span class="badge {{ 'match-badge-nice' if c.importance == 'nice' }}">{{ c.label }}{% if c.importance == "nice" %} (preferred){% endif %}{% if c.get("weight") is not none %} · weight {{ c.weight|weight }}{% endif %}</span> {% endfor %}</dd>{% endif %}
-  </dl>
-  {% for n in match.notes %}<p class="muted match-small">{{ n }}</p>{% endfor %}
-</section>
-
-<section class="match-results" aria-labelledby="past-heading">
-  <h2 id="past-heading">Ranking at that time</h2>
-  {% if resumes %}<p class="muted match-small match-feedback-hint">After reading a resume, say how its place and score here look to you: about right, too high (overrated), too low
+<div class="split">
+<section aria-labelledby="past-heading">
+  <div class="result-bar">
+    <h2 id="past-heading">Ranking at that time</h2>
+    {% set there = match.candidates|map(attribute="resume_id")|select("in", resumes)|list %}
+    {% if there|length > 1 %}<a href="{{ url_for('recruiter.compare', compare=there[:max_compare]) }}">Compare {{ "both" if there|length == 2 else "the first " ~ [there|length, max_compare]|min }} side by side</a>{% endif %}
+  </div>
+  {% if resumes %}<p class="muted match-feedback-hint">After reading a resume, say how its place and score here look to you: about right, too high (overrated), too low
     (underrated), or uncertain. There is one shared answer per candidate, which every recruiter and admin can see, change and remove. It is an opinion: it never
     changes scores or future matching. It is erased with the resume or this result.{% if preview_mode %} Preview mode has no sign-in, so feedback doesn't record who gave it.{% endif %}</p>{% endif %}
   {% for group in groups %}
-  {% if groups|length > 1 %}<div class="match-tier"><h3>{{ group[0].group }}</h3><p class="muted match-small">{{ group[0].group_note }}</p></div>{% endif %}
+  {% if groups|length > 1 %}<div class="match-tier"><h3>{{ group[0].group }}</h3><p class="muted">{{ group[0].group_note }}</p></div>{% endif %}
   <ol class="match-list" start="{{ group[0].rank }}">
     {% for c in group %}
     {% set resume = resumes.get(c.resume_id) %}
@@ -52,17 +42,39 @@
     {% endfor %}
   </ol>
   {% else %}
-  <div class="card"><p>No candidates met any of the requirements.</p></div>
+  <p class="empty">No candidates met any of the requirements.</p>
   {% endfor %}
 </section>
 
-<details class="card match-gap">
-  <summary><strong>Job description as matched</strong></summary>
-  {% if match.job_text %}<div class="rec-text match-gap">{{ match.job_text }}</div>
+<div class="side">
+  {% if match.criteria %}
+  <section aria-labelledby="scored-heading">
+    <h2 id="scored-heading">What was scored</h2>
+    {{ criteria_list(match.criteria) }}
+  </section>
+  {% endif %}
+  <section aria-labelledby="run-heading">
+    <h2 id="run-heading">How it was matched</h2>
+    <dl class="contact-facts">
+      <div><dt>Engine</dt><dd>{{ match.engine_label }}{% if match.engine_version %} <span class="muted">(version {{ match.engine_version }})</span>{% endif %}</dd></div>
+      <div><dt>Method</dt><dd>{{ match.method }}</dd></div>
+      <div><dt>Matched</dt><dd>{{ when(match.matched_at) }}</dd></div>
+      <div><dt>Saved</dt><dd>{{ when(match.saved_at) }}{% if match.saved_by %} by {{ match.saved_by }}{% endif %}</dd></div>
+      <div><dt>Searched</dt><dd>{{ match.considered }} resume{{ "" if match.considered == 1 else "s" }}{% if match.held_back %}. {{ match.held_back }} held back by the privacy check {{ "is" if match.held_back == 1 else "are" }} not listed here{% endif %}</dd></div>
+      <div><dt>Saved job</dt><dd>{% if job %}<a href="{{ url_for('matching.job', job_id=job.id) }}">{{ job.title }}</a>{% else %}<span class="muted">Not linked: the text was typed in or changed before matching, or the job was deleted.</span>{% endif %}</dd></div>
+    </dl>
+    {% for n in match.notes %}<p class="muted hint">{{ n }}</p>{% endfor %}
+  </section>
+</div>
+</div>
+
+<details class="disclosure">
+  <summary>Job description as matched</summary>
+  {% if match.job_text %}<div class="rec-text"><div class="rec-text-body">{{ match.job_text }}</div></div>
   {% else %}<p class="muted">Not kept: it may have contained personal details.</p>{% endif %}
 </details>
 
-<div class="rec-note-actions rec-shortlist-actions match-gap">
+<div class="rec-note-actions">
   <details class="confirm">
     <summary class="btn btn-danger btn-small">Delete saved result</summary>
     <div class="confirm-body">

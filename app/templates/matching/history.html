@@ -19,21 +19,23 @@
 <p class="muted rec-count">{{ total }} saved {{ "result" if total == 1 else "results" }}{% if q %} matching “{{ q }}”{% endif %}</p>
 {% endif %}
 {% if results %}
-<ul class="resume-list rec-shortlists">
+<div class="list-cols" aria-hidden="true"><span>Job</span><span>Matched</span><span>Ranked</span></div>
+<ul class="list-rows">
   {% for r in results %}
-  <li class="card resume-row lift">
+  <li class="list-row">
     <div class="rr-who"><a class="rec-name stretched" href="{{ url_for('matching.saved_result', match_id=r.id) }}">{{ r.title }}</a>
-      <div class="muted hint">Matched {{ when(r.matched_at) }} · {{ r.engine_label }} · {{ r.method }}</div></div>
-    <span class="muted">{{ r.candidates|length }} {{ "candidate" if r.candidates|length == 1 else "candidates" }}</span>
+      <div class="muted">{{ r.engine_label }} · {{ r.method }}{% if r.saved_by %} · saved by {{ r.saved_by }}{% endif %}</div></div>
+    <span><span class="cell-label">Matched</span> {{ when(r.matched_at) }}</span>
+    <span>{{ r.candidates|length }} {{ "candidate" if r.candidates|length == 1 else "candidates" }}</span>
   </li>
   {% endfor %}
 </ul>
 {% if pages > 1 %}{{ pager("matching.history", {"q": q} if q else {}, page, pages, "Matching history pages") }}{% endif %}
 {% elif q %}
-<div class="card rec-empty"><p><strong>No saved results match “{{ q }}”.</strong></p>
+<div class="empty"><p><strong>No saved results match “{{ q }}”.</strong></p>
   <p class="muted">Try fewer or different words. <a href="{{ url_for('matching.history') }}">Show all results</a></p></div>
 {% else %}
-<div class="card rec-empty"><p><strong>No saved results yet.</strong></p>
+<div class="empty"><p><strong>No saved results yet.</strong></p>
   <p class="muted">Results are not kept automatically. <a href="{{ url_for('matching.index') }}">Run a match</a> and choose “Save this result”.</p></div>
 {% endif %}
 {% endblock %}

@@ -12,7 +12,7 @@
 <form class="list-new" method="post" action="{{ url_for('recruiter.shortlist_add', **args) }}">{{ csrf_field() }}
   <div class="field"><label for="name">New shortlist</label>
     <input type="text" id="name" name="name" maxlength="{{ max_name }}" required autocomplete="off" value="{{ draft }}"
-           placeholder="e.g. Backend role, first round…" {% if error %}aria-invalid="true" aria-describedby="name-error"{% endif %}>
+           placeholder="e.g. Finance manager, first round…" {% if error %}aria-invalid="true" aria-describedby="name-error"{% endif %}>
     {% if error %}<p class="field-problem" role="alert" id="name-error">{{ error }}</p>{% endif %}</div>
   <button class="btn" type="submit">Create</button>
 </form>

@@ -192,6 +192,15 @@ def redact_text(text: str, names: Optional[List[str]] = None, literals: Optional
     return text
 
 
+def hide_contact_details(text: str) -> str:
+    """`text`, a few words of a resume, with emails, links, phone and ID numbers, street addresses and birth dates as "…".
+    For pages that list many people, where these are not needed. Best effort, like redact_text()."""
+    for label, rx, exempt in [*FIRST_DETECTORS, *_detectors(False), ("unit", UNIT_RE, None), *EXTRA_DETECTORS]:
+        if label not in ("address line", "contact line", "personal characteristic"):     # these take the whole line
+            text = _replace(rx, exempt, text)
+    return text.replace(REDACTED, "…")
+
+
 def compact_redacted(text: str) -> str:
     """Drop lines that are nothing but redaction markers and separators (the old
     name/contact header), so less empty noise is sent anywhere."""

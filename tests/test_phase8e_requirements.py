@@ -88,7 +88,9 @@ def test_the_preferred_degree_is_added_to_an_ai_reply_which_has_room_for_one():
 
 def test_the_preferred_degree_is_shown(client):
     page = as_role(client, "recruiter").post("/recruiter/match/", data={"job_text": "Engineer\nRequirements\n- Bachelor's required, Master's preferred\n- Python"})
-    assert "Bachelor&#39;s degree or higher; Master&#39;s degree or higher" in page.get_data(as_text=True)
+    page = page.get_data(as_text=True)
+    required, preferred = page.index("<dt>Required</dt>"), page.index("<dt>Preferred</dt>")
+    assert required < page.index("<li>Bachelor&#39;s degree (or higher)") < preferred < page.index("<li>Master&#39;s degree (or higher)")
 
 
 def test_the_rest_of_the_line_is_left_alone():

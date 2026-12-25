@@ -270,6 +270,10 @@ def test_inline_label_boundaries(text, must, nice):
     assert (req.must_have_skills, req.nice_to_have_skills) == (must, nice)
 
 
-def test_the_example_in_the_job_box_is_the_one_line_form(client):
+def test_the_example_in_the_job_box_can_be_read(client):
     as_role(client, "recruiter")
-    assert ONE_LINE in client.get("/recruiter/match/").get_data(as_text=True)
+    example = "Finance manager. Required: 5+ years of experience, bachelor's degree, budgeting, CPA. Preferred: Power BI"
+    assert f'placeholder="e.g. {example}…"' in client.get("/recruiter/match/").get_data(as_text=True)
+    r = extract_requirements(example)
+    assert r.title == "Finance manager" and r.min_years == 5 and r.years_required and r.education_level == 1 and r.must_have_skills == ["Budgeting"]
+    assert [(c.name, c.required) for c in r.certifications] == [("CPA", True)] and r.nice_to_have_skills == ["Power BI"]

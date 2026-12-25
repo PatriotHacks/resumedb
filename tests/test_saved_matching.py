@@ -338,7 +338,7 @@ def test_labels_an_engine_took_from_a_resume_do_not_outlive_it(app, c, store, de
     bo = saved.candidates[-1]
     assert bo.met == [{"requirement": "Python", "detail": "", "importance": "must", "partial": True}] and bo.note == ""
     assert [(m["requirement"], m["detail"], m["importance"]) for m in bo.missing] == [("Other requirement", "", "nice"), ("Docker", "", "must")]
-    assert "not what Leaky labels wrote" in past and "don't quote the job description" in past and "(partly)" in past
+    assert "not what Leaky labels wrote" in past and "don't quote the job description" in past and 'aria-label="Requirements partly met"' in past
 
 
 def test_words_from_a_candidates_own_resume_cannot_carry_a_label(app, c, store):
