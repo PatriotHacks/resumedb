@@ -347,8 +347,9 @@ _WITHIN_JOB = re.compile(r"^(?:[a-z]+ ){0,2}(?:achievements|accomplishments|resp
 # "Licences" and "Board Certifications" name a section. "Tower crane certification" below it is one of its entries.
 _GENERIC_HEADING = re.compile(
     r"^(?:(?:professional|technical|soft|hard|key|core|industry|board|state|current|relevant|additional|other|personal|computer|"
-    r"language|management|and|certifications|certificates|licen[sc]es|licensure|registrations|credentials|accreditations|admissions|tickets|areas|of|clinical|"
+    r"language|management|and|education|academic|further|higher|continuing|formal|vocational|selected|recent|research|projects|activities|certifications|certificates|licen[sc]es|licensure|registrations|credentials|accreditations|admissions|tickets|areas|of|clinical|"
     r"training|courses|skills|competenc(?:y|ies)|strengths|expertise|proficiencies|tools|technologies)(?: |$))+$", re.I)
+_EMPLOYER_NOUN = re.compile(r"\b(?:education|training|courses|projects|activities)\b", re.I)
 _BULLET = re.compile(r"^[-–—*•·▪◦‣●○■□➢✓]\s")
 
 
@@ -377,16 +378,22 @@ def section_of(line: str) -> str:
     return kind
 
 
-def section_kinds(lines: Iterable[str]) -> Iterator[str]:
-    """section_of() each line, except that an entry of a list isn't taken for the next heading: "Tower crane certification"
-    below "Licences", "Communication skills" below "Skills"."""
+def section_kinds(lines: List[str]) -> Iterator[str]:
+    """section_of() each line, except for two things that only look like the next heading: an entry of a list ("Tower crane
+    certification" below "Licences", "Communication skills" below "Skills"), and an employer beside a job's title ("Cedar Training")."""
     current = ""
-    for line in lines:
+    for i, line in enumerate(lines):
         kind = section_of(line)
-        entry = kind == current or current == "credentials" and re.search(r"\b(?:training|courses?)$", _heading_words(line), re.I)
-        if kind and current in ("credentials", "skills") and entry and not _GENERIC_HEADING.match(_heading_words(line)):
-            kind = ""
-        current = kind or current
+        words = _heading_words(line) if kind else ""
+        if kind and not _GENERIC_HEADING.match(words):
+            if current in ("credentials", "skills") and (kind == current or current == "credentials" and re.search(r"\b(?:training|courses?)$", words, re.I)):
+                kind = ""
+            elif current == "experience" and _EMPLOYER_NOUN.search(words) and not (_heading_kind(words) or re.match(_UNPAID, words, re.I)) \
+                    and any(len(near) <= 80 and not _BULLET.match(near) and _names_job(near)
+                            for near in [above for above in lines[max(0, i - 1):i] if not _RANGE_RE.search(above)] + lines[i + 1:i + 2]):
+                kind = ""
+        if not _WITHIN_JOB.match(words):
+            current = kind or current
         yield kind
 
 
@@ -494,9 +501,9 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
     near a school word. In an experience section a school is an employer where the line, or the title beside it, names a job."""
     lines = text.splitlines()
     kinds = [_heading_kind(ln) for ln in lines]
-    for i, line in enumerate(lines):
-        if not kinds[i] and not _WITHIN_JOB.match(_heading_words(line) if len(line) <= 60 else ""):
-            kinds[i] = {"": "", "summary": "", "experience": "work"}.get(section_of(line), "other")
+    for i, kind in enumerate(section_kinds(lines)):
+        if kind not in ("", "summary") and not kinds[i] and not _WITHIN_JOB.match(_heading_words(lines[i])):
+            kinds[i] = "work" if kind == "experience" else "other"
     has_headings = any(kinds)
     section, ranges, taken = "", [], -1
 

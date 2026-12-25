@@ -108,7 +108,7 @@ PAID = "Work Experience\nCoordinator, Cedar Works 2020 - 2023\n"
 @pytest.mark.parametrize("heading", [
     "Academic Qualifications", "ACADEMIC QUALIFICATIONS:", "Volunteer Experience", "Volunteer Experience (2011 - 2015)", "Volunteer and Community Experience",
     "Unpaid Volunteer Experience", "Voluntary Work", "Community Service", "Licences and Certifications", "Professional Qualifications", "Professional Development",
-    "Professional Memberships", "Clinical Placements", "Student Experience", "Research Projects", "Selected Publications", "Technical Proficiencies"])
+    "Professional Memberships", "Clinical Placements", "Student Experience", "Research Projects", "Culinary Training", "Selected Publications", "Technical Proficiencies"])
 def test_dates_below_another_heading_are_not_employment(heading):
     assert find_years_experience(f"{PAID}{heading}\nCedar programme 2011 - 2015", current_year=2026) == 3
 
@@ -127,7 +127,8 @@ def test_studying_and_volunteering_in_the_work_section_are_not_employment(line):
     ("Teacher\nOak Academy 2017 - 2020\nLibrarian\nElm School 2012 - 2016", 7), ("Master Electrician, Acme 2015 - 2020", 5),
     ("Cedar Works 2020 - 2023\nTraining Coordinator\nLime University 2011 - 2015", 3),                     # the title is the first employer's
     ("Head of Customer Experience 2018 - 2022\nHead of Training 2014 - 2018", 8), ("Admissions Officer 2018 - 2022\nEducation Consultant, Acme 2014 - 2018", 8),
-    ("Northside Training 2016 - 2019\nAcme 2012 - 2016", 7), ("Developer, A 2018 - 2020\nKey Achievements\n- Fast\nEngineer, B 2010 - 2014", 6)])
+    ("Northside Training 2016 - 2019\nAcme 2012 - 2016", 7), ("Cedar Training\nInstructor\n2015 - 2018\nCook, Lime Cafe 2010 - 2012", 5),
+    ("Teacher of Maths\nOakwood Education Trust\n2015 - 2018\nCook, Lime Cafe 2010 - 2012", 5), ("Developer, A 2018 - 2020\nKey Achievements\n- Fast\nEngineer, B 2010 - 2014", 6)])
 def test_jobs_at_schools_and_jobs_that_sound_like_headings_are_employment(body, years):
     assert find_years_experience("Experience\n" + body, current_year=2026) == years
 
@@ -135,6 +136,15 @@ def test_jobs_at_schools_and_jobs_that_sound_like_headings_are_employment(body, 
 @pytest.mark.parametrize("heading", ["CLINICAL NURSING EXPERIENCE", "Positions Held", "Military Service", "Education and Work Experience"])
 def test_more_headings_start_employment(heading):
     assert find_years_experience(f"{heading}\nCook, Cedar Works 2015 - 2020\nEducation\nDiploma 2010 - 2014", current_year=2026) == 5
+
+
+def test_a_course_for_a_job_is_not_the_job():
+    assert find_years_experience(f"{PAID}Professional Training\nInstructor course 2011 - 2015", current_year=2026) == 3
+
+
+def test_positions_after_an_employer_that_sounds_like_a_heading_are_listed():
+    body = "Experience\nInstructor\nCedar Training\n2015 - 2018\n- Taught\nCook, Lime Cafe 2010 - 2012"
+    assert find_roles(resume_sections(body)) == ["Instructor, Cedar Training, 2015 - 2018", "Cook, Lime Cafe 2010 - 2012"]
 
 
 def test_a_skill_named_experience_starts_no_employment():
