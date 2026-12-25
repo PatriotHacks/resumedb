@@ -633,8 +633,11 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
   - When a resume doesn't state "N years of experience", years are estimated
     from the date ranges in its work-experience section (or, with no
     headings, ranges not next to school words), merged so overlapping jobs
-    count once. Education dates never count; an education-only resume gives
-    "unknown". Numbers that aren't about experience ("migrated 10 years of
+    count once. Dates of education, volunteering, licences and other sections
+    never count; a resume with only those gives "unknown". A school is an
+    employer where the line, or the title beside it, names a job. Section
+    headings are recognised by common names, so an unusual one can still add
+    or lose years: check them in the resume. Numbers that aren't about experience ("migrated 10 years of
     data") are ignored. Resumes uploaded before this change keep the values
     they were stored with until they are uploaded again.
   - A skill mentioned only as a denial ("No professional AWS experience")
