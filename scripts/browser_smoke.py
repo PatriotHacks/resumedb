@@ -1,4 +1,4 @@
-"""Browser smoke test: the document viewer (PDF.js and docx-preview) and narrow-screen layout.
+"""Browser smoke test: the document viewer (PDF.js and docx-preview), the home pages and narrow-screen layout.
 
 Starts the app on a free local port with a throwaway data folder, uploads a fake PDF and a
 fake Word file through the uploader page, opens each from the library, and checks that
@@ -178,6 +178,45 @@ def main():
         pg.wait_for_timeout(2000)
         check("Wade Viewer" in pg.frame_locator("iframe.rec-docx-frame").locator("body").inner_text(), "Word file is rendered")
         check(not errors, f"no console errors {errors[:2]}")
+
+        # Home pages: everything can be seen and used from the start, with and without scripts and motion.
+        unseen = """() => [...document.querySelectorAll("nav[aria-label=Main] a, main h1, main h2, main h3, main p, main a, .page-foot p")].filter(e =>
+          e.getClientRects().length && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+          || [...function* () { for (let n = e; n.parentElement; n = n.parentElement) yield n }()].some(n => getComputedStyle(n).opacity !== "1"))
+          .map(e => e.textContent.trim())"""
+        moving = "() => document.getAnimations().filter(a => a.playState !== 'finished').length"
+        for role, path in (("recruiter", "/welcome/"), ("admin", "/welcome/"), ("uploader", "/upload/home")):
+            faults = []
+            for kind, options in {"plain": {}, "no scripts": {"java_script_enabled": False}, "reduced motion": {"reduced_motion": "reduce"}}.items():
+                home = browser.new_context(viewport={"width": 1280, "height": 800}, **options)
+                switch_role(home, base, role)
+                hpg = home.new_page()
+                hpg.on("pageerror", lambda e: faults.append(str(e)))
+                for w in (320, 390, 768, 1024, 1280):
+                    hpg.set_viewport_size({"width": w, "height": 800})
+                    hpg.goto(base + path)
+                    if hpg.evaluate(unseen) or hpg.evaluate("document.documentElement.scrollWidth") > w:
+                        faults.append(f"{kind} {w}")
+                    if not hpg.locator("nav[aria-label=Main] a[aria-current]").is_visible():
+                        faults.append(f"{kind} {w}: navigation")
+                if kind == "reduced motion":
+                    hpg.wait_for_timeout(100)
+                    if hpg.evaluate(moving):
+                        faults.append("moves")
+                if kind == "plain":
+                    # With the keyboard on a phone: focus is always on screen, not behind the bar at the bottom, and has a ring.
+                    hpg.set_viewport_size({"width": 390, "height": 700})
+                    hpg.goto(base + path)
+                    for _ in range(hpg.locator("a, button, input, select").count()):
+                        hpg.keyboard.press("Tab")
+                        lost = hpg.evaluate("""() => { const e = document.activeElement; if (e === document.body) return "";
+                          const r = e.getBoundingClientRect(), bar = document.querySelector(".sidebar"), s = getComputedStyle(e), after = getComputedStyle(e, "::after"),
+                            zone = getComputedStyle(e.parentElement), low = bar && !bar.contains(e) ? bar.getBoundingClientRect().top : innerHeight;
+                          const ring = [s, after, zone].some(x => x.outlineStyle === "solid" && parseFloat(x.outlineWidth) >= 2);
+                          return ring && r.top < low && r.bottom > 0 && Math.min(r.bottom, low) - Math.max(r.top, 0) > 10 ? "" : e.outerHTML.slice(0, 80); }""")
+                        faults += [f"focus: {lost}"] if lost else []
+                home.close()
+            check(not faults, f"{role} home: all visible, navigation included, at five widths, without scripts and with reduced motion; focus stays visible {faults[:3]}")
 
         narrow = browser.new_context(viewport={"width": 320, "height": 700}, has_touch=True)
         switch_role(narrow, base, "admin")

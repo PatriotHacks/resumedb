@@ -1,124 +1,83 @@
-/* Home pages (recruiter/admin and uploader): a scroll-driven story.
-   Builds on style.css. Everything here is visible by default; the hidden
-   "before reveal" state only applies once app.js adds .story-ready to <html>. */
+/* Home pages (recruiter, admin, uploader). Builds on style.css.
+   A 12-column grid: section headings take 4 columns, their content 8. Everything is on the page from the start;
+   the only motion (last block) follows the scroll position and never hides or fades anything. */
+.home-hero, .home-section, .home-company { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--s5); }
 
-/* ---- Sections: centred, with small gaps between them -------------------- */
-.story { max-width: 1040px; margin-inline: auto; }
-.story-narrow { max-width: 760px; }
-.story-section {
-  display: flex; flex-direction: column; justify-content: center; align-items: center;
-  gap: 1rem; padding-block: 1.25rem; text-align: center; scroll-margin-top: 1rem;
-}
-/* Extra breathing room (96px = 1 inch) between sections. */
-.story-section + .story-section { margin-top: 96px; }
-/* First section fills exactly the first screen (app.js measures the offset). */
-.story-first {
-  min-height: calc(100vh - var(--intro-offset, 7.5rem));
-  min-height: calc(100svh - var(--intro-offset, 7.5rem));
-  padding-block: .5rem 1rem; justify-content: space-between;
-}
-.story-first .story-panel { margin-block: auto; }
-.story-last { padding-bottom: 2.5rem; }
-.story-last .welcome-actions { margin-top: .25rem; }
+.home-hero { align-items: center; padding-block: var(--s6) var(--s9); }
+.home-hero > div { grid-column: span 7; }
+.home-hero h1 { font-size: var(--text-3xl); line-height: 1.06; letter-spacing: -.03em; margin: 0 0 var(--s5); max-width: 10.5em; }
+.home-hero .eyebrow { margin-bottom: var(--s4); }
+.home-lead { font-size: var(--text-lg); line-height: 1.55; max-width: var(--measure); margin: 0 0 var(--s6); }
+.home-actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
 
-.story-panel {
-  width: 100%; padding: clamp(1.75rem, 5vw, 3.5rem);
-  background: linear-gradient(135deg, var(--tint) 0%, #F6FAFB 55%, var(--surface) 100%);
-}
-.story-panel h1, .story-h { font-size: clamp(1.9rem, 4.5vw, 3rem); line-height: 1.1; margin: .25rem 0 .75rem; color: var(--navy); }
-.story-upload .story-h { font-size: 1.6rem; }
-.story-lead { max-width: 38rem; font-size: 1.15rem; margin: 0 auto 1.25rem; }
-.story-sub { margin: 0 auto; color: var(--teal-ink); font-weight: 600; }
-.story-mark { display: grid; place-items: center; width: 3.25rem; height: 3.25rem; font-size: 1.5rem; margin: 0 auto .9rem; border-radius: 16px; }
-.story-upload { width: 100%; text-align: left; }
-.welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .75rem; }
+.home-sheets { grid-column: 9 / -1; width: 100%; height: auto; fill: none; stroke: var(--teal-light); }
+.home-sheets path { stroke: var(--border); }
+.home-sheets .is-marked rect { fill: var(--navy); stroke: var(--navy); }
+.home-sheets .is-marked path { stroke: var(--teal-light); }
 
-/* ---- Boxes ---------------------------------------------------------------- */
-.welcome-h { text-align: center; margin: 0 0 .5rem; font-size: clamp(1.4rem, 3vw, 1.9rem); color: var(--navy); }
-.welcome-features, .welcome-steps {
-  list-style: none; margin: 0; padding: 0; width: 100%;
-  display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-}
-.story-narrow .welcome-steps { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
-.welcome-features .card, .welcome-steps .card { text-align: center; height: 100%; }
-.welcome-features h3, .welcome-steps h3 { margin: .5rem 0 .25rem; font-size: 1.05rem; color: var(--navy); }
-.welcome-steps h3 { margin-top: 0; }
-.welcome-features p, .welcome-steps p { margin: 0; }
-.welcome-icon {
-  display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 14px;
-  background: var(--tint); color: var(--teal-ink);
-}
-.welcome-steps .card { display: flex; flex-direction: column; gap: .7rem; align-items: center; }
-.welcome-num {
-  flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 999px;
-  background: linear-gradient(135deg, var(--teal-ink), var(--navy)); color: #fff; font-weight: 800;
-}
+/* ---- Sections ------------------------------------------------------------- */
+.home-section { position: relative; padding-block: var(--s5) var(--s9); }
+.home-section::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--navy); transform-origin: left; }
+.home-label { grid-column: span 4; align-self: start; position: sticky; top: var(--s5); }
+.home-label h2 { font-size: var(--text-xl); margin: 0; letter-spacing: -.015em; }
+.home-label p { margin: var(--s2) 0 0; max-width: 16rem; font-size: var(--text-sm); }
+.home-number { display: block; margin-bottom: var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--teal-ink); font-variant-numeric: tabular-nums; }
+.home-body { grid-column: span 8; min-width: 0; }
+.home-body h3 { margin: 0; font-size: var(--text-lg); }
+.home-body .up-submit { justify-content: flex-start; }
+.home-body .up-more { text-align: left; }
 
-/* ---- "Scroll to see more" cue -------------------------------------------- */
-.story-cue {
-  display: inline-flex; flex-direction: column; align-items: center; gap: .1rem;
-  padding: .4rem .9rem; border-radius: 999px; font-size: .85rem; font-weight: 600;
-  color: var(--teal-ink); text-decoration: none;
-  transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+/* Pages to open. The link covers its whole row. */
+.home-directory { list-style: none; margin: calc(-1 * var(--s5)) 0 0; padding: 0; }
+.home-directory li {
+  position: relative; display: grid; grid-template-columns: 3fr 5fr 1.25rem; column-gap: var(--s5); align-items: baseline;
+  padding-block: var(--s5); border-bottom: 1px solid var(--border); transition: border-color var(--fast) var(--ease);
 }
-.story-cue:hover { color: var(--navy); background: rgba(130, 172, 182, .18); }
-.story-cue-arrow { animation: cue-bob 1.8s ease-in-out infinite; }
-@keyframes cue-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
+.home-directory p, .home-steps p { margin: 0; }
+.home-directory a { color: var(--navy); text-decoration: none; }
+.home-directory a::after { content: ""; position: absolute; inset: 0; }
+.home-directory a:focus-visible { outline: none; }
+.home-directory a:focus-visible::after { outline: 2px solid var(--teal-ink); outline-offset: 2px; }
+.home-directory li:hover, .home-directory li:focus-within { border-color: var(--navy); }
+.home-directory li:hover a { text-decoration: underline; }
+.home-arrow { color: var(--teal-ink); transition: transform var(--med) var(--ease); }
+.home-directory li:hover .home-arrow, .home-directory li:focus-within .home-arrow { transform: translateX(4px); }
 
-/* ---- Scroll-driven reveal --------------------------------------------------
-   app.js toggles .is-in as each box crosses its own line on screen (later
-   boxes in a group need to scroll a bit further), and removes it again when
-   the box drops back below that line, so scrolling up reverses the story.
-   .is-held keeps the upload form visible while it is being used. The reveal
-   moves the <li>/panel; the hover lift stays on the inner .card. */
-.story-ready [data-reveal] {
-  opacity: 0; transform: translateY(32px);
-  transition: opacity 450ms var(--ease), transform 550ms cubic-bezier(.2, .7, .2, 1);
+.home-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+.home-steps h3 { margin-bottom: var(--s2); }
+
+/* ---- Who runs it ---------------------------------------------------------- */
+.home-company { max-width: var(--page); margin-inline: auto; align-items: baseline; }
+.home-company p { margin: 0; grid-column: span 4; }
+.home-company-name { display: flex; align-items: center; gap: var(--s3); color: #fff; font-weight: 600; }
+
+@media (max-width: 860px) {
+  .home-hero { padding-block: var(--s5) var(--s8); row-gap: var(--s7); }
+  .home-hero > div, .home-label, .home-body, .home-company p, .home-sheets { grid-column: 1 / -1; }
+  .home-section { padding-bottom: var(--s8); row-gap: var(--s5); }
+  .home-label { position: static; }
+  .home-label p { max-width: var(--measure); }
+  .home-directory { margin-top: 0; border-top: 1px solid var(--border); }
+  .home-company { row-gap: var(--s4); }
+  .home-sheets { max-width: 30rem; aspect-ratio: 344 / 132; }     /* the first two rows */
 }
-.story-ready [data-reveal].is-in,
-.story-ready [data-reveal]:focus-within,
-.story-ready [data-reveal].is-held { opacity: 1; transform: none; }
-
-/* Elements marked data-leave (the "Scroll to see more" cue and the intro box)
-   also fade out, sliding up, once scrolled past, and come back on scrolling up.
-   Same timing as the other reveals. */
-.story-ready [data-leave] {
-  transition: opacity 450ms var(--ease), transform 550ms cubic-bezier(.2, .7, .2, 1),
-              color var(--fast) var(--ease), background-color var(--fast) var(--ease);
-}
-.story-ready [data-leave].is-gone { opacity: 0; transform: translateY(-32px); pointer-events: none; }
-.story-ready [data-reveal][data-leave].is-gone { opacity: 0; transform: translateY(-32px); }
-
-/* ---- Sidebar on the recruiter home page -----------------------------------
-   Hidden until the story has been read once in this tab (.story-pending is set
-   by a tiny script in <head>, and removed at the end or by "Skip intro"). The
-   space stays reserved so nothing jumps when it slides in. */
-.sidebar { transition: width var(--med) var(--ease), box-shadow var(--med) var(--ease), transform 350ms var(--ease), visibility 0s; }
-.story-pending .sidebar { transform: translateX(-105%); visibility: hidden; transition: transform 350ms var(--ease), visibility 0s 350ms; }
 @media (max-width: 600px) {
-  .story-pending .sidebar { transform: translateY(105%); }
+  .home-directory li { grid-template-columns: 1fr 1.25rem; row-gap: var(--s2); }
+  .home-directory p { grid-row: 2; }
+  .home-steps { grid-template-columns: 1fr; gap: 0; }
+  .home-steps li { display: grid; grid-template-columns: 2rem 1fr; align-items: baseline; padding-block: var(--s4); border-top: 1px solid var(--border); }
+  .home-steps .home-number { margin: 0; }
+  .home-steps p { grid-column: 2; }
 }
 
-.story-skip { display: none; }
-.story-pending .story-skip {
-  display: inline-flex; position: fixed; z-index: 40; right: 1rem;
-  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
-  padding: .45rem 1rem; border-radius: 999px; font-size: .85rem; font-weight: 600;
-  background: var(--surface); color: var(--teal-ink); text-decoration: none;
-  box-shadow: var(--shadow-sm); border: 1px solid rgba(29, 64, 80, .1);
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--ease);
+/* ---- Scrolling ------------------------------------------------------------
+   Where the browser can tie an animation to the scroll position, a section's rule is drawn and its lines settle into
+   place as they come up. No script, no fading: elsewhere, and with reduced motion, the page simply stands still. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .home-section::before { animation: home-draw linear both; animation-timeline: view(); animation-range: cover 0% cover 35%; }
+    .home-directory li, .home-steps li { animation: home-settle linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+  }
 }
-.story-pending .story-skip:hover { background: var(--tint); color: var(--navy); transform: translateY(-2px); }
-.story-end { height: 24px; width: 100%; }
-
-@media (prefers-reduced-motion: reduce) {
-  .story-ready [data-reveal], .story-ready [data-leave].is-gone { opacity: 1; transform: none; pointer-events: auto; }
-  .story-pending .sidebar { transform: none; visibility: visible; }
-  .story-pending .story-skip { display: none; }
-  .story-cue-arrow { animation: none; }
-}
-
-/* ---- Upload page "back to home" link ------------------------------------- */
-.welcome-back { text-align: center; margin: 0 0 1rem; }
-.welcome-back a { font-weight: 600; text-decoration: none; }
-.welcome-back a:hover { text-decoration: underline; }
+@keyframes home-draw { from { transform: scaleX(0); } }
+@keyframes home-settle { from { transform: translateY(1.5rem); } }

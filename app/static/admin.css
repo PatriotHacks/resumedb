@@ -13,13 +13,13 @@
 
 .admin-name { font-weight: 700; color: var(--navy); }
 .admin-inline { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.admin-inline select { padding: .3rem .6rem; border-radius: 999px; min-height: 36px; }
+.admin-inline select { padding: .3rem .6rem; min-height: var(--control-sm); }
 .admin-last { margin-top: .35rem; background: var(--navy); color: #fff; }
 
 /* In-page "are you sure?" step for removing someone (no JS dialogs). */
 .admin-confirm-body { max-width: 22rem; }
 
 /* The table scrolls inside its own box on narrow screens; keep it focusable and visible when focused. */
-.table-wrap:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.table-wrap:focus-visible { outline: 2px solid var(--teal-ink); outline-offset: 2px; }
 .table-wrap .admin-name { min-width: 7.5rem; }
 .table-wrap td:nth-child(2) { min-width: 13rem; overflow-wrap: anywhere; }   /* long emails wrap, names don't break mid-word */

@@ -1,0 +1,49 @@
+{# Shared pieces of the home pages. #}
+
+{# Brand figure: resumes on a grid, the marked ones filled in. It repeats what the text beside it says. #}
+{% macro sheets(marked) -%}
+<svg class="home-sheets" viewBox="0 0 344 354" preserveAspectRatio="xMinYMin slice" aria-hidden="true" focusable="false">
+  {%- for i in range(30) %}
+  <g transform="translate({{ i % 6 * 60 }} {{ i // 6 * 74 }})"{% if i in marked %} class="is-marked"{% endif %}><rect x=".5" y=".5" width="43" height="57"/><path d="M8 14.5h14M8 26.5h28M8 34.5h28M8 42.5h20"/></g>
+  {%- endfor %}
+</svg>
+{%- endmacro %}
+
+{# A numbered section: its heading at the left, what the caller passes at the right. #}
+{% macro section(id, number, title, intro="") -%}
+<section class="home-section" id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <header class="home-label">
+    <span class="home-number" aria-hidden="true">{{ number }}</span>
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    {% if intro %}<p class="muted">{{ intro }}</p>{% endif %}
+  </header>
+  <div class="home-body">{{ caller() }}</div>
+</section>
+{%- endmacro %}
+
+{# Pages to open: name, address and one sentence each. #}
+{% macro directory(rows) -%}
+<ul class="home-directory">
+  {% for name, url, text in rows %}
+  <li><h3><a href="{{ url }}">{{ name }}</a></h3><p>{{ text }}</p><span class="home-arrow" aria-hidden="true">&rarr;</span></li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro steps(rows) -%}
+<ol class="home-steps">
+  {% for name, text in rows %}
+  <li><span class="home-number" aria-hidden="true">{{ loop.index }}</span><h3>{{ name }}</h3><p>{{ text }}</p></li>
+  {% endfor %}
+</ol>
+{%- endmacro %}
+
+{% macro company() -%}
+<footer class="page-foot">
+  <div class="home-company">
+    <p class="home-company-name"><span class="brand-mark" aria-hidden="true">S</span>Salam Consulting</p>
+    <p class="home-company-lead">Career and organizational development consulting with a personal touch.</p>
+    <p>Affordable coaching to help people get hired faster.</p>
+  </div>
+</footer>
+{%- endmacro %}

@@ -1,42 +1,29 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
-{% from "_story.html" import salam_intro %}
+{% from "_home.html" import company, section, sheets, steps %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
 {% block content %}
-<div class="story story-narrow" data-story="uploader">
-  {{ salam_intro("story-uploader") }}
-
-  <section class="story-section" id="story-uploader">
-    <div class="story-panel card" data-reveal="0" data-leave>
-      <span class="eyebrow">Resume uploader</span>
-      <h2 class="story-h">Add your resume</h2>
-      <p class="story-lead">Share your resume with Salam Consulting so a recruiter can find it when a role fits your background.</p>
+<div class="home">
+  <section class="home-hero">
+    <div>
+      <span class="eyebrow">Get Hired Faster</span>
+      <h1>Add your resume</h1>
+      <p class="home-lead">Share your resume with Salam Consulting so a recruiter can find it when a role fits your background.</p>
+      <div class="home-actions"><a class="btn" href="#upload">Go to the upload form</a></div>
     </div>
+    {{ sheets((8,)) }}
   </section>
 
-  <section class="story-section" id="story-how">
-    <h2 class="welcome-h" data-reveal="0">How it works</h2>
-    <ol class="welcome-steps">
-      <li data-reveal="1"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
-        <div><h3>Choose a file</h3><p>Pick a PDF or Word (.docx) resume.</p></div></div></li>
-      <li data-reveal="2"><div class="card lift"><span class="welcome-num" aria-hidden="true">2</span>
-        <div><h3>Upload it</h3><p>Add your name and email, then send it in.</p></div></div></li>
-      <li data-reveal="3"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
-        <div><h3>Check what was read</h3><p>See the details we picked up from your resume.</p></div></div></li>
-    </ol>
-  </section>
+  {% call section("how", "01", "How it works") %}
+  {{ steps((
+    ("Choose a file", "Pick a PDF or Word (.docx) resume."),
+    ("Upload it", "Add your name and email, then send it in."),
+    ("Check what was read", "See the details we picked up from your resume."),
+  )) }}
+  {% endcall %}
 
-  <section class="story-section story-last" id="upload">
-    <div class="card uploader story-upload" data-reveal="0" data-hold>
-      <div class="up-head">
-        <span class="up-badge" aria-hidden="true">{{ icon("upload", 26) }}</span>
-        <h2 class="story-h">Upload your resume</h2>
-        <p class="muted">Upload a <strong>PDF</strong> or <strong>Word (.docx)</strong> file, up to
-          <strong>10 MB</strong>. Scanned images and old .doc files can't be read.</p>
-      </div>
-      {% include "uploader/_form.html" %}
-    </div>
-    <div id="story-end" class="story-end" data-story-end tabindex="-1"></div>
-  </section>
+  {% call section("upload", "02", "Upload your resume", "PDF or Word (.docx), up to 10 MB. Scanned images and old .doc files can't be read.") %}
+  {% include "uploader/_form.html" %}
+  {% endcall %}
 </div>
 {% endblock %}
+{% block foot %}{{ company() }}{% endblock %}

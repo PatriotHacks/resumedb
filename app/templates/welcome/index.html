@@ -1,61 +1,49 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_story.html" import salam_intro %}
+{% from "_home.html" import company, directory, section, sheets, steps %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">{% endblock %}
+{% set is_admin = preview_role == "admin" %}
 {% block content %}
-<div class="story" data-story="recruiter">
-  <a class="story-skip" href="#story-end" data-story-skip>Skip intro</a>
-  {{ salam_intro("story-db") }}
-
-  <section class="story-section" id="story-db">
-    <div class="story-panel card" data-reveal="0" data-leave>
-      <span class="eyebrow">Resume Database</span>
-      <h2 class="story-h">Every client resume, in one place</h2>
-      <p class="story-lead">Search the library, open any resume, and match the top 5 candidates to a job description, with a score and the reasons for each.</p>
+<div class="home">
+  <section class="home-hero">
+    <div>
+      <span class="eyebrow">Get Hired Faster</span>
+      <h1>Every client resume, in one place</h1>
+      <p class="home-lead">Search the library, open any resume, and match the top 5 candidates to a job description, with a score and the reasons for each.
+        {%- if is_admin %} You also manage who has access.{% endif %}</p>
+      <div class="home-actions">
+        <a class="btn" href="{{ url_for('recruiter.library') }}">{{ icon("library", 18) }}Browse library</a>
+        <a class="btn btn-secondary" href="{{ url_for('matching.index') }}">{{ icon("match", 18) }}Start a job match</a>
+      </div>
     </div>
+    {{ sheets((3, 7, 16, 20, 29)) }}
   </section>
 
-  <section class="story-section" id="story-does">
-    <h2 class="welcome-h" data-reveal="0">What it does</h2>
-    <ul class="welcome-features">
-      <li data-reveal="1"><div class="card lift">
-        <span class="welcome-icon">{{ icon("file", 24) }}</span>
-        <h3>Stores resumes</h3>
-        <p>Keeps all client resumes (PDF or Word) together in one library.</p>
-      </div></li>
-      <li data-reveal="2"><div class="card lift">
-        <span class="welcome-icon">{{ icon("search", 24) }}</span>
-        <h3>Searches them</h3>
-        <p>Search by name, headline, skills or anything in the resume text.</p>
-      </div></li>
-      <li data-reveal="3"><div class="card lift">
-        <span class="welcome-icon">{{ icon("match", 24) }}</span>
-        <h3>Matches to a job</h3>
-        <p>Paste a job description and get the top 5 candidates, each with a match score and the reasons behind it.</p>
-      </div></li>
-    </ul>
-  </section>
+  {% call section("what", "01", "What it does") %}
+  {{ directory((
+    ("Library", url_for("recruiter.library"), "Keeps all client resumes (PDF or Word) together. Search by name, headline, skills or anything in the resume text."),
+    ("Shortlists", url_for("recruiter.shortlists"), "Named lists of candidates for a role, shared by every recruiter and admin."),
+    ("Job match", url_for("matching.index"), "Paste a job description and get the top 5 candidates, each with a match score and the reasons behind it."),
+    ("Matching history", url_for("matching.history"), "Results you chose to keep, with recruiter feedback on each candidate."),
+  )) }}
+  {% endcall %}
 
-  <section class="story-section" id="story-how">
-    <h2 class="welcome-h" data-reveal="0">How it works</h2>
-    <ol class="welcome-steps">
-      <li data-reveal="1"><div class="card lift"><span class="welcome-num" aria-hidden="true">1</span>
-        <div><h3>Upload resumes</h3><p>Resumes are added through the uploader view.</p></div></div></li>
-      <li data-reveal="2"><div class="card lift"><span class="welcome-num" aria-hidden="true">2</span>
-        <div><h3>Paste a job description</h3><p>Paste the text or upload the job file.</p></div></div></li>
-      <li data-reveal="3"><div class="card lift"><span class="welcome-num" aria-hidden="true">3</span>
-        <div><h3>Review matches</h3><p>Check the scores and reasons, then open a resume.</p></div></div></li>
-    </ol>
-  </section>
+  {% if is_admin %}
+  {% call section("administration", "02", "Administration", "Only admins see these pages.") %}
+  {{ directory((
+    ("People and roles", url_for("admin.index"), "Add or remove people, and decide who uploads, recruits or administers."),
+    ("Upload resumes", url_for("uploader.index"), "Add one resume, or up to 20 at once."),
+  )) }}
+  {% endcall %}
+  {% endif %}
 
-  <section class="story-section story-last" id="story-start">
-    <h2 class="welcome-h" data-reveal="0">Get started</h2>
-    <div class="welcome-actions">
-      <a class="btn" href="{{ url_for('recruiter.library') }}" data-reveal="1">{{ icon("library", 18) }}Browse library</a>
-      <a class="btn btn-secondary" href="{{ url_for('matching.index') }}" data-reveal="2">{{ icon("match", 18) }}Start a job match</a>
-    </div>
-    <div id="story-end" class="story-end" data-story-end tabindex="-1"></div>
-  </section>
-
+  {% call section("how", "03" if is_admin else "02", "How it works") %}
+  {{ steps((
+    ("Upload resumes", "Resumes are added through the uploader view."),
+    ("Paste a job description", "Paste the text or upload the job file."),
+    ("Review matches", "Check the scores and reasons, then open a resume."),
+  )) }}
+  {% endcall %}
 </div>
 {% endblock %}
+{% block foot %}{{ company() }}{% endblock %}
