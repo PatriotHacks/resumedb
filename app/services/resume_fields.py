@@ -479,10 +479,12 @@ def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
     return total
 
 
+_STUDENT_JOBS = (r"(?:nurse|teacher|midwife|paramedic|therapist|pharmacist|counsell?or|assistant|worker|technician|tutor|"
+                 r"ambassador)\b")
 # What says that a line in the work section is not a job: a degree, a student's place or volunteering.
 _STUDY = re.compile(
-    r"\b(?:volunteer(?!\s+(?:coordinator|manager|services|support)\b)|student(?=\s*(?:$|[,|(]|\s(?:nurse|teacher|midwife|paramedic|therapist|"
-    r"pharmacist|counsell?or|assistant|worker|technician|tutor|ambassador|at|of|in)\b))|undergraduate|graduated|post-?graduate|"
+    r"\b(?:volunteer(?!\s+(?:coordinator|manager|services|support)\b)|student(?=\s*(?:$|[,|(]|\s(?:at|of|in)\b|\s"
+    + _STUDENT_JOBS + r"))|undergraduate|graduated|post-?graduate|"
     r"graduate\s+(?:student|certificate|diploma|degree|program\w*|studies)|bachelor\w*|(?:associate|doctor)(?:'?s)?\s+(?:of|in|degree)|juris|"
     r"doctorate|ph\.?d|diploma|degree|certificate|gpa|coursework|b\.s\.?c?|bsc|b\.a|m\.s\.?c?|msc|m\.?b\.?a|[bm]\.\s?ed|(?:ba|bs|ma|ms)\s+(?:in|of)|"
     r"(?-i:[BM]Ed|EdD|PGCE|BSN|MSN|LLB|LLM|MPhil)|major(?:ed)?\s+in|minor\s+in|dean'?s\s+list|cum\s+laude|"
@@ -495,7 +497,10 @@ _SCHOOL_NAME = re.compile(r"(?:\b[A-Z][\w'&.-]{0,30}\s+){1,5}(?i:University|Coll
 _NOT_PAID = re.compile(r"^\W*(?:unpaid|volunteer(?!\s+(?:coordinator|manager|services|support)\b))\b", re.I)
 # Jobs that students do at their own school, unless the resume says it was a regular one.
 _CAMPUS_JOB = re.compile(r"\b(?:student|campus|tutor|trainee|intern|(?:lab|laboratory|teaching|research|library|support|services)\s+assistant)\b", re.I)
-_REGULAR_JOB = re.compile(r"\b(?:full[- ]time|permanent|staff|paid)\b", re.I)
+_REGULAR_JOB = re.compile(r"\b(?:full[- ]time|permanent|staff|(?<!not )(?<!non-)paid)\b", re.I)
+_STUDENT_TITLE = re.compile(r"\bstudent\s+(?=" + _STUDENT_JOBS + ")", re.I)
+# A bullet that is itself a regular job: "Promoted to full-time technician", "Lab technician (paid)". Not "Trained paid staff".
+_REGULAR_BULLET = re.compile(r"(?:^\W*|\b(?:as|to)\s+(?:an?\s+)?|\()(?:full[- ]time|permanent|paid)\b", re.I)
 
 
 def _school(line: str) -> str:
@@ -535,10 +540,16 @@ def _without(period: Tuple[int, int], others: List[Tuple[int, int]]) -> List[Tup
     return left
 
 
-def _names_job(line: str) -> bool:
-    """Is this the title of a job, not a degree ("Master of Education in Teacher Leadership") or a student's place?"""
+def _studies(line: str, entry: str) -> bool:
+    """Is this line of the entry about study or volunteering? "Paid Student Nurse" is a job, "Full-time student" is not."""
+    return bool(_STUDY.search(_STUDENT_TITLE.sub("", line) if _REGULAR_JOB.search(entry) else line))
+
+
+def _names_job(line: str, employer: str = "") -> bool:
+    """Is this the title of a job, not a degree ("Master of Education in Teacher Leadership") or a student's place?
+    `employer` is the line beside it, which may say that the job is paid."""
     titled = any(not _STUDY_SUBJECT.match(line, m.end()) for m in _TITLE_WORDS.finditer(line)) or _SCHOOL_TITLE.search(line)
-    return bool(titled) and not _STUDY.search(line)
+    return bool(titled) and not _studies(line, f"{line} {employer}")
 
 
 def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
@@ -557,6 +568,7 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
     has_headings = any(kinds)
     section, ranges, taken, enrolled = "", [], -1, _enrolments(lines, sections, now)
     skipped, studying = False, []                    # of the entry that the line belongs to
+    parent = None                                    # (bullet, periods, skipped, studying) of the entry that bullets stand under
 
     def plain(j: int) -> bool:
         """Can line j be the title or the employer of the dates beside it, and is it of no other entry?"""
@@ -565,16 +577,18 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
 
     def title_beside(i: int) -> int:
         """The line above or below that names the job at the employer in line i, or -1."""
-        return next((j for j in (i - 1, i + 1) if plain(j) and _names_job(lines[j])
+        return next((j for j in (i - 1, i + 1) if plain(j) and _names_job(lines[j], lines[i])
                      and not (j > i and _RANGE_RE.fullmatch("".join(lines[j + 1:j + 2]).strip()))), -1)
     for i, line in enumerate(lines):
         if kinds[i]:
-            section, skipped, studying = kinds[i], False, []
+            section, skipped, studying, parent = kinds[i], False, [], None
             continue
         if has_headings and section != "work":
             continue                                 # education, projects, skills, ...
         # Once per line, not per range: one line can hold thousands of ranges.
         if not _RANGE_RE.search(line):
+            if parent and plain(i) and line.strip()[0].isupper() and ":" not in line and _names_job(line):
+                parent = None                        # the title of another job, without dates
             continue
         if section != "work":
             if not _SCHOOL_WORDS.search(" ".join(lines[max(0, i - 1):i + 2])):
@@ -582,8 +596,13 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
             continue
         if section_of(line.partition(":")[0]) in ("education", "credentials", "other"):
             continue                                 # "Volunteer work: Food bank 2015 - 2020"
-        named = _names_job(line)
-        if named or not _BULLET.match(line.strip()):    # a bullet without a job's title belongs to the entry above
+        named, periods = _names_job(line), _periods(line, now)
+        bullet = line.strip()[0] if _BULLET.match(line.strip()) else ""
+        below = parent and bullet and bullet != parent[0]
+        if below and (parent[2] or parent[3]) and not _REGULAR_BULLET.search(line.strip()) and all(
+                any(start <= a and b <= end for start, end in parent[1]) for a, b in periods):
+            _, _, skipped, studying = parent         # "- Worked as lab technician 2020 - 2022", within the time of the entry above
+        elif named or not bullet:                    # a bullet without a job's title belongs to the entry above
             alone = not re.search(r"[^\W\d_]{2}", _RANGE_RE.sub("", line))
             if alone:                                # title and employer have lines of their own, above the dates or below
                 beside = [j for j in (i - 2, i - 1) if plain(j) and plain(i - 1)] or [j for j in (i + 1, i + 2) if plain(i + 1) and plain(j)]
@@ -591,14 +610,17 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
                 beside = [j for j in [-1 if named else title_beside(i)] if j >= 0]
             entry = [line.strip(), *(lines[j].strip() for j in beside)]
             whole = ", ".join(entry)
-            skipped = any(_NOT_PAID.match(part) for part in entry) or bool(
-                _SCHOOL_WORDS.search(whole) and (any(map(_STUDY.search, entry)) or not (named or beside)))
+            school = _SCHOOL_WORDS.search(whole)
+            not_a_job = any(_NOT_PAID.match(part) or school and _studies(part, whole) for part in entry)
+            skipped = not_a_job or bool(school and not (named or beside))
             student = _CAMPUS_JOB.search(whole) and not _REGULAR_JOB.search(whole)
             near = entry + [lines[j] for j in (i + 1, i - 1) if plain(j)] if student else []        # "Lab Assistant 2019 - 2021", then the school
             studying = enrolled.get(next(filter(None, map(_school, near)), ""), [])
             taken = max([taken, i, *beside])
+            if not below:                            # under a school alone, bullets can name the jobs there
+                parent = (bullet, periods, not_a_job, studying)
         if not skipped:
-            ranges += [part for period in _periods(line, now) for part in (_without(period, studying) if studying else [period])]
+            ranges += [part for period in periods for part in (_without(period, studying) if studying else [period])]
     return ranges
 
 

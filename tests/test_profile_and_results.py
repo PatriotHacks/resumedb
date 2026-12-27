@@ -2,6 +2,7 @@
 import html
 import io
 import re
+import time
 
 import pytest
 
@@ -10,7 +11,7 @@ from app.data.models import Resume, SavedJob
 from app.matching_engine import MatchEngine
 from app.matching_engine.types import CandidateResult, Criterion, EngineResponse, MatchReason
 from app.services.matching import match_job, requirements
-from app.services.matching.redact import hide_contact_details
+from app.services.matching.redact import hide_contact_details, hide_personal_lines
 from app.services.resume_fields import (extract_fields, find_education, find_roles, find_years_experience, resume_sections, section_lines,
                                         section_of, unwrap)
 from app.views.recruiter import excerpt, place, reading_text, row_skills
@@ -170,6 +171,20 @@ AT_A_SCHOOL = [   # the years each resume shows, whoever the employer is
     ("paid internship at another school", layout("Paid Engineering Intern, Alder University, 2019 - 2021", "Birch University, 2018 - 2022"), 2),
     ("jobs that overlap study", layout("Supervisor, Fir Works, 2014 - 2021\nManager, Larch Works, 2018 - 2023", STUDIED), 9),
     ("unpaid tutor", layout("Coordinator, Cedar Works 2020 - 2023\nUnpaid volunteer tutor, Civic Centre 2014 - 2018", STUDIED), 3),
+    ("paid student title", layout("Paid Student Nurse, Alder University, 2019 - 2021", STUDIED), 2),
+    ("paid student title, a line for each part", layout("Paid Student Nurse\nAlder University\n2019 - 2021", STUDIED), 2),
+    ("student title, paid beside the employer", layout("Student Nurse\nAlder University (paid placement) 2019 - 2021", STUDIED), 2),
+    ("student title, not paid", layout("Student Nurse (not paid), Alder University, 2019 - 2021", STUDIED), None),
+    ("full-time student", layout("Full-time student, Alder University, 2019 - 2021", STUDIED), None),
+    ("student's job, bullet naming a job", layout("Lab Assistant, Alder University 2018 - 2022\n- Worked as lab technician 2020 - 2022", STUDIED), None),
+    ("student's job kept after graduating, bullet", layout("Lab Assistant, Alder University 2019 - 2025\n- Worked as technician 2020 - 2025", STUDIED), 3),
+    ("student's job, promoted", layout("Lab Assistant, Alder University 2018 - 2022\n- Promoted to full-time technician 2020 - 2022", STUDIED), 2),
+    ("student's job, paid staff in a bullet", layout("Lab Assistant, Alder University 2018 - 2022\n- Trained paid staff as technician 2020 - 2022", STUDIED), None),
+    ("unpaid, bullet naming a job", layout("Unpaid Larch Works 2018 - 2023\n- Worked as technician 2020 - 2022", STUDIED), None),
+    ("unpaid, then a bullet from another time", layout("Unpaid tutor, Civic Centre 2014 - 2018\n- Manager, Pine Works 2019 - 2024", STUDIED), 5),
+    ("unpaid, then a job with dated bullets only", layout("Unpaid tutor, Civic Centre 2014 - 2020\nDeveloper, Pine Works\n- Lead developer 2015 - 2018", STUDIED), 3),
+    ("a list of jobs, one unpaid", layout("- Unpaid tutor, Civic Centre 2014 - 2018\n- Nurse, Elm Hospital 2015 - 2017", STUDIED), 2),
+    ("jobs in bullets under the school", layout("Alder University 2016 - 2024\n- Research Manager 2016 - 2020\n- Laboratory Director 2020 - 2024", STUDIED), 8),
 ]
 
 
@@ -346,6 +361,26 @@ def test_an_excerpt_keeps_what_follows_a_contact_on_the_same_line():
     ("Plumbing | Date of birth - 1988 | Welding", ["Plumbing"]), ("Tools: lathe, Plumbing, Welding: MIG", ["Tools: lathe", "Plumbing", "Welding: MIG"])])
 def test_a_personal_label_inside_a_line_of_skills_is_hidden(line, skills):
     assert row_skills(Resume(candidate_name="Ann Synth", text=f"Skills\n{line}")) == skills
+
+
+@pytest.mark.parametrize("line", ["Plumbing, Location: Leeds, Nationality: Exampleland", "Plumbing | Nationality: Exampleland",
+                                  "Plumbing (Location: Leeds)", "Plumbing. Nationality: Exampleland", "Plumbing\tCity: Leeds",
+                                  "Plumbing, Phone: 555, Location: Leeds", "- Nationality: Exampleland"])
+def test_a_personal_label_inside_a_line_is_in_neither_the_skills_nor_the_quote(app, store, line):
+    r = store.add_resume(Resume(candidate_name="Ann Synth", text=f"Skills\nWelding\n{line}\nExperience\nYork branch manager, home visits, for ten years"))
+    c = app.test_client()
+    c.post("/preview-role", data={"role": "recruiter"})
+    page = c.get("/recruiter/?q=york").get_data(as_text=True)
+    assert "<mark>York</mark> branch manager, home visits, for ten years" in page and "Welding" in page
+    assert not re.search("Leeds|Exampleland|Nationality", page)
+    assert line.split("\t")[-1] in html.unescape(c.get(f"/recruiter/resumes/{r.id}").get_data(as_text=True))
+
+
+def test_looking_for_labels_in_long_lines_stays_fast():
+    began = time.perf_counter()
+    for text in (" " * 400_000, "a, " * 130_000, "a - " * 100_000):
+        assert hide_personal_lines(text) == text
+    assert time.perf_counter() - began < 5
 
 
 def test_an_exact_day_is_hidden_in_lists():

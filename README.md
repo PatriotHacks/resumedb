@@ -639,7 +639,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
     school counts before, during and after studying; only for a student's job
     (such as lab assistant, tutor or intern) are the years left out in which
     the education section says the person was enrolled at that same school,
-    unless the job is called full-time, permanent, staff or paid. Section
+    unless the job is called full-time, permanent, staff or paid. A dated
+    bullet within the time of a student's or unpaid job belongs to it. Section
     headings are recognised by common names, so an unusual one can still add
     or lose years: check them in the resume. Numbers that aren't about experience ("migrated 10 years of
     data") are ignored. Resumes uploaded before this change keep the values
