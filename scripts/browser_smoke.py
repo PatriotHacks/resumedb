@@ -70,6 +70,28 @@ def main():
             page.wait_for_url("**/upload/done")
             check(True, f"uploaded {name} through the uploader page")
 
+        # A single file is checked before sending too, and a form that is being sent says so.
+        page.goto(base + "/upload/")
+        said = []
+        for name, size in (("notes.txt", 5), ("huge.pdf", 10 * 1024 * 1024), ("fine.pdf", 5)):
+            page.set_input_files("#resume", files={"name": name, "mimeType": "application/octet-stream", "buffer": b"x" * size})
+            said.append((page.evaluate("document.getElementById('resume').checkValidity()"), page.inner_text("#resume-chosen")))
+        check([ok for ok, _ in said] == [False, False, True] and all(words for _, words in said),
+              f"a single file of the wrong type or size is stopped before sending {said}")
+        page.set_input_files("#resume", files={"name": "notes.txt", "mimeType": "application/octet-stream", "buffer": b"x"})
+        page.set_input_files("#resume", files=[])                 # the choice is cancelled: its message goes too
+        check(page.inner_text("#resume-chosen") == "" and not page.evaluate("document.getElementById('resume').validity.customError")
+              and page.locator(".has-problem").count() == 0, "taking back a refused file takes back its message")
+        page.set_input_files("#resume", files={"name": "fine.pdf", "mimeType": "application/octet-stream", "buffer": b"x"})
+        page.click("main button[type=submit]")                    # name and email are missing: nothing is sent
+        idle = page.locator("[data-busy-status]").is_hidden() and page.locator("main button[type=submit]").is_enabled()
+        page.fill("#name", "Busy Viewer")
+        page.fill("#email", "busy@example.com")
+        page.evaluate("document.querySelector('main form').addEventListener('submit', e => e.preventDefault())")
+        page.click("main button[type=submit]")
+        check(idle and page.locator("[data-busy-status]").is_visible() and page.locator("main button[type=submit]").is_disabled(),
+              "an upload shows that it is running, a refused form doesn't")
+
         # Several files at once: one name and email each, limits checked before sending, a result per file.
         bulk_errors = []
         page.on("pageerror", lambda e: bulk_errors.append(str(e)))
@@ -218,6 +240,25 @@ def main():
                         faults += [f"focus: {lost}"] if lost else []
                 home.close()
             check(not faults, f"{role} home: all visible, navigation included, at five widths, without scripts and with reduced motion; focus stays visible {faults[:3]}")
+
+        # The sidebar looks the same for every role: size, brand, entries and the current page's mark, and it holds the notice.
+        sidebar_look = """() => { const of = (s, rect) => { const e = document.querySelector(s), c = getComputedStyle(e), r = e.getBoundingClientRect();
+            return [s, r.height, ...(rect ? [r.x, r.y, r.width] : []), c.backgroundColor, c.color, c.fontSize, c.fontWeight, c.flexDirection]; };
+          return [of(".sidebar", true), of(".sidebar .brand", true), of(".nav", true), of(".nav-item[aria-current]", innerWidth > 600), of(".nav-item:not([aria-current])"),
+            of(".preview-note", true)].map(x => x.join(" ")).concat(document.querySelector(".sidebar").contains(document.querySelector(".preview-note"))); }"""
+        looks = {}
+        for role, path in (("uploader", "/upload/home"), ("recruiter", "/welcome/"), ("admin", "/welcome/")):
+            side = browser.new_context()
+            switch_role(side, base, role)
+            spg = side.new_page()
+            for w in (1440, 820, 390):
+                spg.set_viewport_size({"width": w, "height": 900})
+                spg.goto(base + path)
+                look = spg.evaluate(sidebar_look)
+                looks[role, w] = [part for part in look if w <= 600 or not str(part).startswith(".nav ")]      # its height depends on the entries
+            side.close()
+        differ = [(role, w, a, b) for (role, w), look in looks.items() for a, b in zip(looks["recruiter", w], look) if a != b]
+        check(not differ and all(look[-1] is True for look in looks.values()), f"the sidebar looks the same for every role at three widths and holds the preview notice {differ[:2]}")
 
         narrow = browser.new_context(viewport={"width": 320, "height": 700}, has_touch=True)
         switch_role(narrow, base, "admin")

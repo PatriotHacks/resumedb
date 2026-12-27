@@ -29,17 +29,20 @@ White page, navy type, Salam's teal for what can be used or is selected. Everyth
 | `--control`, `--control-sm` | 44 and 36 px high controls |
 
 Content is at most 75rem wide and running text 65 characters. Widths that change the layout: 600 px (navigation at the bottom),
-860 px (comparison labels move above their columns), 1000 px (rows of
+860 px (comparison labels move above their columns, the people list becomes blocks), 1000 px (rows of
 candidates stack, the tray takes two lines, help moves below its task), 1200 px (navigation with words at the side), 1360 px (notes beside the resume).
 
 ## Components
 
+- **Sidebar** `.sidebar`: one for every role, with the same brand, icons, spacing and mark for the current page; only the entries differ
+  (uploaders: Home, Upload, Bulk upload). The preview notice and "Viewing as" stand at its foot. On phones the brand and the notice are
+  at the top of the page and the entries in a bar at the bottom. There is no second bar above the content.
 - **Page heading** `.page-head`: small label, title, one line of help, the page's main link at the right, a navy rule below.
 - **Buttons** `.btn`: one filled button for each task; `.btn-secondary` for the rest, `.btn-danger` for deleting, which always asks first (`.confirm`).
 - **Messages** `.flash`: say what happened and what to do next.
 - **Library search** `.find`: finds people, and looks different from job match on purpose: one large open field, no card, and no words
   about matching or fit. The page and an empty result point to Job match for that. Names that contain the words come first.
-- **"+" sections** `.disclosure`: what is needed only sometimes (filters; renaming and deleting a shortlist). They open under their own
+- **"+" sections** `.disclosure`: what is needed only sometimes (filters; adding a person; renaming and deleting a shortlist). They open under their own
   line, so the line never moves, and open by themselves only to show an error.
 - **Filters in force** `.applied`: one removable item each, above the results. The filter section stays closed, so the results stay in view.
 - **Count and order** `.result-bar`: directly above the list. The order applies with "Sort", never on selection, for the arrow keys.
@@ -62,6 +65,11 @@ candidates stack, the tray takes two lines, help moves below its task), 1200 px 
   its evidence on the same line. What is missing comes first, because that is what to ask about. A mark always has a word.
 - **Any matching engine**: a results page shows only what an engine returns through its contract, and copes with the parts it leaves out (importance, weights,
   explanations). Wording, weights or limits of the built-in matcher belong in `matching/_builtin.html`.
+- **Uploads** `.dropzone`, `.up-file`, `.up-results`: the form at the left, what helps at the right. The browser checks size and number, and the type
+  of a single file, before sending; the server checks everything again. In a batch one bad file never stops the others. A problem is said at its field and in the message above. While files are sent, a moving line and a sentence say so; no
+  invented percentage. A result starts with its status as a word, in one column, then the file and the reason.
+- **Figures** `.match-tiles`, `.match-bars`: a number always comes with what it is out of. Numbers are text in one column; bars repeat them. Zeros are quieter.
+- **People** (administration): one line for each person; role and removal at the row. Someone who can't be changed says why there.
 - **Comparison** `.cmp`: one column per candidate, the same facts on the same line. Skills that at least two have come first, in the
   same order everywhere, with a check or a dash; the rest below. No score, order or colour may suggest a ranking.
 

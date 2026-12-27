@@ -43,12 +43,12 @@ Run the tests:
 
 ## The three views
 
-There is no sign-in yet. Use the **"Viewing as"** dropdown in the top-right
-corner to preview each role:
+There is no sign-in yet. Use the **"Viewing as"** dropdown in the sidebar
+(at the top of the page on a phone) to preview each role:
 
 | Role | Lands on | Can do |
 |---|---|---|
-| **Uploader** | `/upload/home` | **Home**: how it works, and the form. They upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Several resumes** can be uploaded at once at `/upload/bulk` |
+| **Uploader** | `/upload/home` | **Home**: how it works, and the form. They upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Bulk upload** (`/upload/bulk`): several resumes at once |
 | **Recruiter** | `/welcome/` | **Home**: what the app does, with a link to each part. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description, or pick a saved one, and get the top 5; keep results in the matching history |
 | **Admin** | `/welcome/` | Everything a recruiter can do, plus **Upload** and the **Admin** page: add/remove people and set their role. The last admin can't be removed or demoted |
 
