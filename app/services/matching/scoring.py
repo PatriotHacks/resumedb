@@ -137,8 +137,8 @@ _AWS_CERTIFICATES = ["AWS " + name for name in ("Solutions Architect", "Develope
 
 
 # A certification the resume says is not held: still being studied for or booked, or run out. The words count right before
-# the name ("Studying for the …") or at the end of its item ("… exam scheduled", "… (expired 2021)"), not anywhere on the
-# line: "Planned and ran a migration as an AWS Certified engineer" says nothing about the certificate.
+# the name ("Studying for the …") or at the end of its item, a few words on ("… exam scheduled", "… (expired 2021)"), not
+# anywhere on the line: "Planned and ran a migration as an AWS Certified engineer" says nothing about the certificate.
 # shortcut: a status on another line, and a past "valid until" date, are not read.
 _UNHELD = r"(?:expired|lapsed|scheduled|booked|pending|planned|expected|in\s+progress|under\s*way|preparing|studying|pursuing)"
 _UNHELD_BEFORE = re.compile(rf"\b(?:{_UNHELD}|working\s+(?:towards?|on))(?:\s*:|\s+(?:for|to\s+(?:take|sit|earn|obtain)))?"
@@ -156,7 +156,10 @@ def _unheld(text: str, m: "re.Match") -> bool:
     end = len(text) if end < 0 else end
     before = _ITEM_END.split(text[max(start, m.start() - 80):m.start()])[-1]
     after = _ITEM_END.split(text[m.end():min(end, m.end() + 120)])[0]
-    return (bool(_UNHELD_BEFORE.search(before) or _UNHELD_AFTER.search(after))
+    status = _UNHELD_AFTER.search(after)
+    # "… Solutions Architect - Associate certification exam scheduled", but not the end of a sentence about the work.
+    status = status and len(re.findall(r"\w+", after[:status.start()])) <= 6
+    return (bool(status or _UNHELD_BEFORE.search(before))
             and not _RENEWED.search(text, start, min(end, m.end() + 120)))
 
 

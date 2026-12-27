@@ -154,6 +154,7 @@ def test_a_certificate_that_is_not_held_earns_nothing(line):
     "Certifications\nAWS Certified Developer expired 2019, renewed 2023",
     "Certifications\nAWS Certified Developer (expired)\nAWS Certified Solutions Architect",
     "Experience\nAWS Certified engineer who planned and scheduled the migration",
+    "Experience\nAWS Certified engineer who delivered every stage of the large data migration as planned",
     "Experience\nPlanned AWS Certified training for the team\nSummary\nAWS Certified.",
 ])
 def test_a_held_certificate_still_counts(text):
