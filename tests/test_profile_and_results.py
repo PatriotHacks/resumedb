@@ -184,6 +184,19 @@ AT_A_SCHOOL = [   # the years each resume shows, whoever the employer is
     ("unpaid, then a bullet from another time", layout("Unpaid tutor, Civic Centre 2014 - 2018\n- Manager, Pine Works 2019 - 2024", STUDIED), 5),
     ("unpaid, then a job with dated bullets only", layout("Unpaid tutor, Civic Centre 2014 - 2020\nDeveloper, Pine Works\n- Lead developer 2015 - 2018", STUDIED), 3),
     ("a list of jobs, one unpaid", layout("- Unpaid tutor, Civic Centre 2014 - 2018\n- Nurse, Elm Hospital 2015 - 2017", STUDIED), 2),
+    *((f"student nurse, {status}", layout(f"Student Nurse ({status}), Alder University, 2019 - 2021", STUDIED), years) for status, years in (
+        ("unpaid staff placement", None), ("not  paid", None), ("not-paid", None), ("non-paid", None), ("without pay", None), ("full-time, unpaid", None),
+        ("full-time unpaid", None), ("not a paid position", None), ("not full-time", None), ("paid: no", None), ("supervised by paid staff", None),
+        ("staff training", None), ("full-time student", None), ("paid and permanent", 2), ("permanent staff", 2), ("paid part-time", 2), ("full-time", 2),
+        ("paid staff position", 2), ("paid, not full-time", 2))),
+    ("unpaid, after the title", layout("Technician (unpaid staff placement), Elm Works, 2019 - 2021", STUDIED), None),
+    ("an employer named for unpaid carers", layout("Manager, Unpaid Carers Trust, 2019 - 2021", STUDIED), 2),
+    ("unpaid, indented bullet with the same mark", layout("- Unpaid tutor, Civic Centre 2018 - 2023\n  - Worked as Technician 2020 - 2022", STUDIED), None),
+    ("unpaid, bullet two levels down", layout("- Unpaid tutor, Civic Centre 2018 - 2023\n  - Ran groups 2019 - 2020\n    - Worked as Technician 2020 - 2022", STUDIED), None),
+    ("student's job, indented bullet with the same mark", layout("- Lab Assistant, Alder University 2018 - 2022\n  - Technician 2020 - 2022", STUDIED), None),
+    ("unpaid, indented promotion", layout("- Unpaid tutor, Civic Centre 2018 - 2023\n  - Promoted to full-time technician 2020 - 2022", STUDIED), 2),
+    ("unpaid, then a peer after an indented bullet", layout("- Unpaid tutor, Civic Centre 2018 - 2023\n  - Helped 2019 - 2020\n- Nurse, Elm Hospital 2020 - 2022", STUDIED), 2),
+    ("an indented list of jobs, one unpaid", layout("  - Unpaid tutor, Civic Centre 2018 - 2023\n  - Nurse, Elm Hospital 2020 - 2022", STUDIED), 2),
     ("jobs in bullets under the school", layout("Alder University 2016 - 2024\n- Research Manager 2016 - 2020\n- Laboratory Director 2020 - 2024", STUDIED), 8),
 ]
 

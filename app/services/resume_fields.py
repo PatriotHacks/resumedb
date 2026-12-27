@@ -13,6 +13,7 @@ import re
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import takewhile
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from .negation import first_affirmed, is_negated
@@ -479,6 +480,17 @@ def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
     return total
 
 
+_TITLE_WORDS = re.compile(
+    r"\b(engineer|developer|programmer|architect|analyst|scientist|designer|"
+    r"manager|director|consultant|specialist|administrator|lead|officer|"
+    r"coordinator|accountant|recruiter|executive|associate|technician|"
+    r"strategist|marketer|writer|editor|owner|founder|head|vp|president|"
+    r"intern|assistant|representative|advisor|nurse|teacher|attorney|counsel|lawyer|solicitor|paralegal|clerk|chef|cook|"
+    r"baker|server|bartender|electrician|plumber|carpenter|joiner|welder|mechanic|machinist|operator|driver|dispatcher|"
+    r"supervisor|foreman|surveyor|inspector|therapist|pharmacist|physician|doctor|paramedic|dentist|veterinarian|caregiver|"
+    r"carer|professor|lecturer|instructor|tutor|principal|librarian|counsell?or|social\s+worker|firefighter|guard|"
+    r"receptionist|secretary|bookkeeper|auditor|buyer|planner|cashier|agent|broker|journalist|photographer|translator)s?\b",
+    re.IGNORECASE)
 _STUDENT_JOBS = (r"(?:nurse|teacher|midwife|paramedic|therapist|pharmacist|counsell?or|assistant|worker|technician|tutor|"
                  r"ambassador)\b")
 # What says that a line in the work section is not a job: a degree, a student's place or volunteering.
@@ -494,13 +506,44 @@ _STUDY_SUBJECT = re.compile(r"\s+(?:training|education|leadership|preparation|st
 
 
 _SCHOOL_NAME = re.compile(r"(?:\b[A-Z][\w'&.-]{0,30}\s+){1,5}(?i:University|College|School|Institute|Academy)\b|\b(?i:University\s+of)(?:\s+[A-Z][\w'-]{1,30}){1,3}")
-_NOT_PAID = re.compile(r"^\W*(?:unpaid|volunteer(?!\s+(?:coordinator|manager|services|support)\b))\b", re.I)
 # Jobs that students do at their own school, unless the resume says it was a regular one.
 _CAMPUS_JOB = re.compile(r"\b(?:student|campus|tutor|trainee|intern|(?:lab|laboratory|teaching|research|library|support|services)\s+assistant)\b", re.I)
-_REGULAR_JOB = re.compile(r"\b(?:full[- ]time|permanent|staff|(?<!not )(?<!non-)paid)\b", re.I)
 _STUDENT_TITLE = re.compile(r"\bstudent\s+(?=" + _STUDENT_JOBS + ")", re.I)
-# A bullet that is itself a regular job: "Promoted to full-time technician", "Lab technician (paid)". Not "Trained paid staff".
-_REGULAR_BULLET = re.compile(r"(?:^\W*|\b(?:as|to)\s+(?:an?\s+)?|\()(?:full[- ]time|permanent|paid)\b", re.I)
+# How a resume says that a job was a regular or an unpaid one: _status.
+_NO_PAY = re.compile(r"\b(?:un-?(?:paid|salaried)|(?:not|non|never|no|without|isn['’]t|wasn['’]t)[\s-]+(?:\w+\s+)?(?:paid|pay|salary|salaried|wages?)"
+                     r"|(?:paid|salaried)\s?[:-]\s?(?:no|none|never|not)(?!\s?\w))\b")
+_VOLUNTEERS_STAFF = re.compile(r"\bvolunteer(?=\s+(?:coordinator|manager|services|support)\b)")
+_PART_BREAK = re.compile(r"[,;|/()\[\]]|:(?!\s?no)|\s[-–—]+(?=\s)|\b(?:as|but|became|to)\b")
+_UNPAID_WORDS = {"unpaid", "volunteer", "voluntary"}
+_REGULAR_WORDS = {"paid", "salaried", "full-time", "permanent", "staff"}
+_STATUS_WORDS = _UNPAID_WORDS | _REGULAR_WORDS | set(
+    "part-time temporary summer seasonal casual hourly a an and work position placement role post job internship traineeship employment "
+    "employee contract basis".split())
+_JOB_TITLE_END = re.compile(rf"(?:{_TITLE_WORDS.pattern}|\b{_STUDENT_JOBS})(?<!s)$", re.I)
+
+
+def _status(entry: str) -> str:
+    """What the entry says about its job: "unpaid", "regular" or "" (nothing, or not clear).
+
+    The entry is read in its parts ("Nurse", "unpaid staff placement"). A status is about the job where the part holds status words
+    only, or status words before or after a job's title; elsewhere it is about something else ("trained paid staff", "Unpaid Carers
+    Trust"). Unpaid also counts where the entry begins with it or a part ends with it, and wins over any other status."""
+    text = _NO_PAY.sub("unpaid", " ".join(re.sub(r"\b(full|part) time\b", r"\1-time", _RANGE_RE.sub(" , ", entry).lower()).split()))
+    text = _VOLUNTEERS_STAFF.sub("volunteers", text.replace("from unpaid", "from"))
+    regular, first = False, True
+    for part in _PART_BREAK.split(text):
+        words = [w for w in re.findall(r"[^\W_][\w'’&.-]*", part) if not w[0].isdigit()]
+        if not words:
+            continue
+        before = list(takewhile(_STATUS_WORDS.__contains__, words))
+        after = list(takewhile(_STATUS_WORDS.__contains__, reversed(words[len(before):])))
+        rest = words[len(before):len(words) - len(after)]
+        of_job = not rest or bool(_JOB_TITLE_END.search(" ".join(rest[-2:])))
+        if _UNPAID_WORDS.intersection(after) or (of_job or first) and _UNPAID_WORDS.intersection(before):
+            return "unpaid"
+        regular = regular or of_job and bool(_REGULAR_WORDS.intersection(before + after))
+        first = False
+    return "regular" if regular and "unpaid" not in text else ""
 
 
 def _school(line: str) -> str:
@@ -542,7 +585,7 @@ def _without(period: Tuple[int, int], others: List[Tuple[int, int]]) -> List[Tup
 
 def _studies(line: str, entry: str) -> bool:
     """Is this line of the entry about study or volunteering? "Paid Student Nurse" is a job, "Full-time student" is not."""
-    return bool(_STUDY.search(_STUDENT_TITLE.sub("", line) if _REGULAR_JOB.search(entry) else line))
+    return bool(_STUDY.search(_STUDENT_TITLE.sub("", line) if _status(entry) == "regular" else line))
 
 
 def _names_job(line: str, employer: str = "") -> bool:
@@ -567,8 +610,7 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
         sections[i] = kind or kinds[i]
     has_headings = any(kinds)
     section, ranges, taken, enrolled = "", [], -1, _enrolments(lines, sections, now)
-    skipped, studying = False, []                    # of the entry that the line belongs to
-    parent = None                                    # (bullet, periods, skipped, studying) of the entry that bullets stand under
+    outline: List[tuple] = []                        # the entries a bullet can stand under: (level, periods, skipped, not a job, studying)
 
     def plain(j: int) -> bool:
         """Can line j be the title or the employer of the dates beside it, and is it of no other entry?"""
@@ -581,14 +623,14 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
                      and not (j > i and _RANGE_RE.fullmatch("".join(lines[j + 1:j + 2]).strip()))), -1)
     for i, line in enumerate(lines):
         if kinds[i]:
-            section, skipped, studying, parent = kinds[i], False, [], None
+            section, outline = kinds[i], []
             continue
         if has_headings and section != "work":
             continue                                 # education, projects, skills, ...
         # Once per line, not per range: one line can hold thousands of ranges.
         if not _RANGE_RE.search(line):
-            if parent and plain(i) and line.strip()[0].isupper() and ":" not in line and _names_job(line):
-                parent = None                        # the title of another job, without dates
+            if outline and plain(i) and line.strip()[0].isupper() and ":" not in line and _names_job(line):
+                outline = []                         # the title of another job, without dates
             continue
         if section != "work":
             if not _SCHOOL_WORDS.search(" ".join(lines[max(0, i - 1):i + 2])):
@@ -597,28 +639,33 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
         if section_of(line.partition(":")[0]) in ("education", "credentials", "other"):
             continue                                 # "Volunteer work: Food bank 2015 - 2020"
         named, periods = _names_job(line), _periods(line, now)
-        bullet = line.strip()[0] if _BULLET.match(line.strip()) else ""
-        below = parent and bullet and bullet != parent[0]
-        if below and (parent[2] or parent[3]) and not _REGULAR_BULLET.search(line.strip()) and all(
-                any(start <= a and b <= end for start, end in parent[1]) for a, b in periods):
-            _, _, skipped, studying = parent         # "- Worked as lab technician 2020 - 2022", within the time of the entry above
-        elif named or not bullet:                    # a bullet without a job's title belongs to the entry above
+        text = line.strip()
+        bullet = text[0] if _BULLET.match(text) else ""
+        # Deeper is below, and so is another mark at the same depth. Any other bullet, or a line without one, ends the entries before it.
+        level = (len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip()), bullet) if bullet else (-1, "")
+        peer = next((n for n, (other, *_) in enumerate(outline) if other[0] > level[0] or other == level), len(outline))
+        outline = outline[:peer] if bullet else []
+        _, span, skipped, not_a_job, studying = outline[-1] if outline else ((), [], False, False, [])
+        # A bullet belongs to the entry above it. One that names a job is a job of its own, unless the one above is unpaid or a
+        # student's, covers its years, and the bullet doesn't say that it was a regular job.
+        own = not outline or named and not ((not_a_job or studying) and _status(text) != "regular" and all(
+            any(start <= a and b <= end for start, end in span) for a, b in periods))
+        if own:
             alone = not re.search(r"[^\W\d_]{2}", _RANGE_RE.sub("", line))
             if alone:                                # title and employer have lines of their own, above the dates or below
                 beside = [j for j in (i - 2, i - 1) if plain(j) and plain(i - 1)] or [j for j in (i + 1, i + 2) if plain(i + 1) and plain(j)]
             else:
                 beside = [j for j in [-1 if named else title_beside(i)] if j >= 0]
-            entry = [line.strip(), *(lines[j].strip() for j in beside)]
+            entry = [text, *(lines[j].strip() for j in beside)]
             whole = ", ".join(entry)
             school = _SCHOOL_WORDS.search(whole)
-            not_a_job = any(_NOT_PAID.match(part) or school and _studies(part, whole) for part in entry)
+            not_a_job = any(_status(part) == "unpaid" or school and _studies(part, whole) for part in entry)
             skipped = not_a_job or bool(school and not (named or beside))
-            student = _CAMPUS_JOB.search(whole) and not _REGULAR_JOB.search(whole)
+            student = _CAMPUS_JOB.search(whole) and _status(whole) != "regular"
             near = entry + [lines[j] for j in (i + 1, i - 1) if plain(j)] if student else []        # "Lab Assistant 2019 - 2021", then the school
             studying = enrolled.get(next(filter(None, map(_school, near)), ""), [])
             taken = max([taken, i, *beside])
-            if not below:                            # under a school alone, bullets can name the jobs there
-                parent = (bullet, periods, not_a_job, studying)
+            outline.append((level, periods, skipped, not_a_job, studying))
         if not skipped:
             ranges += [part for period in periods for part in (_without(period, studying) if studying else [period])]
     return ranges
@@ -664,17 +711,6 @@ def find_years_experience(text: str, current_year: Optional[int] = None) -> Opti
 # ---------------------------------------------------------------------------
 # Headline (job title)
 # ---------------------------------------------------------------------------
-_TITLE_WORDS = re.compile(
-    r"\b(engineer|developer|programmer|architect|analyst|scientist|designer|"
-    r"manager|director|consultant|specialist|administrator|lead|officer|"
-    r"coordinator|accountant|recruiter|executive|associate|technician|"
-    r"strategist|marketer|writer|editor|owner|founder|head|vp|president|"
-    r"intern|assistant|representative|advisor|nurse|teacher|attorney|counsel|lawyer|solicitor|paralegal|clerk|chef|cook|"
-    r"baker|server|bartender|electrician|plumber|carpenter|joiner|welder|mechanic|machinist|operator|driver|dispatcher|"
-    r"supervisor|foreman|surveyor|inspector|therapist|pharmacist|physician|doctor|paramedic|dentist|veterinarian|caregiver|"
-    r"carer|professor|lecturer|instructor|tutor|principal|librarian|counsell?or|social\s+worker|firefighter|guard|"
-    r"receptionist|secretary|bookkeeper|auditor|buyer|planner|cashier|agent|broker|journalist|photographer|translator)s?\b",
-    re.IGNORECASE)
 _SKIP_LINE = re.compile(r"@|https?://|www\.|resume|curriculum vitae|\d{3}", re.IGNORECASE)
 
 
