@@ -105,16 +105,7 @@
 .rec-text-alt:focus { position: static; display: block; margin: .75rem auto; padding: .5rem 1rem; border-radius: var(--radius-sm);
   border: 2px solid var(--teal); background: var(--surface); color: var(--navy); font: inherit; font-weight: 600; cursor: pointer; }
 
-/* What a "+" opens: the library's filters, a shortlist's name and deletion. */
-.disclosure { margin-bottom: var(--s4); }
 .find .disclosure { margin-block: var(--s2) var(--s4); }
-.disclosure > summary { display: inline-flex; align-items: center; min-height: var(--control); cursor: pointer; font-weight: 600; color: var(--teal-ink); list-style: none; }
-.disclosure > summary::-webkit-details-marker { display: none; }
-.disclosure > summary:hover { color: var(--navy); }
-.disclosure > summary::before { content: "+"; width: 1.25rem; font-size: 1.25rem; line-height: 1; }
-.disclosure[open] > summary::before { content: "\2212"; }
-.disclosure-body { padding: var(--s5); background: var(--tint-2); border-top: 1px solid var(--navy); }
-.disclosure-body input[type=text] { width: 100%; }
 .filter-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--s5) var(--s6); align-items: start; }
 .filter-groups fieldset { display: grid; gap: var(--s4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .filter-groups legend { padding: 0 0 var(--s3); font-weight: 600; color: var(--navy); }
@@ -127,10 +118,9 @@
 .manage > form .btn, .list-new .btn { margin-top: 1.9rem; }                /* level with the input, under its label */
 .manage p { margin: 0 0 var(--s3); }
 .manage .field-problem, .list-new .field-problem { margin: 0; }
-.field-problem { color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
 .list-new { max-width: 40rem; margin-bottom: var(--s6); }
 @media (max-width: 860px) { .manage { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 600px) { .disclosure-body { padding: var(--s4); }
+@media (max-width: 600px) {
   .manage > form, .list-new { grid-template-columns: minmax(0, 1fr); }       /* the whole width for the name */
   .manage > form .btn, .list-new .btn { margin-top: 0; justify-self: start; }
   .find .rec-search-input { flex-basis: 8rem; min-width: 0; }
