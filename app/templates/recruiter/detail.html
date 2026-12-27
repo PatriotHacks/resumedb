@@ -35,7 +35,7 @@
   <h2 id="qualifications-heading">Qualifications</h2>
   <dl class="facts">
     <div><dt>Experience</dt>
-      <dd>{% if resume.years_experience is not none %}<span class="facts-figure">{{ "%g"|format(resume.years_experience) }} {{ "year" if resume.years_experience == 1 else "years" }}</span>{% elif not roles %}<span class="muted">Not found</span>{% endif %}
+      <dd>{% if resume.years_experience is not none %}<span class="facts-figure">{{ resume.years_experience|years }}</span>{% elif not roles %}<span class="muted">Not found</span>{% endif %}
         {% if roles %}<ul class="facts-list">{% for r in roles %}<li>{{ r }}</li>{% endfor %}</ul>
         {% if more_roles %}<span class="muted">and {{ more_roles }} more in the resume</span>{% endif %}{% endif %}</dd></div>
     <div><dt>Education</dt>
@@ -55,7 +55,7 @@
     <h2 id="contact-heading">Contact</h2>
     <dl class="contact-facts">
       <div><dt>Email</dt>
-        <dd>{% if resume.email %}<a href="mailto:{{ resume.email|urlencode|replace("%40", "@") }}">{{ resume.email }}</a>{% else %}<span class="muted">Not given</span>{% endif %}</dd></div>
+        <dd>{% if resume.email %}<a href="mailto:{{ resume.email|urlencode|replace("%40", "@") }}">{% set at = resume.email.rfind("@") + 1 %}{{ resume.email[:at] }}<wbr>{{ resume.email[at:] }}</a>{% else %}<span class="muted">Not given</span>{% endif %}</dd></div>
       <div><dt>Phone</dt><dd>{% if resume.phone %}{{ resume.phone }}{% else %}<span class="muted">Not found</span>{% endif %}</dd></div>
       <div><dt>Location</dt><dd>{% if resume.location %}{{ resume.location }}{% else %}<span class="muted">Not found</span>{% endif %}</dd></div>
       <div><dt>Uploaded</dt><dd>{{ resume.uploaded_at[:10] }}</dd></div>
@@ -147,7 +147,7 @@
       <p class="rec-viewer-status muted" data-doc-status>Loading {{ doc_file.filename }}…</p>
       <noscript><p class="rec-viewer-status">The document viewer needs JavaScript. The resume text is shown below.</p></noscript>
     </div>
-    <p class="muted rec-doc-file">{{ icon("file", 16) }} {{ doc_file.filename }}<span data-doc-pages></span></p>
+    <p class="muted rec-doc-file">{{ icon("file", 16) }} <span>{{ doc_file.filename }}<span data-doc-pages></span></span></p>
     {% else %}
     <p class="muted rec-viewer-status">No document to show. See the Text tab.</p>
     {% endif %}

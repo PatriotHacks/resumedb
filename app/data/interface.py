@@ -78,6 +78,10 @@ class DataStore(ABC):
         """The resumes with these ids, in the order given. Ids that don't exist are left out."""
 
     @abstractmethod
+    def get_resumes_named(self, names: List[str]) -> List[Resume]:
+        """Every resume whose candidate has one of these names (compared by name_key), oldest first."""
+
+    @abstractmethod
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         """How many resumes match `query` and `filters` (all of them if both are empty). Same
         matching as search_resumes, so counts and pages always agree."""

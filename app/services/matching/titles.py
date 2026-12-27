@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from typing import List, Set, Tuple
 
+from ..resume_fields import resume_sections
+
 _REPLACEMENTS = [
     (r"back[\s-]?end", "backend"), (r"front[\s-]?end", "frontend"), (r"full[\s-]?stack", "fullstack"),
     (r"dev[\s-]?ops", "devops"), (r"site\s+reliability", "sre"), (r"machine\s+learning", "ml"),
@@ -97,7 +99,8 @@ def title_lines(headline: str, text: str) -> List[str]:
     non-bullet lines of the resume that read like titles rather than sentences
     ("Lead Backend Engineer, Northwind Widgets (2020 - present)")."""
     lines = [headline] if headline else []
-    for raw in (text or "").splitlines():
+    # "B.S. in Software Engineering" under Education is a degree, not a job held.
+    for raw in [line for kind, _, body in resume_sections(text or "") if kind != "education" for line in body]:
         line = raw.strip()
         if not line or len(line) > 80 or line[0] in "•*·-–—>":
             continue

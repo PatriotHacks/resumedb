@@ -10,6 +10,7 @@ details or address), so identity can't influence the result.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -18,6 +19,7 @@ from .requirements import DEV_ROLE_WORDS, Requirement, skill_spec
 from .titles import role_fit
 from .skills import IMPLIES
 from ..negation import first_affirmed
+from ..resume_fields import resume_sections, years_text
 from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
                    cert_aliases, education_level, find_affirmed, only_negated, skill_aliases, snippet,
                    term_pattern, to_number)
@@ -130,6 +132,13 @@ def _join(names: List[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+# AWS's certificates as a certifications section lists them, often without "Certified". Only there: elsewhere these are job titles.
+_AWS_CERTIFICATES = ["AWS " + name for name in ("Solutions Architect", "Developer", "SysOps Administrator", "DevOps Engineer", "Cloud Practitioner")]
+
+
+_NOT_YET = re.compile(r"\b(?:studying|pursuing|preparing|planned|expected|in progress)\b", re.I)
+
+
 def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -> Tuple[float, str]:
     """(credit, detail) for one requirement."""
     if req.kind == "skill":
@@ -163,7 +172,10 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
         if not m:
             if not only_negated(profile.text, aliases) and find_affirmed(" ; ".join(profile.skills), aliases):
                 return 1.0, "listed in skills"
-            return 0.0, "not found in resume"
+            listed = "\n".join(line for kind, _, body in resume_sections(profile.text) if kind == "credentials"
+                               for line in body if not _NOT_YET.search(line))
+            m = req.value == "AWS Certified" and find_affirmed(listed, _AWS_CERTIFICATES)
+            return (1.0, f"“{snippet(listed, m)}”") if m else (0.0, "not found in resume")
         return 1.0, f"“{snippet(profile.text, m)}”"
 
     if req.kind == "years":
@@ -171,10 +183,9 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
         need = float(req.value)
         if years is None:
             return 0.0, "years of experience not stated"
-        y = int(years) if years.is_integer() else years
         if years >= need:
-            return 1.0, f"{y} years (estimated from the resume)"
-        return max(0.0, years / need), f"{y} years, estimated (below the {req.label.split()[0]} asked for)"
+            return 1.0, f"{years_text(years)} (estimated from the resume)"
+        return max(0.0, years / need), f"{years_text(years)}, estimated (below the {req.label.split()[0]} asked for)"
 
     if req.kind == "education":
         have = education_level(profile.text, affirmed=True)
@@ -186,9 +197,8 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
             # experience stands in for the degree.
             years, _ = candidate_years(profile)
             if years is not None and years >= EQUIVALENT_EXPERIENCE_YEARS:
-                y = int(years) if float(years).is_integer() else years
                 have_txt = f"{EDUCATION_LEVELS[have]}, and " if have else "no degree listed, but "
-                return 1.0, f"{have_txt}{y} years of experience counts as equivalent"
+                return 1.0, f"{have_txt}{years_text(years)} of experience counts as equivalent"
         if have >= 1 and have == need - 1:   # (level 0 = no degree found: no credit)
             return 0.5, f"{EDUCATION_LEVELS[have]} (one level below)"
         return 0.0, "no matching degree found"

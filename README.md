@@ -59,7 +59,8 @@ There is no sign-in yet. Use the **"Viewing as"** dropdown in the sidebar
   or **error** for each. One bad file doesn't stop the others. The page needs JavaScript; the single upload doesn't.
 - **Identical files** are found by SHA-256. A batch stores a file only once, and not at all if it is already in the library. The
   single upload does the same for uploaders, with one answer whatever details they typed. Only an admin can upload a known file again with a
-  corrected name, email or headline; both records stay.
+  corrected name, email or headline; both records stay. A headline left blank is not a correction. The library marks the
+  records of a candidate with several resumes "Version 1 of 2" and so on.
 - **A changed file with the same name and email** is a newer version. A different name on the same email is not: it is flagged as a possible duplicate.
 - **Possible duplicates** are flagged when two records share an email but not a name, or a phone number but not an email. The same name
   alone is never a reason. Recruiters and admins see the warning on the profile. Uploaders are only warned about files in their own
@@ -248,7 +249,7 @@ text similarity.
    a match on their own, and if no title is found, role fit is left out of the
    score. For software titles ("Senior Software Engineer", "Backend Engineer"),
    role fit looks at the candidate's job titles (headline and short title-like
-   lines, never bullets or sentences) in `app/services/matching/titles.py`:
+   lines, never bullets, sentences or the education section) in `app/services/matching/titles.py`:
    - a software engineer / developer title is a full match;
    - backend, frontend, full-stack, web, mobile, DevOps, data, "Python
      developer" or a bare "developer" is related: 0.75 (1.0 if the job asks for
@@ -659,7 +660,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
     matches.
   - Text in the tables of a Word file is read after all its paragraphs, so education
     kept in a table can be "not found" on the profile and land under another heading.
-  - A date range that a PDF breaks over two lines is not read, and that job's years are missing.
+  - Months count where both ends of a period name one; the total is rounded down once, to a tenth of a year. A date range
+    broken over two neighbouring lines is read; one with other text between its ends is not, and that job's years are missing.
   - Job titles that begin with "Master" ("Master Sergeant", "Master Stylist") are read as
     studies and add no years; "Master Electrician" and "Scrum Master" are known.
   - A skill's name can mean something else: a welder's "AWS D1.1" is tagged as Amazon's AWS.

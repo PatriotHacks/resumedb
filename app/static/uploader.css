@@ -1,4 +1,4 @@
-/* Uploader pages. Builds on style.css: forms, results and the drag-and-drop area. */
+/* Uploader pages. Builds on style.css: forms, results and batches. */
 .up-form, .up-done { max-width: 40rem; }
 .up-form > input[type=hidden] + * { margin-top: 0; }  /* the CSRF field is not seen, so the first field starts at the top */
 .up-done .facts > div:first-child { border-top: 0; padding-top: 0; }  /* the page heading's rule is already there */
@@ -14,35 +14,6 @@
 .up-busy::before { right: 0; background: var(--border); }
 .up-busy::after { width: 30%; background: var(--teal-ink); animation: up-busy 1.4s var(--ease) infinite; }
 @keyframes up-busy { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
-
-/* ---- Drag-and-drop area -------------------------------------------------- */
-.dropzone {
-  position: relative; display: grid; align-content: center; min-height: 9rem; padding: var(--s5);
-  border: 1px dashed var(--edge); border-radius: var(--radius);
-  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
-}
-/* The real file input fills the area, invisible but clickable/focusable/droppable. */
-.dropzone input[type=file] {
-  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0;
-}
-.dropzone-body { pointer-events: none; }
-.dropzone-title { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--navy); }
-.dropzone-sub { margin: 0; color: var(--muted); }
-.dropzone-browse { color: var(--teal-ink); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
-.dropzone-file { margin: var(--s3) 0 0; font-weight: 600; color: var(--ok); pointer-events: none; overflow-wrap: anywhere; }
-.dropzone-file:empty { display: none; }
-
-.dropzone:hover, .dropzone.is-dragover { border-color: var(--navy); background: var(--tint-2); }
-.dropzone.is-dragover { border-style: solid; background: var(--tint); }
-.dropzone:focus-within { outline: 2px solid var(--teal-ink); outline-offset: 3px; }
-.dropzone.has-file { border-style: solid; border-color: var(--ok); background: var(--ok-soft); }
-.dropzone.has-problem { border-style: solid; border-color: var(--danger); background: var(--danger-soft); }
-.dropzone.has-problem .dropzone-file { color: var(--danger); }
-/* Without JavaScript nothing would show which file was chosen, so the browser's own control is shown. */
-@media (scripting: none) {
-  .dropzone input[type=file] { position: static; height: auto; opacity: 1; font-size: inherit; }
-  .dropzone-body { display: none; }
-}
 
 /* ---- Several resumes at once --------------------------------------------- */
 .up-files:empty { display: none; }

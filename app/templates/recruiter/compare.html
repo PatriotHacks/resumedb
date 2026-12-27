@@ -47,14 +47,14 @@
   </thead>
   <tbody role="rowgroup">
     {% call(r) row("Job title") %}{% if r.headline %}{{ r.headline }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
-    {% call(r) row("Experience") %}{% if r.years_experience is not none %}<span class="cmp-figure">{{ "%g"|format(r.years_experience) }} {{ "year" if r.years_experience == 1 else "years" }}</span>{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
+    {% call(r) row("Experience") %}{% if r.years_experience is not none %}<span class="cmp-figure">{{ r.years_experience|years }}</span>{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {# The same skills in the same order in every column, so each line can be read across. #}
     {% if shared_skills %}
     {% call(r) row("Skills in common", "Found for at least two") %}{% set own = r.skills|map("lower")|list %}<ul class="cmp-shared">{% for s in shared_skills %}{% if s|lower in own %}<li>{{ icon("check", 16) }}{{ s }}</li>{% else %}<li class="is-missing"><span aria-hidden="true">–</span>{{ s }}<span class="visually-hidden">: not found</span></li>{% endif %}{% endfor %}</ul>{% endcall %}
     {% endif %}
     {% set common = shared_skills|map("lower")|list %}
     {% call(r) row("Other skills" if shared_skills else "Skills") %}{% if not r.skills %}<span class="muted">None recognised</span>{% else %}<span class="rec-badges">{% for s in r.skills if s|lower not in common %}<span class="badge">{{ s }}</span>{% else %}<span class="muted">No others</span>{% endfor %}</span>{% endif %}{% endcall %}
-    {% call(r) row("Education", "Approximate excerpt") %}{% if education[r.id] %}{% for line in education[r.id] %}<span class="cmp-line">{{ line }}</span>{% endfor %}{% else %}<span class="muted">No education section found</span>{% endif %}
+    {% call(r) row("Education", "Approximate excerpt") %}{% if education[r.id] %}{% for line in education[r.id] %}<span class="cmp-line">{{ line }}</span>{% endfor %}{% else %}<span class="cmp-line muted">No education section found</span>{% endif %}
       <a class="cmp-check" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, _anchor='resume-heading', **args) }}">Check resume<span class="visually-hidden"> of {{ r.candidate_name }} for education</span></a>{% endcall %}
     {% call(r) row("Location") %}{% if r.location %}{{ r.location }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {% call(r) row("Uploaded") %}{{ r.uploaded_at[:10] }}{% endcall %}
@@ -63,9 +63,9 @@
 </div>
 <p class="muted hint">Education is an approximate excerpt, found by section headings. It can miss lines or include some from the next section, so check the resume. “Not found” means the resume didn't state it in a form the app can read, not that the candidate lacks it.</p>
 {% else %}
-<div class="card rec-empty">
+<div class="empty">
   <p><strong>No candidates picked.</strong></p>
-  <p class="muted">Tick two to {{ max_compare }} candidates in the library or a shortlist, then press “Compare”.</p>
+  <p class="muted">Tick 2 to {{ max_compare }} candidates in the library or a shortlist, then press “Compare”.</p>
 </div>
 {% endif %}
 {% endblock %}

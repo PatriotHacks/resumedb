@@ -10,7 +10,7 @@ import io
 import re
 from collections import Counter
 from itertools import islice
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from flask import (Blueprint, abort, flash, make_response, redirect, render_template,
                    request, send_file, url_for)
@@ -24,7 +24,7 @@ from app.services.letters import same_letters, search_form, simple_letters
 from app.services.matching import forget_prepared
 from app.services.matching.redact import POSTAL_RE, STREET_FIRST_RE, STREET_RE, hide_contact_details, hide_personal_lines
 from app.services.matching.text import skill_aliases
-from app.services.resume_fields import find_education, find_roles, resume_sections, section_kinds, section_lines, unwrap
+from app.services.resume_fields import find_education, find_roles, resume_sections, section_kinds, section_lines, unwrap, years_text
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
                             clean_label, clean_note, note_error, shortlist_error, tag_error)
 
@@ -154,6 +154,9 @@ def place(location: str) -> str:
     return ", ".join(kept) or ("See profile" if parts != [""] else "")
 
 
+bp.add_app_template_filter(years_text, "years")
+
+
 def _get_resume_or_404(resume_id: str) -> Resume:
     try:
         return get_store().get_resume(resume_id)
@@ -264,6 +267,7 @@ def library():
                            resume_tags=store.get_tags([r.id for r in resumes]), max_compare=MAX_COMPARE,
                            picked=store.get_resumes(args.get("compare", [])),
                            max_years=MAX_YEARS, max_tags=MAX_TAGS,
+                           versions=_versions(resumes),
                            top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
                            first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
 
@@ -282,6 +286,17 @@ def _newer_version(resume: Resume, everyone):
     newer = [r for r in everyone
              if is_version_of(resume, r) and r.id != resume.id and r.uploaded_at > resume.uploaded_at]
     return max(newer, key=lambda r: r.uploaded_at) if newer else None
+
+
+def _versions(shown: List[Resume]) -> Dict[str, Tuple[int, int]]:
+    """Resume id -> (which version, of how many), oldest first, for each of `shown` whose candidate has several."""
+    named = get_store().get_resumes_named([r.candidate_name for r in shown])      # versions have the same name
+    found = {}
+    for r in shown:
+        same = [o.id for o in named if o.id == r.id or is_version_of(r, o)]
+        if len(same) > 1:
+            found[r.id] = same.index(r.id) + 1, len(same)
+    return found
 
 
 def _viewer_kind(filename: str, content_type: str) -> str:
@@ -471,6 +486,7 @@ def _shortlist_page(shortlist, status: int = 200, **form_state):
                            skills={r.id: row_skills(r) for r in resumes},
                            resume_tags=store.get_tags([r.id for r in resumes]), top_skills=TOP_SKILLS,
                            args=args, max_compare=MAX_COMPARE, max_name=MAX_SHORTLIST_NAME,
+                           versions=_versions(resumes),
                            picked=store.get_resumes(args.get("compare", [])),
                            **form_state), status
 

@@ -166,6 +166,8 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
 - Negated skills, certificates and degrees earn no credit, judged clause by clause.
 - Years of experience come only from statements about experience or from employment dates. Overlapping jobs are merged, and education
   dates never count.
+- A certifications section that lists an AWS certificate without the word "Certified" ("AWS Solutions Architect") counts for
+  "AWS Certified". Elsewhere in a resume those words are a job title.
 - An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
   labelled so.
 
@@ -175,6 +177,18 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
 **Limit.** The rules know word order and word lists, not grammar. "Docker: no", "Not a Java shop", "Never use Docker", "None of our clients use Docker" and "Without Docker
 experience you can still apply" still count the skill, and "someone who does not need help with Python" and "Not using Python daily is a problem" drop it. Only a
 degree, not years, can have a second, preferred value. The results page lists what was scored.
+
+**Limits of the built-in scorer**, a stand-in that a replacement engine is expected to take over from:
+
+- It knows mostly technology and business skills. For other work (pharmacy, clinical, legal) most requirements are listed as not
+  scored, and the score rests on the job title, years and degree, so unrelated people can tie above a specialist.
+- "Doctor of Pharmacy" and "Pharm.D." are not read as the particular degree a job asks for.
+- Years and degrees have no upper bound: a principal engineer can rank first for an internship.
+- Role fit for a job that isn't in software counts the words of its title, including words such as "Specialized".
+- A job whose requirements nobody meets still gives partial scores for part of the years asked for.
+- Each resume is ranked, so several versions of one candidate can take several places.
+
+When candidates tie at the last place shown, the results say how many more have that score.
 
 **Limit.** `tests/test_eval_rules.py` is a small stand-in evaluation, not a benchmark reviewed by recruiters. Launch thresholds have not
 been agreed, and AI quality has not been measured.

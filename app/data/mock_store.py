@@ -20,7 +20,7 @@ from app.validation import MAX_SHORTLIST, MAX_TAGS, valid_unicode
 
 from .interface import DataStore, DuplicateFile, EditedMeanwhile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
 from .models import (ASSESSMENTS, Feedback, Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
-                     utc_now, email_key)
+                     utc_now, email_key, name_key)
 
 
 class MockStore(DataStore):
@@ -205,6 +205,13 @@ class MockStore(DataStore):
         wanted = set(resume_ids)
         found = {r["id"]: Resume.from_dict(r) for r in self._read()["resumes"] if r["id"] in wanted}
         return [found[i] for i in resume_ids if i in found]
+
+    def get_resumes_named(self, names: List[str]) -> List[Resume]:
+        wanted = {name_key(n) for n in names}
+        if not wanted:
+            return []
+        found = [Resume.from_dict(r) for r in self._read()["resumes"] if name_key(r["candidate_name"]) in wanted]
+        return sorted(found, key=lambda r: (r.uploaded_at, r.id))
 
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         return len(self._matching(query, filters))

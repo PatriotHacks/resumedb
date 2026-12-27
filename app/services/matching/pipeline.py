@@ -562,6 +562,8 @@ def _report(job_text, resumes, top_n, profiles, withheld, ids, engine, info, res
         r = by_id[m.resume_id]
         m.rank, m.candidate_name, m.headline = i, r.candidate_name, r.headline
     report.matches = kept
+    left_out = report.left_out_scores + [m.raw_score for m in merged[top_n:]]
+    report.tied_beyond = left_out.count(kept[-1].raw_score) if kept else 0
     report.tiers = _tiers(report, kept, builtin)
 
     if builtin and report.mode == "ai":

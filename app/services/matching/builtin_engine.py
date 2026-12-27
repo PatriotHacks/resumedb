@@ -165,7 +165,9 @@ def run_builtin(job_text: str, profiles: Dict[str, CandidateProfile], top_n: int
     def order(m):
         tier = 0 if (report.mode != "ai" or m.source == "ai") else 1
         return (tier,) + tuple(rank_key(m))
-    report.matches = sorted((m for m in matches if m.raw_score > 0), key=order)[:top_n]
+    ranked = sorted((m for m in matches if m.raw_score > 0), key=order)
+    report.matches = ranked[:top_n]
+    report.left_out_scores = [m.raw_score for m in ranked[top_n:]]
     return report
 
 

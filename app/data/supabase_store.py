@@ -87,6 +87,9 @@ class SupabaseStore(DataStore):
     def get_resumes(self, resume_ids: List[str]) -> List[Resume]:
         raise NotImplementedError(_MSG)
 
+    def get_resumes_named(self, names: List[str]) -> List[Resume]:
+        raise NotImplementedError(_MSG)
+
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         raise NotImplementedError(_MSG)
 

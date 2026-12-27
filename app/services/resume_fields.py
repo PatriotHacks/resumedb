@@ -591,6 +591,11 @@ def _post(words: List[str]) -> List[str]:
     return [] if paid is None or _PAID_FOR.intersection(takewhile(lambda w: w not in _POSTS, words[paid + 1:])) else words[:paid + 1] + [post]
 
 
+def years_text(years: float) -> str:
+    """"1 year", "2.5 years"."""
+    return f"{years:g} year{'' if years == 1 else 's'}"
+
+
 def _status(entry: str) -> str:
     """What the entry says about its job: "unpaid", "regular" or "" (nothing, or not clear).
 

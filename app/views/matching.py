@@ -116,7 +116,7 @@ def index():
                                          "was changed. Your job description is kept below; please try again."), 503
                     if job and clean_note(full_text) != job.description:
                         job = None                    # the text was changed: this is not that job's result
-                    if report:
+                    if report and report.candidates_considered:         # with an empty library there is no result to keep
                         save_token = _signer().dumps(_snapshot(report, full_text, job).to_dict())
                     # Keep exactly what was matched (pasted text + any uploaded file's
                     # text) in the textarea so the recruiter can tweak and re-run.

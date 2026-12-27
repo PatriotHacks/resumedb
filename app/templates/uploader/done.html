@@ -16,7 +16,7 @@
     <div><dt>Headline</dt><dd>{{ resume.headline or "Not detected" }}</dd></div>
     <div><dt>Experience</dt><dd>
       {% if resume.years_experience is not none %}
-        About {{ "%g"|format(resume.years_experience) }} year{{ "" if resume.years_experience == 1 else "s" }}
+        About {{ resume.years_experience|years }}
       {% else %}
         Not detected
       {% endif %}

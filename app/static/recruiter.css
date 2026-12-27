@@ -8,9 +8,9 @@
 .find .rec-search-row .btn { min-height: 3.5rem; }
 .find .hint { margin: var(--s2) 0 0; }
 .rec-search-row { display: flex; flex-wrap: wrap; gap: .6rem; }
-.rec-search-input { position: relative; flex: 1 1 16rem; display: flex; }
+.rec-search-input { position: relative; flex: 1 1 16rem; min-width: 0; display: flex; }
 .rec-search-input .icon { position: absolute; left: .9rem; top: 50%; transform: translateY(-50%); color: var(--teal); pointer-events: none; }
-.rec-search-input input { flex: 1; padding-left: 2.6rem; }
+.rec-search-input input { flex: 1; min-width: 0; padding-left: 2.6rem; }
 .rec-count { margin: 1.25rem 0 .75rem; }
 
 /* ---- Lists ---------------------------------------------------------------- */
@@ -26,8 +26,6 @@
 .cell-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }      /* the heading says it; for screen readers */
 
 .rec-badges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
-.rec-empty { text-align: center; }
-.rec-empty p { margin: .25rem 0; }
 
 /* ---- Candidate profile ----------------------------------------------------
    Who it is, what they bring in the resume's own words, then the resume. Contact, tags and lists stand at the side,
@@ -41,10 +39,10 @@
 .profile { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6) var(--s7); }
 .profile > * { min-width: 0; }
 .profile h2 { margin-top: 0; }
-.profile-side { display: grid; gap: var(--s5); align-content: start; }
+.profile-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-content: start; }
 .profile-side > section + section { padding-top: var(--s5); border-top: 1px solid var(--border); }
 .profile-resume, .profile-notes, .profile-end { padding-top: var(--s5); border-top: 1px solid var(--navy); }
-@media (min-width: 900px) {
+@container page (min-width: 46.25rem) {      /* a window of 900 px at the usual text size */
   .profile { grid-template-columns: minmax(0, 1fr) 17rem; grid-template-areas: "summary side" "resume resume" "notes notes" "end end"; }
   .profile-summary { grid-area: summary; }
   .profile-side { grid-area: side; }
@@ -52,7 +50,7 @@
   .profile-notes { grid-area: notes; }
   .profile-end { grid-area: end; }
 }
-@media (min-width: 1360px) {
+@container page (min-width: 64.5rem) {       /* 1360 px */
   .profile { grid-template-columns: minmax(0, 1fr) 18rem; grid-template-areas: "summary side" "resume notes" "end end"; }
 }
 .rec-delete .confirm-body { max-width: 26rem; }
@@ -192,8 +190,8 @@ html:has(.tray) { scroll-padding-top: 7rem; }
 .tray-clear[hidden] { display: inline-flex; visibility: hidden; }        /* keeps its place */
 .tray noscript { grid-column: 1 / -1; }
 .tray noscript p { margin: 0; }
-@media (max-width: 1000px) {
-  html:has(.tray) { scroll-padding-top: 9.5rem; }
+@media (max-width: 1000px) { html:has(.tray) { scroll-padding-top: 9.5rem; } }
+@container page (max-width: 52rem) {
   .tray { grid-template-columns: minmax(0, 1fr) auto; }
   .tray-slots { grid-row: 2; grid-column: 1 / -1; }
 }
@@ -239,7 +237,7 @@ html:has(.tray) { scroll-padding-top: 7rem; }
 .rr-pick input:focus-visible, .rr-pick:hover input:focus-visible { outline: 2px solid var(--teal-ink); outline-offset: 3px; }
 .rr-pick:has([aria-disabled]) { cursor: not-allowed; }
 .rr-pick [aria-disabled] { opacity: .45; }
-@media (max-width: 1000px) {
+@container page (max-width: 52rem) {        /* a window of 1000 px at the usual text size */
   .rec-cols, .rec-cols.has-remove { display: none; }
   .pick-list .resume-row { grid-template-columns: 2.75rem minmax(0, 1fr); }
   .pick-list .resume-row > * { grid-column: 2; }
@@ -301,7 +299,7 @@ html:has(.cmp) { scroll-padding-top: 7rem; }
 .cmp-shared .icon { margin-top: .25em; color: var(--teal-ink); }
 .cmp-shared .is-missing { font-weight: 400; color: var(--muted); }
 .cmp-who { display: none; }
-@media (max-width: 860px) {
+@container page (max-width: 44rem) {         /* 860 px */
   /* Still side by side: the name of each fact moves above its columns. Two fit a phone; more scroll sideways. */
   .cmp-scroll { overflow-x: auto; position: relative; }
   .cmp, .cmp thead, .cmp tbody, .cmp th, .cmp td { display: block; width: auto; }
