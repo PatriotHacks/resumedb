@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
-from app.data.models import Resume, StoredFile  # noqa: E402
+from app.data.models import Resume, Role, StoredFile  # noqa: E402
 from app.services.resume_fields import extract_fields  # noqa: E402
 from tests.cross_industry import JOBS, RESUMES  # noqa: E402
 from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
@@ -268,6 +268,17 @@ def main():
             npg.wait_for_timeout(400)
             width = npg.evaluate("document.documentElement.scrollWidth")
             check(width <= 320, f"{path} fits a 320 px screen (page width {width})")
+        app.extensions["resumedb_store"].add_person("Longname" * 10, "longmail" * 7 + "@example.com", Role.UPLOADER)
+        wide = []
+        for w in (320, 820, 900, 1200):
+            npg.set_viewport_size({"width": w, "height": 700})
+            npg.goto(base + "/recruiter/admin/")
+            for summary in npg.locator("main summary").all():
+                summary.click()
+            wide += [w] if npg.evaluate("document.documentElement.scrollWidth") > w or npg.evaluate(
+                "(e => e.scrollWidth > e.clientWidth)(document.querySelector('.table-wrap'))") else []
+        check(not wide, f"a long name fits the people list with every question open (too wide at: {wide})")
+        npg.set_viewport_size({"width": 320, "height": 700})
         # Filters open, then a resume with a long tag and note.
         npg.goto(base + "/recruiter/?min_years=1&sort=name")
         width = npg.evaluate("document.documentElement.scrollWidth")

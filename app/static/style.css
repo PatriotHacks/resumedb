@@ -271,7 +271,7 @@ tbody tr:hover { background: var(--tint-2); }
 /* ---- Two-step confirm (<details>) used for delete/remove ------------------ */
 .confirm summary { list-style: none; }
 .confirm summary::-webkit-details-marker { display: none; }
-.confirm-body { margin-top: var(--s2); padding: var(--s4); border-left: 3px solid var(--danger); background: var(--danger-soft); }
+.confirm-body { margin-top: var(--s2); padding: var(--s4); border-left: 3px solid var(--danger); background: var(--danger-soft); overflow-wrap: anywhere; }
 .confirm-body p { margin: 0 0 var(--s3); }
 
 /* ---- Layout of a page ------------------------------------------------------ */
