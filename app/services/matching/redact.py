@@ -200,10 +200,18 @@ _ISO_DAY_RE = re.compile(r"(?<![\w-])(?:19|20)\d{2}([-/.])\d{1,2}\1\d{1,2}(?![\w
 _SHORT_PHONE_RE = re.compile(r"(?<![\w-])\d{3}(?:[-. ]\d{2}[-. ]\d{2}|-\d{4})(?![\w-])")
 
 
+# Where a label can begin inside a line: "Welding, Location: Leeds", "Welding (Nationality: ...".
+_WITHIN_LINE_RE = re.compile(r"(?:[,;|/(•·▪◦●■*]|[.\-–—](?=\s)|(?<!\s)(?:\t|[^\S\n]{2}))[^\S\n]*(?=[A-Za-z])")
+
+
 def hide_personal_lines(text: str) -> str:
     """`text` with each line that is about where someone lives, how to reach them or what they are ("Location: Leeds",
-    "Nationality: …") as "…"; for lists, together with hide_contact_details(). What follows a contact on the same line, after
-    "|" or another separator, stays."""
+    "Nationality: …") as "…", or the rest of the line from such a label on; for lists, together with hide_contact_details().
+    What follows a contact on the same line, after "|" or another separator, stays."""
+    def own_line(m: "re.Match") -> str:
+        label = text[m.end():m.end() + 80].partition("\n")[0]
+        return m[0] + "\n" if any(rx.match(label) for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE, CONTACT_LABEL_RE)) else m[0]
+    text = _WITHIN_LINE_RE.sub(own_line, text)
     for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE):
         text = rx.sub("…", text)
     return CONTACT_LABEL_RE.sub(lambda m: re.sub(r"^[^|•·;]*", "… ", m[0]), text)
