@@ -192,6 +192,41 @@ def redact_text(text: str, names: Optional[List[str]] = None, literals: Optional
     return text
 
 
+# Any exact day: in a list it can only be a birth date or something nobody needs there.
+_ISO_DAY_RE = re.compile(r"(?<![\w-])(?:19|20)\d{2}([-/.])\d{1,2}\1\d{1,2}(?![\w-])")
+
+
+# "555-01-23" and "555-0123" have too few digits to be redacted for matching, where they could be a quantity.
+_SHORT_PHONE_RE = re.compile(r"(?<![\w-])\d{3}(?:[-. ]\d{2}[-. ]\d{2}|-\d{4})(?![\w-])")
+
+
+# Where a label can begin inside a line: "Welding, Location: Leeds", "Welding (Nationality: ...".
+_WITHIN_LINE_RE = re.compile(r"(?:[,;|/(•·▪◦●■*]|[.\-–—](?=\s)|(?<!\s)(?:\t|[^\S\n]{2}))[^\S\n]*(?=[A-Za-z])")
+
+
+def hide_personal_lines(text: str) -> str:
+    """`text` with each line that is about where someone lives, how to reach them or what they are ("Location: Leeds",
+    "Nationality: …") as "…", or the rest of the line from such a label on; for lists, together with hide_contact_details().
+    What follows a contact on the same line, after "|" or another separator, stays."""
+    def own_line(m: "re.Match") -> str:
+        label = text[m.end():m.end() + 80].partition("\n")[0]
+        return m[0] + "\n" if any(rx.match(label) for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE, CONTACT_LABEL_RE)) else m[0]
+    text = _WITHIN_LINE_RE.sub(own_line, text)
+    for rx in (LOCATION_LINE_RE, PROTECTED_LINE_RE):
+        text = rx.sub("…", text)
+    return CONTACT_LABEL_RE.sub(lambda m: re.sub(r"^[^|•·;]*", "… ", m[0]), text)
+
+
+def hide_contact_details(text: str) -> str:
+    """`text`, a few words of a resume, with emails, links, phone and ID numbers, street addresses and birth dates as "…".
+    For pages that list many people, where these are not needed. Best effort, like redact_text()."""
+    in_lists = [("unit", UNIT_RE, None), ("day", _ISO_DAY_RE, None), ("phone number", _SHORT_PHONE_RE, None)]
+    for label, rx, exempt in [*FIRST_DETECTORS, *_detectors(False), *in_lists, *EXTRA_DETECTORS]:
+        if label not in ("address line", "contact line", "personal characteristic"):     # these take the whole line
+            text = _replace(rx, exempt, text)
+    return text.replace(REDACTED, "…")
+
+
 def compact_redacted(text: str) -> str:
     """Drop lines that are nothing but redaction markers and separators (the old
     name/contact header), so less empty noise is sent anywhere."""

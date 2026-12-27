@@ -47,7 +47,7 @@ def index():
     return _people_page({"name": "", "email": "", "role": Role.UPLOADER.value})
 
 
-def _people_page(form):
+def _people_page(form, adding=False):
     store = get_store()
     people = store.list_people()
     admin_count = _admin_count(people)
@@ -78,6 +78,7 @@ def _people_page(form):
         role_filter=role_filter,
         q=q,
         form=form,
+        adding=adding,          # a refused form stays open
     )
 
 
@@ -108,7 +109,7 @@ def add_person():
         for e in errors:
             flash(e, "error")
         # Shown directly, not after a redirect: what was typed doesn't belong in the session cookie.
-        return _people_page({"name": name[:MAX_NAME], "email": email[:MAX_EMAIL], "role": role_value}), 400
+        return _people_page({"name": name[:MAX_NAME], "email": email[:MAX_EMAIL], "role": role_value}, adding=True), 400
 
     flash(f"Person added as {role.value}.", "success")
     return _back()

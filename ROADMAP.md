@@ -5,9 +5,9 @@
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
 analytics), 8A (matcher integration hardening), 8C (bounded document reading), 8D (documentation) and 8E (maintenance and
-hardening) are complete. Phase 8B (identity, permissions and
-storage) has not started: it waits for the decisions below. The app is not ready for real candidate data; see "Before real
-resumes are used" in the [README](README.md).
+hardening) are complete. Phase 9A (visual redesign) is under way: its parts 9A.1 to 9A.5 are verified; the last,
+9A.6, is implemented and waits for its review. Phase 8B (identity, permissions and storage) has not started: it waits for the
+decisions below. The app is not ready for real candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
 
@@ -32,6 +32,20 @@ resumes are used" in the [README](README.md).
 | 8C | Documents read in a separate process with time and memory limits, broken Unicode mended, long lines read in linear time, names also redacted without accents or with common look-alike letters, browser headers, trusted hosts, pinned dependencies | `2149735`, `e6e3bed`, `c2ab870`, `ef72f02`, `8166055`, `3f5fe85`, `33042d4`, `a2cd972`, `20bdec0`, `9da33e1`, `50ca244` |
 | 8D | Documentation checked against the code and by following it, limits of redaction stated plainly, a complete example engine in the integration guide | `efbdc7a`, `144199e` |
 | 8E | Details split over lines and names that are also skills in redaction, waivers read clause by clause, prepared resumes kept in memory, replacement engines in a process of their own, duplicate and batch uploads, document reader on Linux, hashed lock files, edit conflicts, accessibility and error pages | `81f7f0c` to `a7a6cf8` |
+
+## Under way
+
+**9A: visual redesign.** One design for the whole app: a strict grid, one type family, hairline rules and Salam's teal and navy. No new
+features, frameworks or dependencies. The rules are in [DESIGN.md](DESIGN.md).
+
+| Part | Scope | Status |
+|---|---|---|
+| 9A.1 | Design tokens and shared components, navigation, all home pages | Complete: `b1db153`, `e1467c0` |
+| 9A.2 | Candidate library, selecting candidates and the comparison tray, comparison page, `DESIGN.md` | Complete: `2650fa5`, `700da2f` |
+| 9A.3 | Library search apart from job matching, filters, sorting and denser results, shortlist overview and management | Complete: `172c259`, `5675629` |
+| 9A.4 | Candidate profiles and resume viewer, job match, results, saved jobs, matching history; facts and examples from any line of work | Complete: `e88827e` to `aa57638` |
+| 9A.5 | One sidebar for every role, single and bulk uploads, analytics, administration, error pages | Complete: `93136cb` to `99e5441` |
+| 9A.6 | Exact upload limits, last notes on accessibility and narrow screens, long file names, testing of all roles from end to end, guide and setup checked for the hand-over | Implemented, waits for review |
 
 ## Upcoming
 

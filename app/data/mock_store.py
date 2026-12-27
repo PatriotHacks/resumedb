@@ -191,7 +191,8 @@ class MockStore(DataStore):
             hay = " ".join([r.candidate_name, r.headline, " ".join(r.skills), r.text]).lower()
             hits = [len(p.findall(hay)) for p in patterns]
             if all(hits):
-                scored.append((sum(hits), r))
+                named = sum(bool(p.search(r.candidate_name.lower())) for p in patterns)
+                scored.append(((named, sum(hits)), r))
         # stable sort keeps newest-first (then id) among equal scores
         if not sort:
             scored.sort(key=lambda t: t[0], reverse=True)
@@ -224,6 +225,8 @@ class MockStore(DataStore):
         safe = os.path.basename(file.filename) or "resume"
         if safe == "meta.json":
             safe = "resume-meta.json"
+        stem, ext = os.path.splitext(safe)           # file systems allow 255 bytes, and a letter can take four
+        safe = stem.encode()[:255 - len(ext.encode())].decode(errors="ignore") + ext
         with open(os.path.join(folder, safe), "wb") as f:
             f.write(file.data)
         with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:

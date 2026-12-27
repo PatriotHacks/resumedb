@@ -6,7 +6,7 @@ import re
 import pytest
 
 from app import create_app
-from app.matching_engine import CandidateResult, EngineResponse, MatchReason
+from app.matching_engine import EngineResponse, MatchReason
 from app.services.matching import EngineFailure, match_job
 from tests.conftest import as_role
 from tests.engines import ExternalEngine, Recorder, SkillCountEngine, make
@@ -56,7 +56,7 @@ def test_the_engine_is_replaced_by_configuration_alone(tmp_path, how):
     assert resp.status_code == 200
     assert "Matched with Skill counter" in page and "version 9.9" in page and "Counts skills." in page
     assert "demo engine" in page                                         # the engine's own note is shown
-    assert page.count('class="card match-card"') == 5                    # the same top-5 UI
+    assert page.count('class="match-card"') == 5                    # the same top-5 UI
     assert "Scored by Skill counter" in page and "Scored by AI" not in page and "Scored by rules" not in page
     assert "AI-assisted" not in page and "Rule-based" not in page         # no built-in labels on another engine's results
     assert "Requirements scored" not in page                              # this engine didn't provide a requirements breakdown
@@ -87,7 +87,7 @@ def test_results_map_back_to_the_right_resumes(tmp_path):
     score = lambda rid: min(100, 20 * len(store.get_resume(rid).skills))          # noqa: E731
     all_scores = sorted((score(r.id) for r in store.list_resumes()), reverse=True)
     assert [score(i) for i in top] == all_scores[:5]
-    names = re.findall(r'<strong>([^<]+)</strong></a>', page)
+    names = re.findall(r'<h3><a [^>]+>([^<]+)<', page)
     assert [store.get_resume(i).candidate_name for i in top] == names
 
 
@@ -220,7 +220,7 @@ def test_a_misbehaving_engine_falls_back_to_the_builtin_matcher_and_says_so(tmp_
     resp, page = post(c)
     assert resp.status_code == 200
     assert f"Bad {kind} could not be used: the built-in matcher was used instead" in page
-    assert "Rule-based matching" in page and "Scored by rules" in page and page.count('class="card match-card"') == 5
+    assert "Rule-based matching" in page and "Scored by rules" in page and page.count('class="match-card"') == 5
     assert "PRIVATE-SENTINEL" not in page and "RuntimeError" not in page      # a crash never leaks its message
     if kind == "engine_error":
         assert "the scoring service is down" not in page and "not available right now" in page and "Reason code: unavailable" in page

@@ -1,51 +1,33 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
 {% block title %}Resume received{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}">{% endblock %}
 {% block content %}
-<div class="center-page">
-  <div class="card center-card uploader">
-    <div class="up-head">
-      <span class="up-badge up-badge-ok" aria-hidden="true">{{ icon("check", 28) }}</span>
-      <h1>Resume received</h1>
-      <p>
-        A recruiter at Salam Consulting will review it. Here's what we stored
-        from <strong>{{ resume.filename }}</strong>:
-      </p>
-    </div>
-
-    <dl class="summary">
-      <dt>Name</dt>
-      <dd>{{ resume.candidate_name }}</dd>
-      <dt>Email</dt>
-      <dd>{{ resume.email }}</dd>
-      <dt>Headline</dt>
-      <dd>{{ resume.headline or "Not detected" }}</dd>
-      <dt>Experience</dt>
-      <dd>
-        {% if resume.years_experience is not none %}
-          About {{ "%g"|format(resume.years_experience) }} year{{ "" if resume.years_experience == 1 else "s" }}
-        {% else %}
-          Not detected
-        {% endif %}
-      </dd>
-      <dt>Skills</dt>
-      <dd>
-        {% if resume.skills %}
-          <ul class="skill-list">
-            {% for skill in resume.skills %}<li class="badge">{{ skill }}</li>{% endfor %}
-          </ul>
-        {% else %}
-          None detected
-        {% endif %}
-      </dd>
-    </dl>
-
-    <p class="muted">
-      Details are picked up automatically and may be incomplete; your full resume is
-      kept as uploaded. Need to make a change? Just upload a new version.
-    </p>
-    <p class="up-submit"><a class="btn btn-secondary" href="{{ url_for('uploader.index') }}">Upload another version</a></p>
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Upload</span>
+    <h1>Resume received</h1>
+    <p class="muted">A recruiter at Salam Consulting will review it.</p>
   </div>
+</div>
+<div class="up-done">
+  <dl class="facts">
+    <div><dt>Name</dt><dd>{{ resume.candidate_name }}</dd></div>
+    <div><dt>Email</dt><dd>{{ resume.email }}</dd></div>
+    <div><dt>Headline</dt><dd>{{ resume.headline or "Not detected" }}</dd></div>
+    <div><dt>Experience</dt><dd>
+      {% if resume.years_experience is not none %}
+        About {{ "%g"|format(resume.years_experience) }} year{{ "" if resume.years_experience == 1 else "s" }}
+      {% else %}
+        Not detected
+      {% endif %}
+    </dd></div>
+    <div><dt>Skills</dt><dd>{{ resume.skills|join(", ") if resume.skills else "None detected" }}</dd></div>
+    <div><dt>File</dt><dd>{{ resume.filename }}</dd></div>
+  </dl>
+  <p class="muted">
+    Details are picked up automatically and may be incomplete; your full resume is
+    kept as uploaded. Need to make a change? Just upload a new version.
+  </p>
+  <p><a class="btn btn-secondary" href="{{ url_for('uploader.index') }}">Upload another version</a></p>
 </div>
 {% endblock %}

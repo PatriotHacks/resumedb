@@ -1,47 +1,52 @@
-{# Upload form, shared by the upload page and the uploader home page. Needs `form` (dict) and `icon`. #}
+{# Upload form, shared by the upload page and the uploader home page. Needs `form`, `problems`, `max_file_bytes` and `max_file_size`. #}
 {% from "_icons.html" import icon %}
-    <form class="stack" method="post" enctype="multipart/form-data"
-          action="{{ url_for('uploader.index') }}">{{ csrf_field() }}
-      <div class="field">
-        <label for="resume">Resume file</label>
-        {# The real file input covers the whole drop area (invisibly), so clicking,
-           tapping, keyboard and drag-and-drop all work; app.js only adds the
-           highlight and shows the chosen file name. #}
-        <div class="dropzone" data-dropzone>
-          <input type="file" id="resume" name="resume" required
-                 aria-describedby="resume-hint resume-chosen"
-                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-          <div class="dropzone-body" aria-hidden="true">
-            <span class="dropzone-icon">{{ icon("file", 30) }}</span>
-            <p class="dropzone-title">Drag and drop your resume here</p>
-            <p class="dropzone-sub">or <span class="dropzone-browse">browse your files</span></p>
-          </div>
-          <p class="dropzone-file" id="resume-chosen" data-dropzone-file aria-live="polite"></p>
-        </div>
-        <span class="muted hint" id="resume-hint">PDF or .docx, max 10 MB.</span>
+{% macro problem(field) %}{% if problems[field] %}<p class="field-problem" id="{{ field }}-problem">{{ problems[field] }}</p>{% endif %}{% endmacro %}
+<form class="stack up-form" method="post" enctype="multipart/form-data" data-busy-submit
+      action="{{ url_for('uploader.index') }}">{{ csrf_field() }}
+  <div class="field">
+    <label for="resume">Resume file</label>
+    {# The real file input covers the whole drop area (invisibly), so clicking,
+       tapping, keyboard and drag-and-drop all work; app.js only adds the
+       highlight and shows the chosen file name. #}
+    <div class="dropzone{{ ' has-problem' if problems.resume }}" data-dropzone>
+      <input type="file" id="resume" name="resume" required data-max-file-bytes="{{ max_file_bytes }}" data-max-file-size="{{ max_file_size }}"
+             {% if problems.resume %}aria-invalid="true"{% endif %}
+             aria-describedby="{{ 'resume-problem ' if problems.resume }}resume-hint resume-chosen"
+             accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <div class="dropzone-body" aria-hidden="true">
+        <p class="dropzone-title">Drag and drop your resume here</p>
+        <p class="dropzone-sub">or <span class="dropzone-browse">browse your files</span></p>
       </div>
+      <p class="dropzone-file" id="resume-chosen" data-dropzone-file aria-live="polite"></p>
+    </div>
+    {{ problem("resume") }}
+    <span class="muted hint" id="resume-hint">PDF or .docx, max {{ max_file_size }}.</span>
+  </div>
 
-      <div class="up-grid">
-        <div class="field">
-          <label for="name">Full name</label>
-          <input type="text" id="name" name="name" required maxlength="120"
-                 autocomplete="name" value="{{ form.name or '' }}">
-        </div>
-        <div class="field">
-          <label for="email">Email</label>
-          <input type="email" id="email" name="email" required maxlength="254"
-                 autocomplete="email" value="{{ form.email or '' }}">
-        </div>
-      </div>
-      <span class="muted hint up-email-hint">We use your email to recognise you if you upload a newer version later.</span>
-      <div class="field">
-        <label for="headline">Headline <span class="muted">(optional)</span></label>
-        <input type="text" id="headline" name="headline" maxlength="120"
-               placeholder="e.g. Data Engineer" value="{{ form.headline or '' }}">
-        <span class="muted hint">Leave blank and we'll try to pick it up from your resume.</span>
-      </div>
-      <div class="up-submit">
-        <button class="btn" type="submit">{{ icon("upload", 18) }}Upload resume</button>
-      </div>
-    </form>
-    <p class="muted up-more">Several resumes? <a href="{{ url_for('uploader.bulk') }}">Upload up to 20 at once</a>.</p>
+  <div class="up-grid">
+    <div class="field">
+      <label for="name">Full name</label>
+      <input type="text" id="name" name="name" required maxlength="120" autocomplete="name" value="{{ form.name or '' }}"
+             {% if problems.name %}aria-invalid="true" aria-describedby="name-problem"{% endif %}>
+      {{ problem("name") }}
+    </div>
+    <div class="field">
+      <label for="email">Email</label>
+      <input type="email" id="email" name="email" required maxlength="254" autocomplete="email" value="{{ form.email or '' }}"
+             {% if problems.email %}aria-invalid="true"{% endif %}
+             aria-describedby="{{ 'email-problem ' if problems.email }}email-hint">
+      {{ problem("email") }}
+      <span class="muted hint" id="email-hint">We use your email to recognise you if you upload a newer version later.</span>
+    </div>
+  </div>
+  <div class="field">
+    <label for="headline">Headline <span class="muted">(optional)</span></label>
+    <input type="text" id="headline" name="headline" maxlength="120" placeholder="e.g. Registered nurse…" value="{{ form.headline or '' }}"
+           {% if problems.headline %}aria-invalid="true"{% endif %}
+           aria-describedby="{{ 'headline-problem ' if problems.headline }}headline-hint">
+    {{ problem("headline") }}
+    <span class="muted hint" id="headline-hint">Leave blank and we'll try to pick it up from your resume.</span>
+  </div>
+  <div><button class="btn" type="submit">{{ icon("upload", 18) }}Upload resume</button></div>
+  <p class="up-busy muted" data-busy-status role="status" hidden>Uploading and reading the file. Please keep this page open.</p>
+</form>

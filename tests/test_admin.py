@@ -1,4 +1,6 @@
 """Tests for the Admin tab (people & roles)."""
+import re
+
 import pytest
 
 from app.data import NotFound
@@ -142,3 +144,10 @@ def test_can_remove_admin_when_another_exists(admin, store):
 def test_unknown_person_is_404(admin):
     assert admin.post("/recruiter/admin/people/nope/role", data={"role": "admin"}).status_code == 404
     assert admin.post("/recruiter/admin/people/nope/delete").status_code == 404
+
+
+def test_the_form_for_a_new_person_opens_by_itself_only_after_a_refusal(admin):
+    def is_open(resp):
+        return re.search(r'<details class="disclosure"([^>]*)>', resp.get_data(as_text=True))[1].strip() == "open"
+    assert not is_open(admin.get(INDEX)) and not is_open(admin.get(INDEX + "?q=zzz"))
+    assert is_open(admin.post("/recruiter/admin/people", data={"name": "", "email": "", "role": "uploader"}))

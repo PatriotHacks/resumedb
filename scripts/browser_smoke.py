@@ -1,4 +1,4 @@
-"""Browser smoke test: the document viewer (PDF.js and docx-preview) and narrow-screen layout.
+"""Browser smoke test: the document viewer (PDF.js and docx-preview), the home pages and narrow-screen layout.
 
 Starts the app on a free local port with a throwaway data folder, uploads a fake PDF and a
 fake Word file through the uploader page, opens each from the library, and checks that
@@ -7,7 +7,6 @@ the pages draw, nothing errors in the console, and no page scrolls sideways at 3
     pip install -r requirements-dev.txt && playwright install chromium
     python scripts/browser_smoke.py            # PW_CHANNEL=chrome to use installed Chrome
 """
-import io
 import logging
 import os
 import re
@@ -22,7 +21,9 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 from app import create_app  # noqa: E402
-from app.data.models import Resume, StoredFile  # noqa: E402
+from app.data.models import Resume, Role, StoredFile  # noqa: E402
+from app.services.resume_fields import extract_fields  # noqa: E402
+from tests.cross_industry import JOBS, RESUMES  # noqa: E402
 from tests.fixtures_util import make_docx, make_pdf  # noqa: E402
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
@@ -68,6 +69,28 @@ def main():
             page.click("button[type=submit]")
             page.wait_for_url("**/upload/done")
             check(True, f"uploaded {name} through the uploader page")
+
+        # A single file is checked before sending too, and a form that is being sent says so.
+        page.goto(base + "/upload/")
+        said = []
+        for name, size in (("notes.txt", 5), ("huge.pdf", 10 * 1024 * 1024), ("fine.pdf", 5)):
+            page.set_input_files("#resume", files={"name": name, "mimeType": "application/octet-stream", "buffer": b"x" * size})
+            said.append((page.evaluate("document.getElementById('resume').checkValidity()"), page.inner_text("#resume-chosen")))
+        check([ok for ok, _ in said] == [False, False, True] and all(words for _, words in said),
+              f"a single file of the wrong type or size is stopped before sending {said}")
+        page.set_input_files("#resume", files={"name": "notes.txt", "mimeType": "application/octet-stream", "buffer": b"x"})
+        page.set_input_files("#resume", files=[])                 # the choice is cancelled: its message goes too
+        check(page.inner_text("#resume-chosen") == "" and not page.evaluate("document.getElementById('resume').validity.customError")
+              and page.locator(".has-problem").count() == 0, "taking back a refused file takes back its message")
+        page.set_input_files("#resume", files={"name": "fine.pdf", "mimeType": "application/octet-stream", "buffer": b"x"})
+        page.click("main button[type=submit]")                    # name and email are missing: nothing is sent
+        idle = page.locator("[data-busy-status]").is_hidden() and page.locator("main button[type=submit]").is_enabled()
+        page.fill("#name", "Busy Viewer")
+        page.fill("#email", "busy@example.com")
+        page.evaluate("document.querySelector('main form').addEventListener('submit', e => e.preventDefault())")
+        page.click("main button[type=submit]")
+        check(idle and page.locator("[data-busy-status]").is_visible() and page.locator("main button[type=submit]").is_disabled(),
+              "an upload shows that it is running, a refused form doesn't")
 
         # Several files at once: one name and email each, limits checked before sending, a result per file.
         bulk_errors = []
@@ -179,6 +202,64 @@ def main():
         check("Wade Viewer" in pg.frame_locator("iframe.rec-docx-frame").locator("body").inner_text(), "Word file is rendered")
         check(not errors, f"no console errors {errors[:2]}")
 
+        # Home pages: everything can be seen and used from the start, with and without scripts and motion.
+        unseen = """() => [...document.querySelectorAll("nav[aria-label=Main] a, main h1, main h2, main h3, main p, main a, .page-foot p")].filter(e =>
+          e.getClientRects().length && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+          || [...function* () { for (let n = e; n.parentElement; n = n.parentElement) yield n }()].some(n => getComputedStyle(n).opacity !== "1"))
+          .map(e => e.textContent.trim())"""
+        moving = "() => document.getAnimations().filter(a => a.playState !== 'finished').length"
+        for role, path in (("recruiter", "/welcome/"), ("admin", "/welcome/"), ("uploader", "/upload/home")):
+            faults = []
+            for kind, options in {"plain": {}, "no scripts": {"java_script_enabled": False}, "reduced motion": {"reduced_motion": "reduce"}}.items():
+                home = browser.new_context(viewport={"width": 1280, "height": 800}, **options)
+                switch_role(home, base, role)
+                hpg = home.new_page()
+                hpg.on("pageerror", lambda e: faults.append(str(e)))
+                for w in (320, 390, 768, 1024, 1280):
+                    hpg.set_viewport_size({"width": w, "height": 800})
+                    hpg.goto(base + path)
+                    if hpg.evaluate(unseen) or hpg.evaluate("document.documentElement.scrollWidth") > w:
+                        faults.append(f"{kind} {w}")
+                    if not hpg.locator("nav[aria-label=Main] a[aria-current]").is_visible():
+                        faults.append(f"{kind} {w}: navigation")
+                if kind == "reduced motion":
+                    hpg.wait_for_timeout(100)
+                    if hpg.evaluate(moving):
+                        faults.append("moves")
+                if kind == "plain":
+                    # With the keyboard on a phone: focus is always on screen, not behind the bar at the bottom, and has a ring.
+                    hpg.set_viewport_size({"width": 390, "height": 700})
+                    hpg.goto(base + path)
+                    for _ in range(hpg.locator("a, button, input, select").count()):
+                        hpg.keyboard.press("Tab")
+                        lost = hpg.evaluate("""() => { const e = document.activeElement; if (e === document.body) return "";
+                          const r = e.getBoundingClientRect(), bar = document.querySelector("nav[aria-label=Main]"), s = getComputedStyle(e), after = getComputedStyle(e, "::after"),
+                            zone = getComputedStyle(e.parentElement), low = bar && !bar.contains(e) ? bar.getBoundingClientRect().top : innerHeight;
+                          const ring = [s, after, zone].some(x => x.outlineStyle === "solid" && parseFloat(x.outlineWidth) >= 2);
+                          return ring && r.top < low && r.bottom > 0 && Math.min(r.bottom, low) - Math.max(r.top, 0) > 10 ? "" : e.outerHTML.slice(0, 80); }""")
+                        faults += [f"focus: {lost}"] if lost else []
+                home.close()
+            check(not faults, f"{role} home: all visible, navigation included, at five widths, without scripts and with reduced motion; focus stays visible {faults[:3]}")
+
+        # The sidebar looks the same for every role: size, brand, entries and the current page's mark, and it holds the notice.
+        sidebar_look = """() => { const of = (s, rect) => { const e = document.querySelector(s), c = getComputedStyle(e), r = e.getBoundingClientRect();
+            return [s, r.height, ...(rect ? [r.x, r.y, r.width] : []), c.backgroundColor, c.color, c.fontSize, c.fontWeight, c.flexDirection]; };
+          return [of(".sidebar", true), of(".sidebar .brand", true), of(".nav", true), of(".nav-item[aria-current]", innerWidth > 600), of(".nav-item:not([aria-current])"),
+            of(".preview-note", true)].map(x => x.join(" ")).concat(document.querySelector(".sidebar").contains(document.querySelector(".preview-note"))); }"""
+        looks = {}
+        for role, path in (("uploader", "/upload/home"), ("recruiter", "/welcome/"), ("admin", "/welcome/")):
+            side = browser.new_context()
+            switch_role(side, base, role)
+            spg = side.new_page()
+            for w in (1440, 820, 390):
+                spg.set_viewport_size({"width": w, "height": 900})
+                spg.goto(base + path)
+                look = spg.evaluate(sidebar_look)
+                looks[role, w] = [part for part in look if w <= 600 or not str(part).startswith(".nav ")]      # its height depends on the entries
+            side.close()
+        differ = [(role, w, a, b) for (role, w), look in looks.items() for a, b in zip(looks["recruiter", w], look) if a != b]
+        check(not differ and all(look[-1] is True for look in looks.values()), f"the sidebar looks the same for every role at three widths and holds the preview notice {differ[:2]}")
+
         narrow = browser.new_context(viewport={"width": 320, "height": 700}, has_touch=True)
         switch_role(narrow, base, "admin")
         npg = narrow.new_page()
@@ -187,10 +268,29 @@ def main():
             npg.wait_for_timeout(400)
             width = npg.evaluate("document.documentElement.scrollWidth")
             check(width <= 320, f"{path} fits a 320 px screen (page width {width})")
+        app.extensions["resumedb_store"].add_person("Longname" * 10, "longmail" * 7 + "@example.com", Role.UPLOADER)
+        app.extensions["resumedb_store"].add_person("Alex Sample", "alexandria.sample@example.com", Role.UPLOADER)
+        wide, broken = [], []
+        for w in (320, 820, 900, 1001, 1200):
+            npg.set_viewport_size({"width": w, "height": 700})
+            npg.goto(base + "/recruiter/admin/")
+            broken += npg.evaluate("""() => [...document.querySelectorAll('.admin-email')].filter(e => {
+              const r = document.createRange(); r.selectNodeContents(e);
+              return e.textContent.length <= 30 && r.getClientRects().length > 1; }).map(e => innerWidth + ' ' + e.textContent)""")
+            for summary in npg.locator("main summary").all():
+                summary.click()
+            wide += [w] if npg.evaluate("document.documentElement.scrollWidth") > w or npg.evaluate(
+                "(e => e.scrollWidth > e.clientWidth)(document.querySelector('.table-wrap'))") else []
+        check(not wide, f"a long name fits the people list with every question open (too wide at: {wide})")
+        check(not broken, f"ordinary emails stay on one line in the people list {broken}")
+        npg.set_viewport_size({"width": 320, "height": 700})
         # Filters open, then a resume with a long tag and note.
         npg.goto(base + "/recruiter/?min_years=1&sort=name")
         width = npg.evaluate("document.documentElement.scrollWidth")
-        check(npg.locator("#skills").is_visible() and width <= 320, f"library filters fit a 320 px screen (page width {width})")
+        closed = not npg.locator("#skills").is_visible() and npg.get_by_role("link", name="Remove filter Minimum years: 1", exact=True).count() == 1
+        npg.click(".rec-filters summary")
+        width = max(width, npg.evaluate("document.documentElement.scrollWidth"))
+        check(closed and npg.locator("#skills").is_visible() and width <= 320, f"applied filters are listed, and the library filters fit a 320 px screen (page width {width})")
         npg.locator(".rec-name").first.click()
         npg.fill("#tag", "W" * 40)
         npg.click("text=Add tag")
@@ -210,10 +310,12 @@ def main():
             store.add_tag(first.id, f"Limit {i:02}")
         store.add_tag(second.id, "Zz last")
         npg.goto(base + "/recruiter/?sort=name")
+        npg.click(".rec-filters summary")
         for box in npg.locator("input[name=tag]").all()[:20]:
             box.check()
         npg.click("text=Apply")
         check(npg.locator(".rec-name").all_inner_texts() == [first.candidate_name], "20 ticked tags are all applied")
+        npg.click(".rec-filters summary")
         npg.check("input[value='Zz last']")
         npg.click("text=Apply")
         npg.wait_for_selector("[role=alert]")
@@ -237,15 +339,15 @@ def main():
         # Comparison from the ticks, on a phone and on a desktop screen.
         for box in npg.locator(".resume-row input[name=compare]").all():
             box.check()
-        npg.click("text=Compare ticked")
+        npg.click("#compare-form button")
         npg.wait_for_selector(".cmp")
-        check(npg.locator(".cmp-who").first.is_visible() and npg.evaluate(fits), "the comparison stacks and fits a 320 px screen")
+        cells = [c.bounding_box() for c in npg.locator(".cmp tbody tr").first.locator("td").all()]
+        check(npg.locator(".cmp-who").first.is_visible() and npg.evaluate(fits) and cells[0]["y"] == cells[1]["y"]
+              and cells[1]["x"] + cells[1]["width"] <= 320, "two candidates are side by side on a 320 px screen")
         npg.goto(base + "/recruiter/?sort=name")
-        for box in npg.locator(".resume-row input[name=compare]").all()[:5]:
-            box.check()
-        npg.click("text=Compare ticked")
-        npg.wait_for_selector("[role=alert]")
-        check(npg.locator(".cmp").count() == 0 and npg.evaluate(fits), "five ticked candidates are refused with a reason")
+        ids = npg.locator(".resume-row input[name=compare]").evaluate_all("b => b.slice(0, 5).map(x => x.value)")
+        npg.goto(base + "/recruiter/compare?" + "&".join("compare=" + i for i in ids))
+        check(npg.locator(".cmp").count() == 0 and npg.evaluate(fits), "five candidates in the address are refused with a reason")
         npg.locator("a.rec-tag-x").last.click()
         npg.wait_for_selector(".cmp")
         pg.goto(npg.url)
@@ -274,7 +376,7 @@ def main():
 
         def compare_ticked(p):
             with p.expect_navigation():
-                p.click("text=Compare ticked")
+                p.click("#compare-form button")
 
         def follow(p, selector):
             with p.expect_navigation():
@@ -305,17 +407,183 @@ def main():
             follow(p, "text=View comparison")
             order = picks(p)
             follow(p, "text=Back to shortlist")
-            kept = p.locator("input[name=compare]:checked").count() == 4 and urlsplit(p.url).path.endswith(origin.id)
+            kept = p.locator(".tray-slot").count() == 4 and p.locator("input[name=compare]:checked").count() == 1 and urlsplit(p.url).path.endswith(origin.id)
             follow(p, ".sidebar a[title=Library]")
             check(order == picks(p) == ["fx004", "fx001", "fx055", "fx020"] and kept and "Page 2" in p.inner_text(".rec-pager")
                   and all(part in p.url for part in filters.split("&")),
                   f"{label}: shortlist, profile and comparison keep picks, order, filters and page")
-            follow(p, "text=Compare ticked")
+            follow(p, "#compare-form button")
             cell = p.locator(".cmp tr", has_text="Approximate excerpt").inner_text()
             fits_now = p.evaluate("document.documentElement.scrollWidth <= innerWidth")
             check("BSc Example College" in cell and "Skills:" not in cell and "Check resume" in cell and fits_now,
                   f"{label}: education excerpt is labelled, ends at the next section and fits")
+        # Ticks alone, without pressing Compare: nothing that leaves the page may lose them, and the tray always tells.
+        listed = lambda p: p.locator(".tray-name").all_inner_texts()
+        for p, label in ((pg, "1280 px"), (npg, "320 px")):
+            start = f"{base}/recruiter/?{filters}"
+            leave = {"next page": "a[rel=next]", "search": ".rec-search-row button", "a profile and back": ".pick-list .rec-name",
+                     "shortlists and back": ".sidebar a[title=Shortlists]", "renaming a shortlist": None, "reload": None}
+            lost = []
+            for how, selector in leave.items():
+                p.goto(start)
+                if how == "renaming a shortlist":
+                    p.goto(f"{base}/recruiter/shortlists/{origin.id}?compare=fx009")
+                    p.get_by_label("Compare Fixture 020", exact=True).check()
+                    p.click("summary:has-text('Rename')")
+                    follow(p, "text=Save name")
+                    if picks(p) != ["fx009", "fx020"]:
+                        lost.append(how)
+                    continue
+                for name in ("Fixture 007", "Fixture 003"):
+                    p.get_by_label(f"Compare {name}", exact=True).check()
+                if how == "reload":
+                    p.reload()
+                else:
+                    follow(p, selector)
+                if "and back" in how:
+                    follow(p, "text=Back to library" if "profile" in how else ".sidebar a[title=Library]")
+                if picks(p) != ["fx007", "fx003"] or listed(p) != ["Fixture 007", "Fixture 003"]:
+                    lost.append(how)
+            check(not lost, f"{label}: ticks not yet compared survive paging, searching, profiles, shortlists, a form and a reload {lost}")
+            # The limit is said at the fifth tick, and the count, the slots and the button follow every change.
+            p.goto(start)
+            compare = p.locator("#compare-form button")
+            said, height = lambda: p.inner_text(".tray-status"), p.locator(".tray").bounding_box()["height"]
+            ok = "0 of 4 selected" in said() and compare.is_disabled()
+            for i in range(4):
+                p.get_by_label(f"Compare Fixture 00{i}", exact=True).check()
+                ok = ok and f"{i + 1} of 4 selected" in said() and compare.is_enabled() == (i > 0)
+            ok = ok and p.locator(".tray").bounding_box()["height"] == height
+            fifth = p.get_by_label("Compare Fixture 004", exact=True)
+            fifth.focus()
+            p.keyboard.press("Space")
+            check(ok and not fifth.is_checked() and "4 is the most. Remove one to add Fixture 004." in said() and len(listed(p)) == 4
+                  and picks(p) == ["fx000", "fx001", "fx002", "fx003"] and p.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+                  f"{label}: the tray counts, keeps its height and says why a fifth candidate is not added")
+            # Removing with the keyboard: the tick goes too, and focus stays in the tray.
+            p.get_by_label("Remove Fixture 001 from the selection", exact=True).focus()
+            p.keyboard.press("Enter")
+            focus = p.evaluate("document.activeElement.getAttribute('aria-label')")
+            gone = not p.get_by_label("Compare Fixture 001", exact=True).is_checked()
+            p.locator(".tray-clear").focus()
+            p.keyboard.press("Enter")
+            check(gone and focus == "Remove Fixture 002 from the selection" and picks(p) is None and "0 of 4 selected" in said()
+                  and p.locator("input[name=compare]:checked").count() == 0 and p.evaluate("document.activeElement.className") == "tray-status",
+                  f"{label}: candidates are removed from the tray with the keyboard ({focus})")
+            # The reason for refusing a fifth can be read to its end, and every slot is numbered and easy to hit.
+            p.goto(start + "&" + "&".join(f"compare=fx00{i}" for i in range(4)))
+            p.evaluate("() => { document.querySelector('.resume-row:nth-child(5) .rec-name').textContent = 'Jordan Mbeki-Larsen'; }")
+            p.locator(".resume-row:nth-child(5) input[name=compare]").press("Space")
+            cut = p.evaluate("(h => h.scrollHeight > h.clientHeight || !h.textContent.includes('add Jordan Mbeki-Larsen.'))(document.querySelector('[data-hint]'))")
+            small = p.evaluate("""() => [...document.querySelectorAll('.tray-slot')].filter(s => {
+              const r = s.getBoundingClientRect(), x = s.querySelector('.tray-x'), at = d => document.elementFromPoint(r.right - d, r.top + r.height / 2).closest('.tray-x');
+              return getComputedStyle(s, '::before').display === 'none' || at(3) !== x || at(38) !== x; }).length""")
+            check(not cut and not small, f"{label}: a refused fifth is explained in full, and slots are numbered with targets of 38 px or more {[cut, small]}")
+            # Choosing an order with the arrow keys doesn't leave the page; "Sort" and removing a filter keep the ticks.
+            p.goto(start)
+            for name in ("Fixture 007", "Fixture 003"):
+                p.get_by_label(f"Compare {name}", exact=True).check()
+            at = p.url
+            p.locator("#sort").focus()
+            p.locator("#sort").select_option("oldest")
+            p.wait_for_timeout(200)
+            stayed = p.url == at
+            follow(p, ".result-sort button")
+            sorted_ok = "sort=oldest" in p.url and "location=Port" in p.url and picks(p) == ["fx007", "fx003"]
+            follow(p, ".applied a:has-text('Location: Port')")
+            check(stayed and sorted_ok and "location" not in p.url and "sort=oldest" in p.url and picks(p) == ["fx007", "fx003"],
+                  f"{label}: sorting and removing a filter keep the ticks, and choosing an order doesn't leave the page")
+            # Removing from the list is not removing from the selection; both are said, and messages don't fade in.
+            store.add_to_shortlist(origin.id, "fx021")
+            p.goto(f"{base}/recruiter/shortlists/{origin.id}?compare=fx021")
+            with p.expect_navigation():
+                p.get_by_role("button", name="Remove from list Fixture 021", exact=True).click()
+            fades = p.evaluate("document.getAnimations().some(a => a.effect.getKeyframes().some(k => 'opacity' in k))")
+            check("Removed from this shortlist" in p.inner_text(".flash") and not fades and picks(p) == ["fx021"] and listed(p) == ["Fixture 021"]
+                  and store.get_shortlist(origin.id).resume_ids == ["fx020"], f"{label}: removing from a shortlist says so at once and keeps the selection")
+            # Focus moving up the list is never behind the tray.
+            p.goto(start)
+            p.get_by_label("Compare Fixture 030", exact=True).focus()
+            hidden = []
+            for _ in range(40):
+                p.keyboard.press("Shift+Tab")
+                box, bar = p.evaluate("[document.activeElement, document.querySelector('.tray')].map(e => e.getBoundingClientRect().toJSON())")
+                if box["top"] < bar["bottom"]:
+                    hidden.append(p.evaluate("document.activeElement.outerHTML.slice(0, 60)"))
+            check(not hidden, f"{label}: focus is never behind the tray {hidden[:2]}")
+        ppg.goto(f"{base}/recruiter/?{filters}&compare=fx055")
+        for name in ("Fixture 004", "Fixture 001"):
+            ppg.get_by_label(f"Compare {name}", exact=True).check()
+        follow(ppg, "#compare-form button")
+        check(sorted(picks(ppg)) == ["fx001", "fx004", "fx055"], "without JavaScript the ticks are compared too")
         check(not errors, f"no console errors in the comparison workflow {errors[:2]}")
+        # Phase 9A.4: nothing that removes candidates lies over words, and names have room to be typed on a phone.
+        for w, name in [(w, name) for w in (320, 360, 390, 480, 600, 601, 820, 1000, 1001, 1280)
+                        for name in ("Rukmini Balasubramanian-Thorne", "Rukmini Balasubramanian-Thorne-Montgomery")]:
+            npg.set_viewport_size({"width": w, "height": 700})
+            npg.goto(start + "&" + "&".join(f"compare=fx00{i}" for i in range(4)))
+            npg.evaluate("name => { document.querySelector('[data-hint]').textContent = `4 is the most. Remove one to add ${name}.`; }", name)
+            wrong = npg.evaluate("""() => { const box = e => e.getBoundingClientRect(), clear = document.querySelector(".tray-clear"), words = document.createRange(), out = [];
+              for (const e of [document.querySelector(".tray-status strong"), document.querySelector("[data-hint]")]) { words.selectNodeContents(e);
+                for (const r of words.getClientRects()) for (const c of document.querySelectorAll(".tray-clear, .tray .btn, .tray-x")) { const b = box(c);
+                  if (r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1) out.push(e.className + " under " + c.className); } }
+              const c = box(clear), b = box(document.querySelector(".tray .btn")), h = document.querySelector("[data-hint]");
+              if (c.height < 44 || b.height < 44) out.push("small"); if (c.right > b.left - 8 || words.selectNodeContents(document.querySelector(".tray-status strong")) || words.getBoundingClientRect().right > c.left - 8) out.push("no gap"); if (h.scrollHeight > h.clientHeight + 1) out.push("cut");
+              return out; }""")
+            check(not wrong, f"{w} px, a name of {len(name)} letters: the tray's buttons are 44 px high and lie over no words {wrong}")
+        npg.set_viewport_size({"width": 320, "height": 700})
+        npg.goto(f"{base}/recruiter/shortlists/{origin.id}")
+        npg.click("summary:has-text('Rename')")
+        field = npg.locator(".manage input[name=name]").bounding_box()["width"]
+        check(field >= 200, f"a shortlist's name has room at 320 px ({field:.0f} px)")
+
+        # Profiles from other lines of work: order, readable text, the phone's choice, and the file fetched only when it is looked at.
+        people = {}
+        for file, (name, email, body) in RESUMES.items():
+            fields = extract_fields(body, name=name)
+            people[file] = store.add_resume(Resume(name, body, email=email, headline=fields.headline, location=fields.location, skills=fields.skills,
+                                                   years_experience=fields.years_experience), StoredFile("cv.pdf", "application/pdf", make_pdf(body)))
+        faults = []
+        for w in (320, 390, 820, 1280, 1440):
+            wctx = browser.new_context(viewport={"width": w, "height": 800})
+            switch_role(wctx, base, "recruiter")
+            tab = wctx.new_page()
+            tab.on("pageerror", lambda e: faults.append(str(e)))
+            fetched = []
+            tab.on("request", lambda r: r.url.endswith("/file") and fetched.append(r.url))
+            for file in ("nurse.pdf", "teacher.docx"):
+                tab.goto(f"{base}/recruiter/resumes/{people[file].id}?q=care")
+                phone = w <= 600
+                if tab.locator("#tab-text").get_attribute("aria-selected") != str(phone).lower() or phone == bool(fetched):
+                    faults.append(f"{w} {file}: first tab, file fetched {fetched}")
+                tab.click("#tab-doc")
+                tab.locator(".rec-page").first.wait_for()
+                tab.click("#tab-text")
+                fetched.clear()
+                line = tab.evaluate("Math.max(...[...document.querySelectorAll('.rec-text-body')].map(e => e.clientWidth / parseFloat(getComputedStyle(e).fontSize)))")
+                order = tab.evaluate("['qualifications', 'contact', 'resume', 'notes'].map(i => document.getElementById(i)).every((e, i, a) => !i || a[i - 1].compareDocumentPosition(e) & 4)")
+                if tab.locator(".rec-text h3").count() < 5 or not tab.locator(".rec-text mark").count() or line > 45 or not order or tab.evaluate("document.documentElement.scrollWidth") > w:
+                    faults.append(f"{w} {file}: text {line}")
+            wctx.close()
+        check(not faults, f"profiles of a nurse and a teacher read well and fit at 320 to 1440 px; phones start with the text {faults[:3]}")
+
+        # Results: what is missing first, the form out of the way, profiles in a new tab, and the same without scripts.
+        faults = []
+        for title, tab in (("Finance manager", pg), ("ICU charge nurse", npg), ("Finance manager", ppg)):
+            tab.goto(base + "/recruiter/match/")
+            tab.fill("#job_text", JOBS[title])
+            with tab.expect_navigation():
+                tab.click("text=Find top candidates")
+            card = tab.locator(".match-card").nth(1)
+            groups = card.locator(".reasons-title").all_inner_texts()
+            if tab.locator("#job_text").is_visible() or groups != [g for g in ("Missing", "Partly met", "Met") if g in groups] or card.locator("h3 a").get_attribute("target") != "_blank":
+                faults.append(f"{title}: {groups}")
+            tab.click("summary:has-text('Change the job description')")
+            if not tab.input_value("#job_text").strip().startswith(JOBS[title].strip()[:20]) or tab.evaluate("document.documentElement.scrollWidth > innerWidth"):
+                faults.append(f"{title}: form")
+        check(not faults and not errors, f"results put the candidates first and the job description one press away, also without JavaScript {faults} {errors[:2]}")
+        for r in people.values():
+            store.delete_resume(r.id)
         # The results page (cards, score groups), not only the empty form.
         npg.goto(base + "/recruiter/match/")
         npg.fill("#job_text", "Backend Engineer\nMust have: Python, Docker. 3+ years of experience.")
@@ -410,6 +678,45 @@ def main():
         npg.locator(".flash-success", has_text="Deleted the resume.").wait_for()
         wide["deleted message"] = overflows(npg)
         check(not any(wide.values()), f"long names and file names fit at 320 to 1024 px (too wide at: {wide})")
+        # Limits that are not whole megabytes are compared byte for byte.
+        usual = {key: app.config[key] for key in ("MAX_CONTENT_LENGTH", "BATCH_MAX_BYTES")}
+        cap, batch = 100 * 1024, 250 * 1024
+        app.config.update(MAX_CONTENT_LENGTH=cap, BATCH_MAX_BYTES=batch)
+        small = browser.new_context()
+        switch_role(small, base, "uploader")
+        page = small.new_page()
+
+        def chosen(field, *sizes):
+            page.set_input_files(field, files=[{"name": f"s{i}.pdf", "mimeType": octet, "buffer": b"x" * n} for i, n in enumerate(sizes)])
+            return page.evaluate(f"document.querySelector('{field}').checkValidity()"), page.inner_text(field + "-chosen")
+
+        page.goto(base + "/upload/")
+        said = [chosen("#resume", cap), chosen("#resume", cap - 1)]
+        check([ok for ok, _ in said] == [False, True] and "under 100 KB" in said[0][1],
+              f"a single file of exactly the limit is stopped, one byte less is not {said}")
+        page.set_input_files("#resume", files={"name": "sam.pdf", "mimeType": octet, "buffer": b"not a pdf"})
+        page.fill("#name", "Sam Small")
+        page.fill("#email", "sam@example.com")
+        with page.expect_navigation():
+            page.click("main button[type=submit]")
+        described = "document.getElementById('resume').getAttribute('aria-describedby').split(' ')"
+        before = page.evaluate(described)
+        page.set_input_files("#resume", files={"name": "sam.pdf", "mimeType": octet, "buffer": make_pdf(TEXT.replace("Vera", "Sam"))})
+        after = page.evaluate(described)
+        check("resume-problem" in before and after == ["resume-hint", "resume-chosen"]
+              and all(page.locator("#" + i).count() == 1 for i in after),
+              f"a new choice leaves no reference to the server's message that went {before} {after}")
+        page.click("main button[type=submit]")
+        page.wait_for_url("**/upload/done")
+        check(True, "a small PDF is uploaded under a limit below 1 MB")
+        page.goto(base + "/upload/bulk")
+        said = [chosen("#resumes", cap), chosen("#resumes", cap + 1),
+                chosen("#resumes", cap, cap, batch - 2 * cap - 1), chosen("#resumes", cap, cap, batch - 2 * cap)]
+        check([ok for ok, _ in said] == [True, False, True, False] and "over 100 KB" in said[1][1] and "under 250 KB" in said[3][1],
+              f"bulk file and batch limits are exact {said}")
+        small.close()
+        app.config.update(usual)
+
         browser.close()
     server.shutdown()
     return 1 if failures else 0

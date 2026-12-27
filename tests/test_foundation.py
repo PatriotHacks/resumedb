@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from app.data import NotFound
@@ -61,7 +63,6 @@ def test_favicon_served(client):
 
 
 def test_welcome_is_default_for_staff_and_highlights_home_only(client):
-    import re
     for role in ("recruiter", "admin"):
         as_role(client, role)
         assert client.get("/").headers["Location"].endswith("/welcome/")
@@ -84,7 +85,6 @@ def test_uploader_home_has_no_staff_links_and_upload_links_back(client):
     assert "Salam Consulting" in page and "Get Hired Faster" in page
     assert page.count("Upload your resume") == 1  # only the form heading; no extra button
     assert page.index("How it works") < page.index('action="/upload/"')
-    assert 'class="sidebar"' not in page
     for bad in ("/recruiter", "href=\"/welcome", "Job match", "Library"):
         assert bad not in page
     assert 'href="/upload/home"' in client.get("/upload/").get_data(as_text=True)
@@ -92,14 +92,46 @@ def test_uploader_home_has_no_staff_links_and_upload_links_back(client):
     assert client.get("/upload/home").status_code == 403
 
 
-def test_recruiter_home_story_order_and_skip_link(client):
-    as_role(client, "recruiter")
-    page = client.get("/welcome/").get_data(as_text=True)
-    order = [page.index(t) for t in ("Get Hired Faster", "Every client resume", "What it does", "How it works", "Browse library", "Start a job match")]
-    assert order == sorted(order)
-    assert "Skip intro" in page and 'href="#story-end"' in page
-    # The head script that hides the sidebar until the end: before first paint, so not deferred.
-    assert '<script src="/static/story.js" data-staff></script>' in page
-    assert 'classList.add("story-pending")' in client.get("/static/story.js").get_data(as_text=True)
-    # Other pages never hide the sidebar.
-    assert "story" not in client.get("/recruiter/").get_data(as_text=True).split("</head>")[0]
+def test_home_pages_have_an_order_and_need_no_script(client):
+    """The actions come first. Nothing on a home page, nor the navigation, waits for a script or fades
+    (scripts/browser_smoke.py checks that in Chrome)."""
+    homes = {"recruiter": ("/welcome/", ("Get Hired Faster", "Every client resume", "Browse library", "Start a job match", "What it does", "How it works", "<footer")),
+             "admin": ("/welcome/", ("Get Hired Faster", "Browse library", "What it does", ">Administration<", "How it works", "<footer")),
+             "uploader": ("/upload/home", ("Get Hired Faster", "Add your resume", "How it works", "Upload your resume", "<footer"))}
+    for role, (url, parts) in homes.items():
+        page = as_role(client, role).get(url).get_data(as_text=True)
+        order = [page.index(t) for t in parts]
+        assert order == sorted(order)
+        assert page.count("<h1") == 1 and re.findall(r"<script[^>]*>", page) == ['<script src="/static/app.js" defer>']
+        assert all(f'id="{target}"' in page for target in re.findall(r'href="#([^"]+)"', page))
+        assert (">Administration<" in page) == (role == "admin")
+    assert "opacity" not in client.get("/static/welcome.css").get_data(as_text=True)
+
+
+def test_navigation_offers_each_role_its_own_pages(client):
+    def links(page):
+        nav = re.search(r'<nav [^>]*aria-label="Main">.*?</nav>', page, re.S)[0]
+        assert nav.count('aria-current="page"') <= 1
+        return re.findall(r'href="([^"]+)"', nav), (re.findall(r'href="([^"]+)"[^>]*aria-current="page"', nav) or [None])[0]
+
+    staff = ["/welcome/", "/recruiter/", "/recruiter/shortlists", "/recruiter/match/"]
+    own = {"recruiter": staff, "admin": staff + ["/upload/", "/recruiter/admin/"], "uploader": ["/upload/home", "/upload/", "/upload/bulk"]}
+    for role, expected in own.items():
+        as_role(client, role)
+        for url in dict.fromkeys(expected):
+            resp = client.get(url)
+            assert resp.status_code == 200 and links(resp.get_data(as_text=True)) == (expected, url)
+    # Pages below an entry keep it marked; an error page marks none.
+    assert links(as_role(client, "admin").get("/upload/bulk").get_data(as_text=True))[1] == "/upload/"
+    assert links(client.get("/recruiter/match/analytics").get_data(as_text=True))[1] == "/recruiter/match/"
+    assert links(client.get("/nope").get_data(as_text=True))[1] is None
+
+
+def test_every_role_has_the_same_sidebar_with_the_preview_notice(client):
+    for role, url in (("uploader", "/upload/home"), ("recruiter", "/recruiter/"), ("admin", "/recruiter/admin/")):
+        page = as_role(client, role).get(url).get_data(as_text=True)
+        sidebar = page[page.index('<header class="sidebar">'):page.index("</header>")]
+        assert 'aria-label="Main"' in sidebar
+        for part in ("Preview mode", 'id="role-select"'):
+            assert part in sidebar and page.count(part) == 1
+    assert re.findall(r'title="([^"]+)"', as_role(client, "uploader").get("/upload/").get_data(as_text=True)) == ["Home", "Upload", "Bulk upload"]

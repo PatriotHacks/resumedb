@@ -9,27 +9,30 @@
   </div>
 </div>
 
-<form class="card card-tint" method="post" action="{{ url_for('recruiter.shortlist_add', **args) }}">{{ csrf_field() }}
-  {% if error %}<p class="flash flash-error" role="alert" id="name-error">{{ error }}</p>{% endif %}
-  <div class="rec-tag-add">
-    <div class="field"><label for="name">New shortlist</label>
-      <input type="text" id="name" name="name" maxlength="{{ max_name }}" required autocomplete="off" value="{{ draft }}"
-             placeholder="e.g. Backend role, first round" {% if error %}aria-invalid="true" aria-describedby="name-error"{% endif %}></div>
-    <button class="btn" type="submit">Create</button>
-  </div>
+<form class="list-new" method="post" action="{{ url_for('recruiter.shortlist_add', **args) }}">{{ csrf_field() }}
+  <div class="field"><label for="name">New shortlist</label>
+    <input type="text" id="name" name="name" maxlength="{{ max_name }}" required autocomplete="off" value="{{ draft }}"
+           placeholder="e.g. Finance manager, first round…" {% if error %}aria-invalid="true" aria-describedby="name-error"{% endif %}>
+    {% if error %}<p class="field-problem" role="alert" id="name-error">{{ error }}</p>{% endif %}</div>
+  <button class="btn" type="submit">Create</button>
 </form>
 
 {% if shortlists %}
-<ul class="resume-list rec-shortlists">
-  {% for s in shortlists %}
-  <li class="card resume-row lift">
-    <a class="rec-name stretched" href="{{ url_for('recruiter.shortlist', shortlist_id=s.id, **args) }}">{{ s.name }}</a>
-    <span class="muted">{{ s.resume_ids|length }} {{ "candidate" if s.resume_ids|length == 1 else "candidates" }}</span>
+<div class="list-cols" aria-hidden="true"><span>Shortlist</span><span>Candidates</span><span>Created</span></div>
+<ul class="rec-shortlists list-rows">
+  {% for s in shortlists %}{% set more = s.resume_ids|length - members[s.id]|length %}
+  <li class="list-row">
+    <div class="rr-who">
+      <a class="rec-name stretched" href="{{ url_for('recruiter.shortlist', shortlist_id=s.id, **args) }}">{{ s.name }}</a>
+      <div class="muted">{% if members[s.id] %}{{ members[s.id]|join(", ") }}{% if more %} and {{ more }} more{% endif %}{% else %}Nobody added yet{% endif %}</div>
+    </div>
+    <span>{{ s.resume_ids|length }} {{ "candidate" if s.resume_ids|length == 1 else "candidates" }}</span>
+    <span><span class="cell-label">Created</span> {{ s.created_at[:10] }}</span>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<div class="card rec-empty rec-shortlists">
+<div class="empty">
   <p><strong>No shortlists yet.</strong></p>
   <p class="muted">Create one above, then add candidates from their profiles.</p>
 </div>

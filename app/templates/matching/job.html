@@ -10,25 +10,36 @@
   <div>
     <span class="eyebrow">Saved job</span>
     <h1 class="rec-long">{{ job.title }}</h1>
-    <p class="muted">Created {{ when(job.created_at) }}{% if job.updated_at %} · edited {{ when(job.updated_at) }}{% endif %}{% if job.created_by %} · by {{ job.created_by }}{% endif %}</p>
   </div>
   <a class="btn" href="{{ url_for('matching.index', job=job.id) }}">Match with this job</a>
 </div>
 {{ section_nav("jobs") }}
-<div class="rec-note-actions rec-shortlist-actions">
-  <a class="btn btn-secondary btn-small" href="{{ url_for('matching.job_edit', job_id=job.id) }}">Edit</a>
-  <details class="confirm">
-    <summary class="btn btn-danger btn-small">Delete job</summary>
-    <div class="confirm-body">
-      <p>Delete this job for everyone? Results saved from it stay in the matching history with their own copy of the text.</p>
-      <form method="post" action="{{ url_for('matching.job_delete', job_id=job.id) }}">{{ csrf_field() }}
-        <button class="btn btn-danger btn-small" type="submit">Yes, delete job</button>
-      </form>
-    </div>
-  </details>
+<div class="split">
+  <section aria-labelledby="description-heading">
+    <h2 id="description-heading">Description</h2>
+    <div class="rec-text"><div class="rec-text-body">{{ job.description }}</div></div>
+  </section>
+  <div class="side">
+    <section aria-labelledby="about-heading">
+      <h2 id="about-heading">About this job</h2>
+      <dl class="contact-facts">
+        <div><dt>Created</dt><dd>{{ when(job.created_at) }}{% if job.created_by %} by {{ job.created_by }}{% endif %}</dd></div>
+        {% if job.updated_at %}<div><dt>Last edited</dt><dd>{{ when(job.updated_at) }}</dd></div>{% endif %}
+      </dl>
+      <p class="muted">Shared with every recruiter and admin.</p>
+      <div class="rec-note-actions">
+        <a class="btn btn-secondary btn-small" href="{{ url_for('matching.job_edit', job_id=job.id) }}">Edit job</a>
+        <details class="confirm">
+          <summary class="btn btn-danger btn-small">Delete job</summary>
+          <div class="confirm-body">
+            <p>Delete this job for everyone? Results saved from it stay in the matching history with their own copy of the text.</p>
+            <form method="post" action="{{ url_for('matching.job_delete', job_id=job.id) }}">{{ csrf_field() }}
+              <button class="btn btn-danger btn-small" type="submit">Yes, delete job</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
 </div>
-<section class="card rec-text-card" aria-labelledby="description-heading">
-  <h2 id="description-heading">Description</h2>
-  <div class="rec-text">{{ job.description }}</div>
-</section>
 {% endblock %}

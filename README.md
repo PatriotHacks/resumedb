@@ -28,8 +28,8 @@ cp .env.example .env                            # optional; defaults work
 ```
 
 Open **http://127.0.0.1:5050**. (Port 5050 avoids macOS AirPlay, which often
-holds port 5000. `.venv/bin/python run.py` also works, on port 5000.) Other commands in the documentation leave out
-`.venv/bin/`: run `source .venv/bin/activate` first.
+holds port 5000. `.venv/bin/python run.py` also works, on port 5000: open http://127.0.0.1:5000,
+because AirPlay may answer at `localhost`.) Other commands in the documentation leave out `.venv/bin/`: run `source .venv/bin/activate` first.
 
 On first start the app creates `instance/mockdb.json` and seeds it with **10
 fake sample resumes** plus a demo recruiter and admin. To reset, stop the
@@ -43,14 +43,14 @@ Run the tests:
 
 ## The three views
 
-There is no sign-in yet. Use the **"Viewing as"** dropdown in the top-right
-corner to preview each role:
+There is no sign-in yet. Use the **"Viewing as"** dropdown in the sidebar
+(at the top of the page on a phone) to preview each role:
 
 | Role | Lands on | Can do |
 |---|---|---|
-| **Uploader** | `/upload/home` | A short intro, then upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Several resumes** can be uploaded at once at `/upload/bulk` |
-| **Recruiter** | `/welcome/` | **Home**: a short intro. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description, or pick a saved one, and get the top 5; keep results in the matching history |
-| **Admin** | `/welcome/` | Everything a recruiter can do, plus the **Admin** tab: add/remove people and set their role. The last admin can't be removed or demoted |
+| **Uploader** | `/upload/home` | **Home**: how it works, and the form. They upload their own resume (PDF or Word .docx) right on the page, and see what was read from it. **Bulk upload** (`/upload/bulk`): several resumes at once |
+| **Recruiter** | `/welcome/` | **Home**: what the app does, with a link to each part. **Library**: search, filter, sort, tag, annotate, compare, open, download and delete resumes. **Shortlists**: named lists of candidates. **Job match**: paste/upload a job description, or pick a saved one, and get the top 5; keep results in the matching history |
+| **Admin** | `/welcome/` | Everything a recruiter can do, plus **Upload** and the **Admin** page: add/remove people and set their role. The last admin can't be removed or demoted |
 
 ### Several resumes at once, and duplicates
 
@@ -68,8 +68,12 @@ corner to preview each role:
 
 ### Filters, tags and notes
 
-- **Filters and sorting** (under the library search box): job title, location, skills, minimum / maximum years and tags. Everything
-  filled in must match. Skills match whole names or common spellings ("postgres" finds PostgreSQL). A year limit leaves out
+- **Search** in the library is for finding particular people; to rank candidates for a job, use Job match. All words must appear, as whole
+  words. Candidates whose name contains them come first, then those with the most mentions. If a word is only in the resume text, the
+  result quotes the place, without the contact details around it. Rows show the town, not the street; the full address is in the profile.
+  Where the app recognises fewer than three skills, a row shows those the resume lists itself.
+- **Filters** (under the library search box): job title, location, skills, minimum / maximum years and tags. Everything
+  filled in must match. The filters in force are listed above the results and can be removed one by one. The order is chosen next to the count. Skills match whole names or common spellings ("postgres" finds PostgreSQL). A year limit leaves out
   resumes whose experience is unknown.
 - **Tags** are short labels shared by all recruiters and admins. Letter case is ignored, so "Remote" and "remote" are one tag. A tag
   disappears when the last resume loses it.
@@ -83,15 +87,16 @@ corner to preview each role:
 
 - **Shortlists** are shared: every recruiter and admin can create, rename, change and delete any list. Add a candidate from their
   profile; a candidate can be in several lists. Deleting a list keeps its resumes, and deleting a resume takes it off every list.
-- **Compare** up to four candidates by ticking them in the library or a shortlist. The page shows stored facts in the order
-  ticked (without JavaScript, in page order). It has no score and is not a ranking. "Not found" means the app couldn't read it, not
+- **Compare** up to four candidates by ticking them in the library or a shortlist. A tray above the list shows who is selected and how
+  many more fit; a fifth is refused with the reason. The page shows stored facts in the order ticked (without JavaScript, in page
+  order), first the skills that at least two candidates have in common. It has no score and is not a ranking. "Not found" means the app couldn't read it, not
   that the candidate lacks it.
 - **Education is an approximate excerpt**: up to 8 lines copied from the resume's own education section, which is recognised by common
   heading names. An unusual heading can let lines of the next section through, and a degree mentioned elsewhere is not picked up.
   Each excerpt links to the resume.
 - A comparison is not saved. The picked record ids, the library filters and the shortlist you came from are in the page address, so
-  moving between the library, shortlists, profiles and the comparison keeps them. Ticks count once "Compare ticked" is pressed;
-  ticks not yet submitted are lost when you leave the page.
+  moving between the library, shortlists, profiles and the comparison keeps them. A tick counts at once; without JavaScript, once "Compare" is pressed.
+  The browser's Back button returns to an earlier address, and so to the picks of that moment.
 - Like tags and notes, shortlists belong to resume records and are never used for matching or sent to an engine or AI.
 
 ### Saved jobs and matching history
@@ -132,15 +137,21 @@ corner to preview each role:
 
 ### Viewing a resume
 
-Opening a resume shows two tabs:
+A profile starts with the candidate's **qualifications**: years and positions, education, certifications and licences, and skills. They are
+quoted from the resume by its headings ("Clinical experience", "Bar admissions", "Tickets"), so they work for any profession and also show
+what the app has no name for. This is automatic and approximate: "Not found" means it couldn't be read, not that the candidate lacks it. Contact details,
+tags, shortlists and notes stand beside it.
 
-- **Document** (default) shows the original file, byte for byte as it was
+The resume itself has two tabs:
+
+- **Document** (first, except on phones) shows the original file, byte for byte as it was
   submitted. If the same person uploaded a newer version, a note links to it.
   - **PDF:** drawn page by page with PDF.js.
   - **Word (.docx):** rendered with docx-preview.
   - Both libraries are stored in `app/static/vendor/<name>-<version>/` (with their licenses; the version in the folder name lets browsers cache them for a year), so
     resumes are never sent to an outside viewing service.
-- **Text** shows the extracted text, with search words highlighted (the first 1,000 of them).
+- **Text** (first on phones) shows the extracted text, laid out for reading: headings stand out and can be jumped to, sentences broken at the edge
+  of a page are joined, and search words are highlighted (the first 1,000 of them). Nothing is left out.
 
 If there's no file, or it can't be displayed (an old `.doc`, or a broken file),
 the Text tab opens with a note saying why. The download button is always there
@@ -222,7 +233,7 @@ text similarity.
 
    **"Not scored":** requirement lines in a qualifications section that contain
    no skill, years, degree or certification (e.g. "Strong written and verbal
-   communication skills") are listed on the results page as "Not scored".
+   communication skills") are listed on the results page as "Not scored", and a note above the ranking says how many there are.
    Rules can't judge them; AI matching can.
 
    **Degree "or equivalent practical experience":** a candidate with no degree
@@ -264,8 +275,9 @@ text similarity.
      - years below the minimum get the fraction met (e.g. 3 of 5 years = 0.6)
      - a degree one level below what's asked gets 0.5
    - Weights live in `WEIGHTS` in `app/services/matching/requirements.py`.
-4. **Results:** the top 5 with score > 0, each listing ✓ met, ◐ partly met
-   and ✗ missing requirements, with short evidence.
+4. **Results:** the top 5 with score > 0, each listing ✗ missing, ◐ partly met
+   and ✓ met requirements, with short evidence. The page shows whatever the engine returns; how the built-in matcher
+   scores is described only in `app/templates/matching/_builtin.html`.
 
 **AI matching is the fuller mode, and it is off by default.** When it is switched on and an
 Anthropic API key is set (see "Turning on AI matching" below), Claude does two jobs:
@@ -405,19 +417,22 @@ app/
     parsing.py            text from PDF / DOCX / TXT
     document_reader.py    runs parsing and field reading in a separate process that can be stopped
     resume_fields.py      phone, location, skills, years from resume text
+    negation.py           skills and qualifications the text denies
+    duplicates.py         records that may belong to the same candidate (only a warning)
     analytics.py          figures on the analytics page (read-only)
     matching/             requirements, redaction, scoring, optional AI
-  views/                uploader, recruiter (library), admin, matching, analytics
+  views/                uploader, recruiter (library), admin, matching, analytics, welcome (home)
   matching_engine/      THE ENGINE CONTRACT: types, interface, validation, loader, template, sample data
                         (no Flask, database or parsing code; see docs/matcher-integration.md)
                         and the process a configured engine runs in
   csrf.py, safelog.py   request protection, privacy-safe logging
   processes.py          how the app starts Python processes of its own
-  templates/, static/   pages and styles (one CSS file per feature)
+  templates/, static/   pages and styles (design tokens and shared components in style.css, plus one CSS file per feature)
   seed/                 FAKE sample resumes (+ generated fake PDFs) used to seed the mock store
   static/vendor/        PDF.js 4.10.38, docx-preview 0.3.5, JSZip 3.10.1 (stored locally, with licenses)
 matchers/               put replacement matching engines here
 docs/                   engine integration guide; security, reliability and testing
+DESIGN.md               the visual system; read it before changing a page
 scripts/                browser smoke test, vendored-library advisory check, writing the lock files
 locks/                  exact versions and hashes of every dependency, for the app, the tests and the audit
 supabase/schema.sql     proposed tables for Supabase (not applied anywhere)
@@ -488,8 +503,8 @@ Resumes are personal data. **Do not load real resumes until these are done**
 - [ ] Candidates are told how their data is used and **consent** is obtained in the agreed
       way, also when staff submit the resume for them.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
-      (deleting a resume removes its file, tags, notes, shortlist memberships, and explanations and feedback in saved results; removing a person keeps their
-      resumes, so decide if that's right for erasure requests).
+      (deleting a resume removes its file, tags, notes, shortlist memberships, and explanations and feedback in saved results. The person stays in the People list with
+      name and email until an admin removes them, and removing a person keeps their resumes: an erasure request needs both).
 - [ ] If AI matching is enabled: the AI provider's **data processing terms** are
       reviewed and accepted. Note that redacted resume text is sent to
       Anthropic's API. Consider whether zero-data-retention is required.
@@ -561,7 +576,8 @@ python scripts/browser_smoke.py              # needs: playwright install chromiu
 pip install --require-hashes -r locks/requirements-audit.txt && pip-audit --require-hashes --disable-pip -r locks/requirements.txt
 python scripts/check_vendor_advisories.py    # PDF.js, docx-preview, JSZip versions vs GitHub advisories
 ```
-`.github/workflows/ci.yml` runs the same steps (Python 3.11 and 3.12). Older versions are not
+`.github/workflows/ci.yml` runs the same steps (Python 3.11 and 3.12), and also a syntax check, the engine contract checks
+(`python -m app.matching_engine.check builtin` and `template`) and audits of the other two lock files. Older versions are not
 supported: `pypdf` 7 needs at least 3.10, and 3.10 no longer gets security fixes.
 
 The rule-based matcher also has a small labelled evaluation (`tests/test_eval_rules.py`). Its
@@ -620,8 +636,19 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
   - When a resume doesn't state "N years of experience", years are estimated
     from the date ranges in its work-experience section (or, with no
     headings, ranges not next to school words), merged so overlapping jobs
-    count once. Education dates never count; an education-only resume gives
-    "unknown". Numbers that aren't about experience ("migrated 10 years of
+    count once. Dates of education, volunteering, licences and other sections
+    never count; a resume with only those gives "unknown". A school is an
+    employer where the line, or the title beside it, names a job. Work at a
+    school counts before, during and after studying; only for a student's job
+    (such as lab assistant, tutor or intern) are the years left out in which
+    the education section says the person was enrolled at that same school,
+    unless the job itself is called full-time, permanent, staff or paid
+    (also "paid clinical placement", "paid internship in cardiology"), and
+    nothing in its entry says unpaid. A dated bullet within the time of a
+    student's or unpaid job belongs to it, unless it names a regular job; bullets
+    with the same mark and indentation are separate entries. Section
+    headings are recognised by common names, so an unusual one can still add
+    or lose years: check them in the resume. Numbers that aren't about experience ("migrated 10 years of
     data") are ignored. Resumes uploaded before this change keep the values
     they were stored with until they are uploaded again.
   - A skill mentioned only as a denial ("No professional AWS experience")
@@ -630,6 +657,12 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
   - Location is only found from a "Location:" line or a "City, ST" line.
   - Very short skill names (Go, R, C) aren't auto-tagged, to avoid false
     matches.
+  - Text in the tables of a Word file is read after all its paragraphs, so education
+    kept in a table can be "not found" on the profile and land under another heading.
+  - A date range that a PDF breaks over two lines is not read, and that job's years are missing.
+  - Job titles that begin with "Master" ("Master Sergeant", "Master Stylist") are read as
+    studies and add no years; "Master Electrician" and "Scrum Master" are known.
+  - A skill's name can mean something else: a welder's "AWS D1.1" is tagged as Amazon's AWS.
 - **The rule-based matcher** only recognises skills in its dictionary. In
   "A, B or C", only B and C are treated as alternatives; commas separate
   independent requirements.

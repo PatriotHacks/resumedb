@@ -1,7 +1,6 @@
 """Phase 5B regressions: contact/ID redaction, CSRF and cookies, safe engine logging, separately
 listed withheld candidates, redaction markers, reserved labels and score display.
 All data is synthetic. Passing these shows the listed patterns are handled, not that text is anonymous."""
-import io
 import json
 import logging
 import re
@@ -10,12 +9,12 @@ import pytest
 
 from app import create_app, csrf
 from app.data.models import Resume
-from app.matching_engine import CandidateResult, Criterion, EngineResponse, MatchEngine
-from app.services.matching import ai, match_job, pipeline
+from app.matching_engine import Criterion
+from app.services.matching import ai, match_job
 from app.services.matching.redact import build_profile, privacy_findings, redact_text, strip_markers
 from app.services.matching.scoring import CandidateMatch, whole_score
 from tests.conftest import as_role
-from tests.engines import Recorder, SkillCountEngine, make, score_engine
+from tests.engines import Recorder, SkillCountEngine, make
 
 URL = "/recruiter/match/"
 JD = "Backend Engineer\nBasic Qualifications\n- Python\n- Docker\n- 3+ years of experience\n"
@@ -293,7 +292,7 @@ def test_the_page_shows_the_held_back_section_without_implying_comparability(tmp
     assert "Held back by the privacy check (1)" in page and "Ivy Injection" in page
     assert "not comparable with the scores above" in page and "Local rules score" in page
     assert page.index("Ivy Injection") > page.index("Held back by the privacy check")
-    assert page.count('class="card match-card"') == 5
+    assert page.count('class="match-card"') == 5
 
 
 def test_a_rules_only_builtin_run_keeps_one_ranking():

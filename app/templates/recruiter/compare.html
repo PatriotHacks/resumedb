@@ -1,19 +1,21 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {# One row of the comparison: a heading cell, then one cell per candidate. The roles keep it a table for screen
    readers when narrow screens stack the cells; .cmp-who names the candidate there. #}
 {% macro row(label, note="") %}
-<tr role="row"><th scope="row" role="rowheader">{{ label }}{% if note %}<span class="cmp-note">{{ note }}</span>{% endif %}</th>
+<tr role="row"><th scope="row" role="rowheader">{{ label }}{% if note %} <span class="cmp-note">{{ note }}</span>{% endif %}</th>
   {% for r in resumes %}<td role="cell"><span class="cmp-who" aria-hidden="true">{{ r.candidate_name }}</span>{{ caller(r) }}</td>{% endfor %}</tr>
 {% endmacro %}
 {% block content %}
-<p class="rec-back">{% if origin %}<a href="{{ url_for('recruiter.shortlist', shortlist_id=origin.id, **dict(args, shortlist=None)) }}">&larr; Back to shortlist “{{ origin.name }}”</a> · {% endif %}<a href="{{ url_for('recruiter.library', **dict(args, shortlist=None)) }}">&larr; Back to library{% if resumes and resumes|length < max_compare %} to add candidates{% endif %}</a></p>
+<p class="rec-back">{% if origin %}<a href="{{ url_for('recruiter.shortlist', shortlist_id=origin.id, **dict(args, shortlist=None)) }}">&larr; Back to shortlist “{{ origin.name }}”</a> · {% endif %}<a href="{{ url_for('recruiter.library', **dict(args, shortlist=None)) }}">&larr; Back to library</a></p>
 <div class="page-head">
   <div>
     <span class="eyebrow">Recruiter</span>
     <h1>Compare candidates</h1>
     {% if resumes and not too_many %}<p class="muted">Shown as stored, in the order picked. This is not a ranking. Details are read from the resumes automatically, so check the resume before deciding.</p>{% endif %}
   </div>
+  {% if resumes|length < max_compare %}<a class="btn{% if resumes|length > 1 %} btn-secondary{% endif %}" href="{{ url_for('recruiter.shortlist', shortlist_id=origin.id, **dict(args, shortlist=None)) if origin else url_for('recruiter.library', **args) }}">Add candidates</a>{% endif %}
 </div>
 
 {% if missing %}<p class="flash flash-info" role="status">{{ missing }} picked {{ "resume no longer exists and was" if missing == 1 else "resumes no longer exist and were" }} left out.</p>{% endif %}
@@ -28,7 +30,8 @@
 </div>
 {% elif resumes %}
 {% if resumes|length == 1 %}<p class="flash flash-info" role="status">Only one candidate is picked. Add at least one more to compare.</p>{% endif %}
-<table class="card cmp" role="table" aria-label="Candidate comparison">
+<div class="cmp-scroll">
+<table class="cmp" role="table" aria-label="Candidate comparison" style="--n: {{ resumes|length }}">
   <thead role="rowgroup">
     <tr role="row"><th scope="col" role="columnheader"><span class="cmp-corner">Candidate</span></th>
       {% for r in resumes %}
@@ -44,19 +47,25 @@
   </thead>
   <tbody role="rowgroup">
     {% call(r) row("Job title") %}{% if r.headline %}{{ r.headline }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
-    {% call(r) row("Experience") %}{% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} {{ "year" if r.years_experience == 1 else "years" }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
-    {% call(r) row("Skills") %}{% if r.skills %}<span class="rec-badges">{% for s in r.skills %}<span class="badge">{{ s }}</span>{% endfor %}</span>{% else %}<span class="muted">None recognised</span>{% endif %}{% endcall %}
+    {% call(r) row("Experience") %}{% if r.years_experience is not none %}<span class="cmp-figure">{{ "%g"|format(r.years_experience) }} {{ "year" if r.years_experience == 1 else "years" }}</span>{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
+    {# The same skills in the same order in every column, so each line can be read across. #}
+    {% if shared_skills %}
+    {% call(r) row("Skills in common", "Found for at least two") %}{% set own = r.skills|map("lower")|list %}<ul class="cmp-shared">{% for s in shared_skills %}{% if s|lower in own %}<li>{{ icon("check", 16) }}{{ s }}</li>{% else %}<li class="is-missing"><span aria-hidden="true">–</span>{{ s }}<span class="visually-hidden">: not found</span></li>{% endif %}{% endfor %}</ul>{% endcall %}
+    {% endif %}
+    {% set common = shared_skills|map("lower")|list %}
+    {% call(r) row("Other skills" if shared_skills else "Skills") %}{% if not r.skills %}<span class="muted">None recognised</span>{% else %}<span class="rec-badges">{% for s in r.skills if s|lower not in common %}<span class="badge">{{ s }}</span>{% else %}<span class="muted">No others</span>{% endfor %}</span>{% endif %}{% endcall %}
     {% call(r) row("Education", "Approximate excerpt") %}{% if education[r.id] %}{% for line in education[r.id] %}<span class="cmp-line">{{ line }}</span>{% endfor %}{% else %}<span class="muted">No education section found</span>{% endif %}
       <a class="cmp-check" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, _anchor='resume-heading', **args) }}">Check resume<span class="visually-hidden"> of {{ r.candidate_name }} for education</span></a>{% endcall %}
     {% call(r) row("Location") %}{% if r.location %}{{ r.location }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {% call(r) row("Uploaded") %}{{ r.uploaded_at[:10] }}{% endcall %}
   </tbody>
 </table>
+</div>
 <p class="muted hint">Education is an approximate excerpt, found by section headings. It can miss lines or include some from the next section, so check the resume. “Not found” means the resume didn't state it in a form the app can read, not that the candidate lacks it.</p>
 {% else %}
 <div class="card rec-empty">
   <p><strong>No candidates picked.</strong></p>
-  <p class="muted">Tick up to {{ max_compare }} candidates in the library or a shortlist, then choose “Compare ticked”.</p>
+  <p class="muted">Tick two to {{ max_compare }} candidates in the library or a shortlist, then press “Compare”.</p>
 </div>
 {% endif %}
 {% endblock %}

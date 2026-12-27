@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_pager.html" import pager %}
-{% from "recruiter/_rows.html" import compare_bar, resume_rows with context %}
+{% from "recruiter/_rows.html" import compare_tray, resume_rows with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
 {% set all_url = url_for("recruiter.library", compare=args.get("compare")) %}
@@ -9,84 +9,104 @@
   <div>
     <span class="eyebrow">Recruiter</span>
     <h1>Resume library</h1>
+    <p class="muted">Find a candidate by name or by what their resume says. To rank candidates for a job description, use <a href="{{ url_for('matching.index') }}">Job match</a>.</p>
   </div>
-  <a class="btn btn-secondary" href="{{ url_for('matching.index') }}">{{ icon("match", 18) }}Job match</a>
 </div>
 
-<form class="rec-search card card-tint" method="get" action="{{ url_for('recruiter.library') }}" role="search">
+<form class="find" id="library-form" method="get" action="{{ url_for('recruiter.library') }}" role="search" data-picks>
   {% for id in args.get("compare", []) %}<input type="hidden" name="compare" value="{{ id }}">{% endfor %}
-  <div class="field">
-    <label for="q">Search resumes</label>
-    <div class="rec-search-row">
-      <div class="rec-search-input">
-        {{ icon("search", 18) }}
-        <input type="search" id="q" name="q" value="{{ q }}"
-               placeholder="e.g. kubernetes terraform, or a name">
-      </div>
-      <button class="btn" type="submit">Search</button>
-      {% if q or filtered or args.sort %}<a class="btn btn-secondary" href="{{ all_url }}">Clear{% if filtered %} all{% endif %}</a>{% endif %}
+  <label for="q">Find a candidate</label>
+  <div class="rec-search-row">
+    <div class="rec-search-input">
+      {{ icon("search", 20) }}
+      <input type="search" id="q" name="q" value="{{ q }}" placeholder="Name or skill…" autocomplete="off" aria-describedby="q-hint">
     </div>
-    <span class="muted hint">All words must appear. Searches name, headline, skills and resume text.</span>
+    <button class="btn" type="submit">Search</button>
+    {% if q or filtered or args.sort %}<a class="btn btn-secondary" href="{{ all_url }}">Clear{% if filtered %} all{% endif %}</a>{% endif %}
   </div>
-  <details class="rec-filters" {% if filtered or args.sort %}open{% endif %}>
-    <summary>Filters and sorting</summary>
-    <div class="rec-filter-grid">
-      <div class="field"><label for="title">Job title</label>
-        <input type="text" id="title" name="title" value="{{ args.title }}" placeholder="e.g. engineer"></div>
-      <div class="field"><label for="location">Location</label>
-        <input type="text" id="location" name="location" value="{{ args.location }}"></div>
-      <div class="field"><label for="skills">Skills</label>
-        <input type="text" id="skills" name="skills" value="{{ args.skills }}" placeholder="e.g. Python, AWS" aria-describedby="skills-hint">
-        <span class="muted hint" id="skills-hint">Separate with commas. All are required.</span></div>
-      <div class="field"><label for="min_years">Minimum years</label>
-        <input type="text" inputmode="decimal" id="min_years" name="min_years" value="{{ args.min_years }}" aria-describedby="years-hint"></div>
-      <div class="field"><label for="max_years">Maximum years</label>
-        <input type="text" inputmode="decimal" id="max_years" name="max_years" value="{{ args.max_years }}" aria-describedby="years-hint">
-        <span class="muted hint" id="years-hint">0 to {{ max_years }}. Leaves out resumes with unknown experience.</span></div>
-      <div class="field"><label for="sort">Sort by</label>
-        <select id="sort" name="sort">
-          {% for value, label in sort_labels.items() %}<option value="{{ value }}" {% if value == args.get("sort", "") %}selected{% endif %}>{{ label }}</option>{% endfor %}
-        </select></div>
+  <p class="muted hint" id="q-hint">Whole words, and all of them must appear in the name, headline, skills or resume text.</p>
+  {# Closed once applied: the filters in force are listed below, and the results stay in view. #}
+  <details class="disclosure rec-filters" {% if error %}open{% endif %}>
+    <summary>Filters</summary>
+    <div class="disclosure-body filter-groups">
+      <fieldset>
+        <legend>Role and place</legend>
+        <div class="field"><label for="title">Job title</label>
+          <input type="text" id="title" name="title" value="{{ args.title }}" autocomplete="off" placeholder="e.g. nurse, site manager…"></div>
+        <div class="field"><label for="location">Location</label>
+          <input type="text" id="location" name="location" value="{{ args.location }}" autocomplete="off"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Skills and experience</legend>
+        <div class="field"><label for="skills">Skills</label>
+          <input type="text" id="skills" name="skills" value="{{ args.skills }}" autocomplete="off" placeholder="e.g. Budgeting, Excel…" aria-describedby="skills-hint">
+          <span class="muted hint" id="skills-hint">Separate with commas. All are required. Only skills the app recognises: to find any other word, use the search above.</span></div>
+        <div class="filter-pair">
+          <div class="field"><label for="min_years">Minimum years</label>
+            <input type="text" inputmode="decimal" id="min_years" name="min_years" value="{{ args.min_years }}" autocomplete="off" aria-describedby="years-hint"></div>
+          <div class="field"><label for="max_years">Maximum years</label>
+            <input type="text" inputmode="decimal" id="max_years" name="max_years" value="{{ args.max_years }}" autocomplete="off" aria-describedby="years-hint"></div>
+          <span class="muted hint" id="years-hint">0 to {{ max_years }}. Leaves out resumes with unknown experience.</span>
+        </div>
+      </fieldset>
+      {% if all_tags %}
+      <fieldset>
+        <legend>Tags</legend>
+        <p class="muted hint">All ticked are required, {{ max_tags }} at most.</p>
+        <div class="rec-tag-options">
+          {% for t in all_tags %}<label class="rec-tag-option"><input type="checkbox" name="tag" value="{{ t }}" {% if t.casefold() in selected_tags %}checked{% endif %}> {{ t }}</label>{% endfor %}
+        </div>
+      </fieldset>
+      {% endif %}
+      <button class="btn btn-small" type="submit">Apply filters</button>
     </div>
-    {% if all_tags %}
-    <fieldset class="rec-tag-filter">
-      <legend>Tags (all ticked are required, {{ max_tags }} at most)</legend>
-      <div class="rec-tag-options">
-        {% for t in all_tags %}<label class="rec-tag-option"><input type="checkbox" name="tag" value="{{ t }}" {% if t.casefold() in selected_tags %}checked{% endif %}> {{ t }}</label>{% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-    <button class="btn btn-small" type="submit">Apply</button>
   </details>
 </form>
 
-{% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>{% else %}
-<p class="muted rec-count" aria-live="polite">
-  {% if q %}
-    {{ total }} {{ "resume" if total == 1 else "resumes" }} matching “{{ q }}”{% if filtered %} and your filters{% endif %}
-  {% elif filtered %}
-    {{ total }} {{ "resume" if total == 1 else "resumes" }} matching your filters
-  {% else %}
-    {{ total }} {{ "resume" if total == 1 else "resumes" }} in the library
-  {% endif %}
-  {% if pages > 1 %}· showing {{ first }}–{{ last }}{% endif %}
-</p>
+{% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>
+{% elif applied %}
+<ul class="applied" aria-label="Filters in force">
+  {% for label, href in applied %}<li><a href="{{ href }}"><span class="visually-hidden">Remove filter </span>{{ label }}<span aria-hidden="true">&times;</span></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if error %}{% if args.sort %}<input type="hidden" name="sort" value="{{ args.sort }}" form="library-form">{% endif %}
+{% else %}
+<div class="result-bar">
+  <p class="rec-count" aria-live="polite">
+    {{ total }} {{ "resume" if total == 1 else "resumes" }}
+    {%- if q %} matching “{{ q }}”{% if filtered %} and your filters{% endif %}
+    {%- elif filtered %} matching your filters
+    {%- else %} in the library
+    {%- endif %}
+    {%- if pages > 1 %}, showing {{ first }}–{{ last }}{% endif %}
+  </p>
+  {# Part of the search form. A button, not a change on selection: choosing with the arrow keys must not reload the page. #}
+  <div class="result-sort">
+    <label for="sort">Sort by</label>
+    <select id="sort" name="sort" form="library-form">
+      {% for value, label in sort_labels.items() %}<option value="{{ value }}" {% if value == args.get("sort", "") %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-secondary btn-small" type="submit" form="library-form">Sort</button>
+  </div>
+</div>
 {% endif %}
 
+{% if resumes or picked %}{{ compare_tray(max_compare, args, picked, resumes, ("recruiter.library", args)) }}{% endif %}
 {% if resumes %}
-{{ compare_bar(max_compare, args, picked_elsewhere) }}
-{{ resume_rows(resumes, resume_tags, top_skills, args, args.get("compare", [])) }}
+{{ resume_rows(resumes, resume_tags, skills, top_skills, args, args.get("compare", []), excerpts=excerpts) }}
 {% if pages > 1 %}
 {{ pager("recruiter.library", args, page, pages, "Library pages") }}
 {% endif %}
 {% elif not error %}
-<div class="card rec-empty">
+<div class="empty">
   {% if filtered %}
     <p><strong>No resumes match{% if q %} “{{ q }}” and{% endif %} your filters.</strong></p>
     <p class="muted">Try fewer filters. <a href="{{ all_url }}">Show all resumes</a></p>
   {% elif q %}
     <p><strong>No resumes match “{{ q }}”.</strong></p>
     <p class="muted">Try fewer or different words. <a href="{{ all_url }}">Show all resumes</a></p>
+    <p class="muted">Looking for people who fit a job? <a href="{{ url_for('matching.index') }}">Job match</a> reads the whole description, and candidates need not have every word.</p>
   {% else %}
     <p><strong>The library is empty.</strong></p>
     <p class="muted">Resumes appear here once candidates upload them.</p>

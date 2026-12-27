@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Not allowed{% endblock %}
 {% block content %}
-<div class="center-page">
-  <div class="card center-card card-tint">
-    <h1>Not available for this role</h1>
-    {% if preview_mode %}<p class="muted">You're viewing as <strong>{{ preview_role }}</strong>. Use the "Viewing as" switcher above to change role.</p>
-    {% else %}<p class="muted">Your account doesn't have access to this page. If it should, ask the person who runs this app.</p>{% endif %}
-    <p><a class="btn" href="{{ url_for('home') }}">Go to my home page</a></p>
-  </div>
-</div>
+<div class="page-head"><div>
+  <h1>Not available for this role</h1>
+  {% if preview_mode %}<p>You're viewing as <strong>{{ preview_role }}</strong>. Use the "Viewing as" switcher to change role.</p>
+  {% else %}<p>Your account doesn't have access to this page. If it should, ask the person who runs this app.</p>{% endif %}
+</div></div>
+<p><a class="btn" href="{{ url_for('home') }}">Go to my home page</a></p>
 {% endblock %}

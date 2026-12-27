@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "recruiter/_rows.html" import compare_bar, resume_rows with context %}
+{% from "recruiter/_rows.html" import compare_tray, resume_rows with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">{% endblock %}
 {% block content %}
 <p class="rec-back"><a href="{{ url_for('recruiter.shortlists', **args) }}">&larr; All shortlists</a></p>
@@ -7,40 +7,42 @@
   <div>
     <span class="eyebrow">Shortlist</span>
     <h1 class="rec-long">{{ shortlist.name }}</h1>
-    <p class="muted">{{ resumes|length }} {{ "candidate" if resumes|length == 1 else "candidates" }}</p>
+    <p class="muted">{{ resumes|length }} {{ "candidate" if resumes|length == 1 else "candidates" }}, in the order added. Shared with every recruiter and admin.</p>
   </div>
+  <a class="btn btn-secondary" href="{{ url_for('recruiter.library', **args) }}">Add candidates</a>
 </div>
 
-<div class="rec-note-actions rec-shortlist-actions">
-  <details class="confirm" {% if error %}open{% endif %}>
-    <summary class="btn btn-secondary btn-small">Rename</summary>
-    <form class="confirm-body rec-plain" method="post" action="{{ url_for('recruiter.shortlist_rename', shortlist_id=shortlist.id, **args) }}">{{ csrf_field() }}
-      {% if error %}<p class="flash flash-error" role="alert" id="name-error">{{ error }}</p>{% endif %}
-      <div class="rec-tag-add">
-        <div class="field"><label for="name">Name</label>
-          <input type="text" id="name" name="name" maxlength="{{ max_name }}" required autocomplete="off" value="{{ draft if error else shortlist.name }}"
-                 {% if error %}aria-invalid="true" aria-describedby="name-error"{% endif %}></div>
-        <button class="btn" type="submit">Save name</button>
-      </div>
+<details class="disclosure" {% if error %}open{% endif %}>
+  <summary>Rename or delete</summary>
+  <div class="disclosure-body manage">
+    <form method="post" action="{{ url_for('recruiter.shortlist_rename', shortlist_id=shortlist.id, **args) }}">{{ csrf_field() }}
+      <div class="field"><label for="name">Name</label>
+        <input type="text" id="name" name="name" maxlength="{{ max_name }}" required autocomplete="off" value="{{ draft if error else shortlist.name }}"
+               {% if error %}aria-invalid="true" aria-describedby="name-error"{% endif %}>
+        {% if error %}<p class="field-problem" role="alert" id="name-error">{{ error }}</p>{% endif %}</div>
+      <button class="btn" type="submit">Save name</button>
     </form>
-  </details>
-  <details class="confirm">
-    <summary class="btn btn-danger btn-small">Delete shortlist</summary>
-    <div class="confirm-body">
-      <p>Delete this shortlist for everyone? The candidates stay in the library.</p>
-      <form method="post" action="{{ url_for('recruiter.shortlist_delete', shortlist_id=shortlist.id, **args) }}">{{ csrf_field() }}
-        <button class="btn btn-danger btn-small" type="submit">Yes, delete shortlist</button>
-      </form>
+    <div>
+      <p><strong>Delete this shortlist</strong><br>It goes for everyone. The candidates stay in the library.</p>
+      <details class="confirm">
+        <summary class="btn btn-danger btn-small">Delete shortlist</summary>
+        <div class="confirm-body">
+          <p>Delete this shortlist for everyone?</p>
+          <form method="post" action="{{ url_for('recruiter.shortlist_delete', shortlist_id=shortlist.id, **args) }}">{{ csrf_field() }}
+            <button class="btn btn-danger btn-small" type="submit">Yes, delete shortlist</button>
+          </form>
+        </div>
+      </details>
     </div>
-  </details>
-</div>
+  </div>
+</details>
 
-{% if resumes %}
 {% set here = dict(args, shortlist=shortlist.id) %}
-{{ compare_bar(max_compare, here, picked_elsewhere) }}
-{{ resume_rows(resumes, resume_tags, top_skills, here, args.get("compare", []), shortlist) }}
+{% if resumes or picked %}{{ compare_tray(max_compare, here, picked, resumes, ("recruiter.shortlist", dict(args, shortlist_id=shortlist.id))) }}{% endif %}
+{% if resumes %}
+{{ resume_rows(resumes, resume_tags, skills, top_skills, here, args.get("compare", []), shortlist) }}
 {% else %}
-<div class="card rec-empty">
+<div class="empty">
   <p><strong>This shortlist is empty.</strong></p>
   <p class="muted">Open a candidate in the <a href="{{ url_for('recruiter.library', **args) }}">library</a> and choose this list under “Shortlists”.</p>
 </div>

@@ -134,7 +134,7 @@ def test_a_job_text_that_stays_personal_after_redaction_is_sent_to_no_engine_and
     assert resp.status_code == 200
     assert Recorder.requests == [] and calls == []                               # nothing left the pipeline
     assert "The job description was not sent anywhere." in page
-    assert page.count('class="card match-card"') >= 1                            # still scored, by local rules
+    assert page.count('class="match-card"') >= 1                            # still scored, by local rules
     assert "Scored by rules" in page and "Scored by Skill counter" not in page
 
 
@@ -195,7 +195,7 @@ def test_engine_contract_violations_fall_back_instead_of_500(tmp_path, case):
     assert resp.status_code == 200, case
     assert "could not be used: the built-in matcher was used instead" in page
     assert "PRIVATE-SENTINEL" not in page and "Traceback" not in page
-    assert page.count('class="card match-card"') >= 1
+    assert page.count('class="match-card"') >= 1
 
 
 @pytest.mark.parametrize("case", sorted(FAILING))
@@ -224,7 +224,7 @@ def test_only_ctrl_c_gets_past_the_engine_boundary():
 def test_a_result_that_changes_after_validation_cannot_change_the_page(tmp_path):
     app, c = client_with(tmp_path, engines.MovingEngine())
     resp, page = post(c)
-    assert resp.status_code == 200 and "Matched with Moving result" in page and page.count('class="card match-card"') == 1
+    assert resp.status_code == 200 and "Matched with Moving result" in page and page.count('class="match-card"') == 1
 
 
 def test_the_order_that_was_checked_is_the_one_the_page_names(tmp_path):

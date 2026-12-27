@@ -98,6 +98,51 @@ def test_the_form_shows_what_is_applied_and_can_be_cleared(c, store):
     assert "Clear" not in c.get(LIB).get_data(as_text=True)
 
 
+def test_a_search_puts_people_with_that_name_first(app, store):
+    """A resume that mentioned a name often came before the person."""
+    store.add_resume(Resume(candidate_name="Eve Synth", text="ada ada ada ada", id="e0"))
+    c = as_role(app.test_client(), "recruiter")
+    assert shown(c, q="ada") == ["Ada", "Eve"] and shown(c, q="synth ada") == ["Ada", "Eve"]
+    assert shown(c, q="ada", sort="newest")[0] == "Eve"                          # a chosen order is kept
+
+
+def test_each_result_says_why_it_was_found_unless_its_row_shows_it(c, store):
+    store.add_resume(Resume(candidate_name="Eve Synth", headline="Racer", skills=[f"S{i}" for i in range(9)], id="e0",
+                            text="intro " * 40 + "led the <b>Zebra</b>\n\n programme " + "outro " * 40 + "zebra S8"))
+    page = c.get(LIB, query_string={"q": "zebra"}).get_data(as_text=True)
+    line, = re.findall(r'class="rr-excerpt[^>]*>(.*?)</p>', page)
+    assert "led the &lt;b&gt;<mark>Zebra</mark>&lt;/b&gt; programme" in line and "…intro" in line and line.endswith("outro…") and len(line) < 400
+    assert "rr-excerpt" in c.get(LIB, query_string={"q": "s8 racer"}).get_data(as_text=True)          # a skill the row leaves out
+    for q in ("racer", "eve s1", ""):
+        assert "rr-excerpt" not in c.get(LIB, query_string={"q": q}).get_data(as_text=True)
+
+
+def test_applied_filters_are_listed_and_each_can_be_removed(c, store):
+    store.add_tag("r0", "Top"), store.add_tag("r0", "Remote")
+    url = LIB + "?q=ada&location=port&skills=python,+postgres&min_years=2&tag=Top&tag=Remote&sort=name&compare=r1&page=1"
+    page = c.get(url).get_data(as_text=True)
+    found = {label: href.replace("&amp;", "&") for href, label in
+             re.findall(r'<a href="([^"]+)"><span class="visually-hidden">Remove filter </span>([^<]+)<', page)}
+    assert list(found) == ["Location: port", "Minimum years: 2", "Skill: python", "Skill: postgres", "Tag: Top", "Tag: Remote"]
+    for label, gone in (("Location: port", "location="), ("Skill: python", "python"), ("Tag: Top", "tag=Top")):
+        href = found[label]
+        assert gone not in href and all(part in href for part in ("q=ada", "min_years=2", "postgres", "tag=Remote", "sort=name", "compare=r1"))
+        assert names(c.get(href).get_data(as_text=True)) == ["Ada"]
+    assert "Remove filter" not in c.get(LIB + "?q=ada&sort=name").get_data(as_text=True)
+    assert '<details class="disclosure rec-filters" >' in page                              # closed, so the results are in view
+    assert '<details class="disclosure rec-filters" open>' in c.get(LIB + "?min_years=x").get_data(as_text=True)
+
+
+def test_orders_are_offered_once_and_not_called_a_match(c):
+    def options(**args):
+        page = c.get(LIB, query_string=args).get_data(as_text=True)
+        assert "Best match" not in page
+        return re.findall(r'<option value="(\w*)" (selected)?>([^<]+)', page[page.index('id="sort"'):])
+    assert options()[0] == ("", "selected", "Newest first") and len(options()) == len(SORTS) - 1
+    assert options(sort="newest")[0] == ("newest", "selected", "Newest first")
+    assert options(q="ada")[:2] == [("", "selected", "Name matches first"), ("newest", "", "Newest first")]
+
+
 @pytest.mark.parametrize("sort", SORTS)
 def test_paging_reaches_every_filtered_match_once_and_keeps_the_filters(app, store, sort):
     db = store._read()

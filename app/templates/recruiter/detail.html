@@ -17,38 +17,53 @@
     {% if duplicates|length > 10 %}<p>And {{ duplicates|length - 10 }} more.</p>{% endif %}
   </div>
   {% endif %}
-<div class="card rec-profile rise-in">
-  <div class="rec-profile-head">
-    <div class="rec-avatar" aria-hidden="true">{{ icon("file", 26) }}</div>
-    <div class="rec-profile-title">
-      <h1>{{ resume.candidate_name }}</h1>
-      {% if resume.headline %}<p class="rec-headline">{{ resume.headline }}</p>{% endif %}
-    </div>
-    <span class="badge rec-source-{{ resume.source }}">{{ resume.source|capitalize }}</span>
-  </div>
-
-  <dl class="rec-facts">
-    <div><dt>Email</dt>
-      <dd>{% if resume.email %}<a href="mailto:{{ resume.email|urlencode|replace("%40", "@") }}">{{ resume.email }}</a>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
-    <div><dt>Phone</dt><dd>{{ resume.phone or "—" }}</dd></div>
-    <div><dt>Location</dt><dd>{{ resume.location or "—" }}</dd></div>
-    <div><dt>Experience</dt>
-      <dd>{% if resume.years_experience is not none %}{{ "%g"|format(resume.years_experience) }} years{% else %}—{% endif %}</dd></div>
-    <div><dt>Uploaded</dt><dd>{{ resume.uploaded_at[:10] }}</dd></div>
-    <div><dt>File</dt><dd>{{ resume.filename or "—" }}</dd></div>
-  </dl>
-
-  {% if resume.skills %}
+<div class="page-head profile-head">
   <div>
-    <h2>Skills</h2>
-    <div class="rec-badges">
-      {% for s in resume.skills %}<span class="badge">{{ s }}</span>{% endfor %}
-    </div>
+    <span class="eyebrow">Candidate{% if resume.source == "sample" %} · Sample{% endif %}</span>
+    <h1 class="rec-long">{{ resume.candidate_name }}</h1>
+    {% if resume.headline %}<p class="profile-headline">{{ resume.headline }}</p>{% endif %}
   </div>
-  {% endif %}
+  {% if has_file %}<a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>{% endif %}
+</div>
+<nav class="jump" aria-label="On this page">
+  <a href="#qualifications">Qualifications</a><a href="#contact">Contact and lists</a><a href="#resume">Resume</a><a href="#notes">Notes{% if notes %} ({{ notes|length }}){% endif %}</a>
+</nav>
 
-  <div id="tags">
-    <h2>Tags</h2>
+<div class="profile">
+{# Quoted from the resume by its headings (services/resume_fields.py), in the resume's own words, so it works for any profession. #}
+<section class="profile-summary" id="qualifications" aria-labelledby="qualifications-heading">
+  <h2 id="qualifications-heading">Qualifications</h2>
+  <dl class="facts">
+    <div><dt>Experience</dt>
+      <dd>{% if resume.years_experience is not none %}<span class="facts-figure">{{ "%g"|format(resume.years_experience) }} {{ "year" if resume.years_experience == 1 else "years" }}</span>{% elif not roles %}<span class="muted">Not found</span>{% endif %}
+        {% if roles %}<ul class="facts-list">{% for r in roles %}<li>{{ r }}</li>{% endfor %}</ul>
+        {% if more_roles %}<span class="muted">and {{ more_roles }} more in the resume</span>{% endif %}{% endif %}</dd></div>
+    <div><dt>Education</dt>
+      <dd>{% if education %}<ul class="facts-list">{% for line in education %}<li>{{ line }}</li>{% endfor %}</ul>{% else %}<span class="muted">No education section found</span>{% endif %}</dd></div>
+    <div><dt>Certifications and licences</dt>
+      <dd>{% if credentials %}<ul class="facts-list">{% for line in credentials %}<li>{{ line }}</li>{% endfor %}</ul>{% else %}<span class="muted">No separate section found</span>{% endif %}</dd></div>
+    <div><dt>Skills</dt>
+      <dd>{% if own_skills %}<ul class="facts-list">{% for line in own_skills %}<li>{{ line }}</li>{% endfor %}</ul>
+        {% if resume.skills %}<span class="muted hint">Recognised for the skills filter: {{ resume.skills|join(", ") }}</span>{% endif %}
+        {% elif resume.skills %}{{ resume.skills|join(", ") }}{% else %}<span class="muted">None recognised</span>{% endif %}</dd></div>
+  </dl>
+  <p class="muted hint">Picked out of the resume automatically, so lines can be missing or in the wrong place. Check the resume before deciding. “Not found” means the app couldn't read it, not that the candidate lacks it.</p>
+</section>
+
+<div class="profile-side" id="contact">
+  <section aria-labelledby="contact-heading">
+    <h2 id="contact-heading">Contact</h2>
+    <dl class="contact-facts">
+      <div><dt>Email</dt>
+        <dd>{% if resume.email %}<a href="mailto:{{ resume.email|urlencode|replace("%40", "@") }}">{{ resume.email }}</a>{% else %}<span class="muted">Not given</span>{% endif %}</dd></div>
+      <div><dt>Phone</dt><dd>{% if resume.phone %}{{ resume.phone }}{% else %}<span class="muted">Not found</span>{% endif %}</dd></div>
+      <div><dt>Location</dt><dd>{% if resume.location %}{{ resume.location }}{% else %}<span class="muted">Not found</span>{% endif %}</dd></div>
+      <div><dt>Uploaded</dt><dd>{{ resume.uploaded_at[:10] }}</dd></div>
+    </dl>
+  </section>
+
+  <section id="tags" aria-labelledby="tags-heading">
+    <h2 id="tags-heading">Tags</h2>
     {% if tags %}
     <ul class="rec-badges rec-tag-list">
       {% for t in tags %}
@@ -69,10 +84,10 @@
       <datalist id="known-tags">{% for t in all_tags if t not in tags %}<option value="{{ t }}"></option>{% endfor %}</datalist>
       <button class="btn btn-secondary" type="submit">Add tag</button>
     </form>
-  </div>
+  </section>
 
-  <div id="shortlists">
-    <h2>Shortlists</h2>
+  <section id="shortlists" aria-labelledby="shortlists-heading">
+    <h2 id="shortlists-heading">Shortlists</h2>
     {% set others = shortlists|rejectattr("id", "in", member_of)|list %}
     {% if member_of %}
     <ul class="rec-badges rec-tag-list">
@@ -98,27 +113,63 @@
     {% elif not shortlists %}
     <p class="muted">No shortlists yet. <a href="{{ url_for('recruiter.shortlists', **dict(args, shortlist=None)) }}">Create one</a></p>
     {% endif %}
-  </div>
-
-  <div class="rec-actions">
-    {% if has_file %}
-    <a class="btn" href="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}">Download original</a>
-    {% endif %}
-    {# Two-step delete without JS: the real delete form is only revealed
-       after the user opens this <details> element. #}
-    <details class="confirm rec-delete">
-      <summary class="btn btn-danger">Delete</summary>
-      <div class="confirm-body">
-        <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes, take it off every shortlist, and erase its details and feedback from saved matching results? This cannot be undone.</p>
-        <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id, **dict(args, shortlist=None)) }}">{{ csrf_field() }}
-          <button class="btn btn-danger" type="submit">Yes, delete</button>
-        </form>
-      </div>
-    </details>
-  </div>
+  </section>
 </div>
 
-<section class="card rec-notes" id="notes" aria-labelledby="notes-heading">
+{# "Document" (the exact stored file, drawn in the browser) and "Text" (what was read from it, laid out for reading, with
+   the search marked). Without JavaScript both panels simply show one after the other. #}
+<section class="profile-resume" id="resume" aria-labelledby="resume-heading" data-doc-tabs>
+  <div class="rec-doc-head">
+    <h2 id="resume-heading">Resume</h2>
+    <div class="rec-tabs" role="tablist" aria-label="Resume view" data-tablist hidden>
+      <button class="rec-tab" type="button" role="tab" id="tab-doc" aria-controls="panel-doc"
+              aria-selected="{{ 'true' if doc_kind else 'false' }}" tabindex="{{ 0 if doc_kind else -1 }}">Document</button>
+      <button class="rec-tab" type="button" role="tab" id="tab-text" aria-controls="panel-text"
+              aria-selected="{{ 'false' if doc_kind else 'true' }}" tabindex="{{ -1 if doc_kind else 0 }}">Text</button>
+    </div>
+  </div>
+
+  <p class="flash flash-info rec-doc-note" role="status" data-doc-reason {% if not doc_reason %}hidden{% endif %}>{{ doc_reason }}</p>
+  {% if newer_version %}
+  <p class="muted rec-doc-note">
+    This is the version uploaded {{ resume.uploaded_at[:10] }}. A newer version, with the same name and email, was uploaded
+    {{ newer_version.uploaded_at[:10] }}: <a href="{{ url_for('recruiter.resume_detail', resume_id=newer_version.id, **args) }}">view the latest version</a>.
+  </p>
+  {% endif %}
+  {% if q %}<p class="muted rec-doc-note">“{{ q }}” is marked in the text version.</p>{% endif %}
+
+  <div class="rec-panel" role="tabpanel" id="panel-doc" aria-labelledby="tab-doc" data-panel="doc">
+    {% if doc_kind %}
+    <div class="rec-viewer" role="group" data-doc-viewer data-kind="{{ doc_kind }}"
+         data-src="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}"
+         data-worker="{{ url_for('static', filename='vendor/pdfjs-4.10.38/pdf.worker.min.mjs') }}"
+         aria-label="{{ doc_file.filename }}">
+      <p class="rec-viewer-status muted" data-doc-status>Loading {{ doc_file.filename }}…</p>
+      <noscript><p class="rec-viewer-status">The document viewer needs JavaScript. The resume text is shown below.</p></noscript>
+    </div>
+    <p class="muted rec-doc-file">{{ icon("file", 16) }} {{ doc_file.filename }}<span data-doc-pages></span></p>
+    {% else %}
+    <p class="muted rec-viewer-status">No document to show. See the Text tab.</p>
+    {% endif %}
+  </div>
+
+  <div class="rec-panel" role="tabpanel" id="panel-text" aria-labelledby="tab-text" data-panel="text">
+    {% if reading|length > 3 %}
+    <nav class="jump jump-text" aria-label="Sections of the resume">
+      {% for heading, _ in reading %}{% if heading %}<a href="#part-{{ loop.index0 }}">{{ heading }}</a>{% endif %}{% endfor %}
+    </nav>
+    {% endif %}
+    {# Built by recruiter.reading_text(), where highlight() escapes all resume text; only its <mark> tags are trusted markup. #}
+    <div class="rec-text">
+      {% for heading, body in reading %}
+      {% if heading %}<h3 id="part-{{ loop.index0 }}">{{ heading }}</h3>{% endif %}
+      {% if body %}<div class="rec-text-body">{{ body }}</div>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="rec-notes profile-notes" id="notes" aria-labelledby="notes-heading">
   <h2 id="notes-heading">Notes</h2>
   <p class="muted hint">Every recruiter and admin can see, edit and delete these notes. They belong to this resume, and are never used for matching.
     {% if preview_mode %}Preview mode has no sign-in, so notes don't record who wrote them.{% endif %}</p>
@@ -162,50 +213,17 @@
   {% endif %}
 </section>
 
-{# Resume: "Document" (the exact stored file, drawn in the browser) and "Text"
-   (extracted text with search highlighting). Without JavaScript both panels
-   simply show one after the other. #}
-<section class="card rec-doc-card rise-in" style="--i: 1" aria-labelledby="resume-heading" data-doc-tabs>
-  <div class="rec-doc-head">
-    <h2 id="resume-heading">Resume</h2>
-    <div class="rec-tabs" role="tablist" aria-label="Resume view" data-tablist hidden>
-      <button class="rec-tab" type="button" role="tab" id="tab-doc" aria-controls="panel-doc"
-              aria-selected="{{ 'true' if doc_kind else 'false' }}" tabindex="{{ 0 if doc_kind else -1 }}">Document</button>
-      <button class="rec-tab" type="button" role="tab" id="tab-text" aria-controls="panel-text"
-              aria-selected="{{ 'false' if doc_kind else 'true' }}" tabindex="{{ -1 if doc_kind else 0 }}">Text</button>
-    </div>
+{# Two-step delete without JS: the real delete form is only revealed after the user opens this <details> element. #}
+<details class="confirm rec-delete profile-end">
+  <summary class="btn btn-danger btn-small">Delete resume</summary>
+  <div class="confirm-body">
+    <p>Permanently delete this resume{% if has_file %}, its original file{% endif %} and all its tags and notes, take it off every shortlist, and erase its details and feedback from saved matching results? This cannot be undone.</p>
+    <form method="post" action="{{ url_for('recruiter.resume_delete', resume_id=resume.id, **dict(args, shortlist=None)) }}">{{ csrf_field() }}
+      <button class="btn btn-danger" type="submit">Yes, delete</button>
+    </form>
   </div>
-
-  <p class="flash flash-info rec-doc-reason" role="status" data-doc-reason {% if not doc_reason %}hidden{% endif %}>{{ doc_reason }}</p>
-  {% if newer_version %}
-  <p class="muted rec-doc-note">
-    This is the version uploaded {{ resume.uploaded_at[:10] }}. A newer version, with the same name and email, was uploaded
-    {{ newer_version.uploaded_at[:10] }}: <a href="{{ url_for('recruiter.resume_detail', resume_id=newer_version.id, **args) }}">view the latest version</a>.
-  </p>
-  {% endif %}
-
-  <div class="rec-panel" role="tabpanel" id="panel-doc" aria-labelledby="tab-doc" data-panel="doc">
-    {% if doc_kind %}
-    <div class="rec-viewer" role="group" data-doc-viewer data-kind="{{ doc_kind }}"
-         data-src="{{ url_for('recruiter.resume_file', resume_id=resume.id) }}"
-         data-worker="{{ url_for('static', filename='vendor/pdfjs-4.10.38/pdf.worker.min.mjs') }}"
-         aria-label="{{ doc_file.filename }}">
-      <p class="rec-viewer-status muted" data-doc-status>Loading {{ doc_file.filename }}…</p>
-      <noscript><p class="rec-viewer-status">The document viewer needs JavaScript. The resume text is shown below.</p></noscript>
-    </div>
-    <p class="muted rec-doc-file">{{ icon("file", 16) }} {{ doc_file.filename }}</p>
-    {% else %}
-    <p class="muted rec-viewer-empty">No document to show. See the Text tab.</p>
-    {% endif %}
-  </div>
-
-  <div class="rec-panel" role="tabpanel" id="panel-text" aria-labelledby="tab-text" data-panel="text">
-    {% if q %}<p class="muted">Highlighting matches for “{{ q }}”.</p>{% endif %}
-    {# highlighted_text is built by recruiter.highlight(), which escapes all
-       resume text itself; only its <mark> tags are trusted markup. #}
-    <pre class="rec-text">{{ highlighted_text }}</pre>
-  </div>
-</section>
+</details>
+</div>
 
 {% if doc_kind == "pdf" %}
 <script type="module" src="{{ url_for('static', filename='vendor/pdfjs-4.10.38/bridge.mjs') }}"></script>

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_pager.html" import pager %}
-{% from "matching/_parts.html" import search_box, section_nav, when with context %}
+{% from "matching/_parts.html" import search_box, section_nav with context %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='recruiter.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='matching.css') }}">
@@ -20,21 +20,23 @@
 <p class="muted rec-count">{{ total }} {{ "job" if total == 1 else "jobs" }}{% if q %} matching “{{ q }}”{% endif %}</p>
 {% endif %}
 {% if jobs %}
-<ul class="resume-list rec-shortlists">
+<div class="list-cols" aria-hidden="true"><span>Job</span><span>Last changed</span><span></span></div>
+<ul class="list-rows">
   {% for j in jobs %}
-  <li class="card resume-row lift">
+  <li class="list-row">
     <div class="rr-who"><a class="rec-name stretched" href="{{ url_for('matching.job', job_id=j.id) }}">{{ j.title }}</a>
-      <div class="muted hint">{{ "Edited" if j.updated_at else "Created" }} {{ when(j.updated_at or j.created_at) }}</div></div>
-    <a class="btn btn-secondary btn-small match-above" href="{{ url_for('matching.index', job=j.id) }}" aria-label="Match with {{ j.title }}">Match</a>
+      <div class="muted list-preview">{{ j.description|truncate(160, end="…") }}</div></div>
+    <span><span class="cell-label">Last changed</span> {{ (j.updated_at or j.created_at)[:10] }}</span>
+    <a class="btn btn-secondary btn-small list-action" href="{{ url_for('matching.index', job=j.id) }}" aria-label="Match with {{ j.title }}">Match</a>
   </li>
   {% endfor %}
 </ul>
 {% if pages > 1 %}{{ pager("matching.jobs", {"q": q} if q else {}, page, pages, "Saved job pages") }}{% endif %}
 {% elif q %}
-<div class="card rec-empty"><p><strong>No saved jobs match “{{ q }}”.</strong></p>
+<div class="empty"><p><strong>No saved jobs match “{{ q }}”.</strong></p>
   <p class="muted">Try fewer or different words. <a href="{{ url_for('matching.jobs') }}">Show all jobs</a></p></div>
 {% else %}
-<div class="card rec-empty"><p><strong>No saved jobs yet.</strong></p>
+<div class="empty"><p><strong>No saved jobs yet.</strong></p>
   <p class="muted">Save a job description to match it again later without pasting it. <a href="{{ url_for('matching.job_new') }}">Add the first job</a></p></div>
 {% endif %}
 {% endblock %}

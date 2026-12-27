@@ -12,6 +12,7 @@ from . import auth
 from . import csrf
 from .data import build_store
 from .data.models import Role
+from .validation import size_text
 
 
 def _load_dotenv(path: str) -> None:
@@ -221,16 +222,16 @@ def create_app(test_config: dict = None) -> Flask:
 
     @app.errorhandler(413)
     def too_large(_e):
-        limit = request.max_content_length // (1024 * 1024)
+        limit = size_text(request.max_content_length)
         if request.endpoint == "uploader.bulk":
             return _error_page(413, "That batch is too large",
-                               f"The files in one batch must be under {limit} MB together. Nothing was stored. "
+                               f"The files in one batch must be under {limit} together. Nothing was stored. "
                                "Please upload them in smaller batches.")
         if (request.content_length or 0) <= request.max_content_length:       # so it is the text (MAX_FORM_MEMORY_SIZE)
             return _error_page(413, "That text is too long",
                                "Nothing was changed. Go back in your browser to get your text, and send a shorter one.")
         return _error_page(413, "That file is too large",
-                           f"Files can be at most {limit} MB. Please choose a smaller file, or save it as a "
+                           f"Files can be at most {limit}. Please choose a smaller file, or save it as a "
                            "smaller PDF, and try again.")
 
     @app.errorhandler(404)

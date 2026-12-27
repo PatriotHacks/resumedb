@@ -34,7 +34,7 @@ from typing import Dict, List, Tuple
 from .redact import CandidateProfile, compact_redacted, privacy_findings, redact_text, strip_markers
 from .requirements import (Certification, JobRequirements, Requirement, extract_requirements as rule_extract,
                            is_section_heading, normalise, prepare_job_text, skill_options,
-                           skill_spec, waived, without_skills)
+                           waived, without_skills)
 from .skills import CERTIFICATIONS
 from .text import find_terms
 

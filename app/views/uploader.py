@@ -27,7 +27,7 @@ from app.services import parsing
 from app.services.document_reader import ReaderBusy, read_document
 from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching.redact import own_skills
-from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error
+from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error, size_text
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
 
@@ -49,32 +49,33 @@ _BATCH_TOO_LONG = "Not processed: this batch took too long. Please upload this f
 UPLOAD_TYPES = {"pdf", "docx"}  # file types candidates may upload
 
 
-def _validate(name: str, email: str, headline: str, upload) -> list:
-    """Return a list of user-readable error messages (empty if all good)."""
-    errors = [e for e in (
-        name_error(name, required_message="Please enter your full name."),
-        email_error(email, required_message="Please enter your email address."),
-    ) if e]
-    if len(headline) > MAX_HEADLINE:
-        errors.append(f"Headline is too long (max {MAX_HEADLINE} characters).")
-    if upload is None or not upload.filename:
-        errors.append("Please choose a PDF or Word (.docx) file to upload.")
-    elif filename_error(upload.filename):
-        errors.append(filename_error(upload.filename))
-    return errors
+def _validate(name: str, email: str, headline: str, upload) -> dict:
+    """User-readable error messages by the name of their field (empty if all good)."""
+    errors = {
+        "name": name_error(name, required_message="Please enter your full name."),
+        "email": email_error(email, required_message="Please enter your email address."),
+        "headline": f"Headline is too long (max {MAX_HEADLINE} characters)." if len(headline) > MAX_HEADLINE else None,
+        "resume": filename_error(upload.filename) if upload and upload.filename else "Please choose a PDF or Word (.docx) file to upload.",
+    }
+    return {field: message for field, message in errors.items() if message}
+
+
+def _file_limit() -> dict:
+    limit = current_app.config["MAX_CONTENT_LENGTH"]
+    return {"max_file_bytes": limit, "max_file_size": size_text(limit)}
 
 
 @bp.route("/home")
 @require_role(Role.UPLOADER)
 def home():
-    return render_template("uploader/home.html", title="Welcome", form={})
+    return render_template("uploader/home.html", title="Welcome", form={}, problems={}, **_file_limit())
 
 
 @bp.route("/", methods=["GET", "POST"])
 @require_role(Role.UPLOADER)
 def index():
     if request.method == "GET":
-        return render_template("uploader/index.html", form={})
+        return render_template("uploader/index.html", form={}, problems={}, **_file_limit())
 
     form = {
         "name": request.form.get("name", "").strip(),
@@ -83,16 +84,16 @@ def index():
     }
     upload = request.files.get("resume")
 
-    def show_form_again():
+    def show_form_again(problems=None):
         # 400 so clients/tests can tell the upload didn't go through; the
         # entered values are kept (the file input can't be pre-filled).
-        return render_template("uploader/index.html", form=form), 400
+        for message in (problems or {}).values():
+            flash(message, "error")
+        return render_template("uploader/index.html", form=form, problems=problems or {}, **_file_limit()), 400
 
     errors = _validate(form["name"], form["email"], form["headline"], upload)
     if errors:
-        for message in errors:
-            flash(message, "error")
-        return show_form_again()
+        return show_form_again(errors)
 
     filename = upload.filename
     data = upload.read()
@@ -108,8 +109,7 @@ def index():
         flash(_SAME_DETAILS if is_admin else _ALREADY_STORED, "info")
         return show_form_again()[0], 409
     except parsing.UnsupportedFile as exc:
-        flash(str(exc), "error")
-        return show_form_again()
+        return show_form_again({"resume": str(exc)})
     except ReaderBusy:
         flash(_BUSY, "error")
         return show_form_again()[0], 503
@@ -162,10 +162,10 @@ def _store_resume(store, resume: Resume, data: bytes, unique_file: bool) -> None
 def bulk():
     """Each file comes with its own name and email, in the same order. Files are handled one at a time,
     exactly like a single upload, and one that fails doesn't affect the others."""
-    limits = {"max_files": MAX_BATCH_FILES, "max_file_mb": current_app.config["MAX_CONTENT_LENGTH"] // 1024 ** 2,
-              "max_batch_mb": current_app.config["BATCH_MAX_BYTES"] // 1024 ** 2}
+    batch = current_app.config["BATCH_MAX_BYTES"]
+    limits = {"max_files": MAX_BATCH_FILES, **_file_limit(), "max_batch_bytes": batch, "max_batch_size": size_text(batch)}
     if request.method == "GET":
-        return render_template("uploader/bulk.html", title="Upload several resumes", **limits)
+        return render_template("uploader/bulk.html", title="Bulk upload", **limits)
 
     uploads = request.files.getlist("resumes")
     names, emails = request.form.getlist("name"), request.form.getlist("email")
@@ -182,7 +182,7 @@ def bulk():
         flash(problem, "error")
         # The browser doesn't send the files back, but what was typed for them returns when they are chosen again.
         typed = [[f.filename, *fields] for f, *fields in zip(uploads, names, emails)] if len(uploads) == len(names) == len(emails) else []
-        return render_template("uploader/bulk.html", title="Upload several resumes", typed=json.dumps(typed), **limits), 400
+        return render_template("uploader/bulk.html", title="Bulk upload", typed=json.dumps(typed), **limits), 400
 
     store = get_store()
     stop_at = time.monotonic() + current_app.config["BATCH_MAX_SECONDS"]
@@ -232,7 +232,7 @@ def _process_file(store, form, upload, stored, stop_at):
         limit = current_app.config["MAX_CONTENT_LENGTH"]
         data = upload.read(limit + 1)
         if len(data) > limit:
-            errors.append(f"This file is too large (max {limit // 1024 ** 2} MB).")
+            errors.append(f"This file is too large (max {size_text(limit)}).")
         if errors:
             return "rejected", " ".join(errors), None
         sha256 = hashlib.sha256(data).hexdigest()

@@ -1,160 +1,166 @@
-/* Job match page. Builds on style.css (.card .stack .field .btn .badge .flash .muted). */
+/* Job match, saved jobs, history and analytics. Builds on style.css and recruiter.css (.split .side .list-rows). */
 .match-gap { margin-top: var(--gap); }
 .match-small { font-size: .85rem; }
-.match-form textarea { min-height: 11rem; }
 .match-file {
-  padding: .55rem .7rem; border: 1.5px dashed var(--teal-light); border-radius: var(--radius-sm);
+  padding: .55rem .7rem; border: 1px dashed var(--edge); border-radius: var(--radius-sm);
   background: var(--surface); cursor: pointer; transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
-.match-file:hover { border-color: var(--teal); background: #FAFCFD; }
+.match-file:hover { border-color: var(--teal); background: var(--tint-2); }
 .match-file::file-selector-button {
-  font: inherit; font-weight: 600; margin-right: .75rem; padding: .35rem .9rem; border-radius: 999px;
-  border: 1.5px solid var(--teal); background: var(--surface); color: var(--teal-ink); cursor: pointer;
+  font: inherit; font-weight: 600; margin-right: .75rem; padding: .35rem .9rem; border-radius: var(--radius-sm);
+  border: 1px solid var(--edge); background: var(--surface); color: var(--teal-ink); cursor: pointer;
   transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 .match-file:hover::file-selector-button { background: var(--tint); color: var(--navy); }
+.list-search { margin-bottom: var(--s5); }
+.list-search > label { display: block; margin-bottom: var(--s2); }
+.list-search .hint { margin: var(--s2) 0 0; }
+.field-error { margin: 0; padding: .5rem .8rem; border-left: 3px solid var(--danger); background: var(--danger-soft); color: var(--danger); font-weight: 600; }
 
-.match-results { margin-top: 2rem; }
-.match-results h2 { display: flex; justify-content: center; align-items: center; gap: .6rem; font-size: 1.35rem; }
-.match-badge-ai { background: var(--navy); color: #fff; }
-.match-badge-nice { background: var(--surface); color: var(--navy); box-shadow: inset 0 0 0 1.5px var(--teal-light); }
+.match-form > input[type=hidden] + * { margin-top: 0; }
 
-.match-reqs { margin-bottom: 1.25rem; }
-.match-reqs summary { cursor: pointer; padding: .1rem 0; border-radius: 8px; }
-.match-reqs summary strong { color: var(--navy); }
-.match-reqs dl { display: grid; grid-template-columns: max-content 1fr; gap: .55rem 1.25rem; margin: 1rem 0 .75rem; }
-.match-reqs dt { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: .2rem; }
-.match-reqs dd { margin: 0; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
-@media (max-width: 560px) {
-  .match-reqs dl { grid-template-columns: 1fr; }
-  .match-reqs dd { margin-bottom: .5rem; }
-}
-
-.match-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; }
-/* Result cards fade up in rank order and lift on hover (same as .lift / .rise-in). */
-.match-card {
-  padding: 1.25rem 1.5rem;
-  min-width: 0; overflow-wrap: anywhere;   /* a grid item may shrink below its content: fits 320 px screens */
-  transition: transform var(--med) var(--ease), box-shadow var(--med) var(--ease), border-color var(--med) var(--ease);
-  animation: rise-in var(--med) var(--ease) backwards; animation-delay: calc(var(--i, 0) * 50ms);
-}
-.match-card:hover, .match-card:focus-within {
-  transform: translateY(-3px); box-shadow: var(--shadow-lift); border-color: rgba(69, 133, 147, .35);
-}
-@media (prefers-reduced-motion: reduce) { .match-card:hover, .match-card:focus-within { transform: none; } }
-.match-head { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
-.match-rank {
-  display: inline-grid; place-items: center; min-width: 2.6rem; height: 2.6rem; border-radius: 999px;
-  background: linear-gradient(135deg, var(--navy-2), var(--navy)); color: #fff; font-weight: 800;
-  box-shadow: var(--shadow-sm);
-}
-.match-who { flex: 1 1 12rem; min-width: 0; }
-.match-who a { color: var(--navy); text-decoration: none; font-size: 1.05rem; }
+/* ---- Ranked candidates -----------------------------------------------------
+   Open rows in rank order: who, how much of the job, then each requirement with its evidence on the same line. */
+.match-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--navy); }
+.match-card { padding-block: var(--s5); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; scroll-margin-top: var(--s4); }
+.match-head { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 9rem; gap: var(--s1) var(--s4); align-items: start; }
+.match-rank { font-size: var(--text-xl); font-weight: 600; line-height: 1.25; color: var(--teal-ink); font-variant-numeric: tabular-nums; }
+.match-who h3, .match-who h4 { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--navy); line-height: 1.45; }
+.match-who a { color: inherit; text-decoration: none; }
 .match-who a:hover { color: var(--teal-ink); text-decoration: underline; }
-.match-score { flex: 0 1 14rem; display: flex; flex-direction: column; gap: .35rem; }
-.match-score strong { font-size: 1.5rem; color: var(--navy); line-height: 1; }
-.match-score-kind { font-size: .75rem; line-height: 1.2; }
+.match-who p { margin: 0; }
+.match-tally, .match-score > span { font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.match-score { display: grid; gap: var(--s1); }
+.match-score strong { font-size: var(--text-xl); line-height: 1.25; color: var(--navy); font-variant-numeric: tabular-nums; }
+.match-bar { height: .375rem; background: var(--tint); overflow: hidden; }
+.match-bar span { display: block; height: 100%; width: var(--score, 0%); background: var(--teal); }
+
+.reasons, .match-note, .match-feedback { margin-left: 3.5rem; }              /* under the name */
+.reasons { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0 var(--s4); margin-top: var(--s4); }
+.reasons-title { margin: 0; padding-block: var(--s1); font-size: var(--text-sm); font-weight: 600; color: var(--navy); }
+.reasons ul { list-style: none; margin: 0; padding: 0; }
+.reasons li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 var(--s2); padding-block: var(--s1); font-size: var(--text-sm); }
+.reasons li + li { border-top: 1px solid var(--border); }
+.reasons-what strong { color: var(--navy); }
+.reasons-mark { font-weight: 600; }
+.reasons-met .reasons-mark { color: var(--ok); }
+.reasons-partly .reasons-mark { color: var(--warn-ink); }
+.reasons-missing .reasons-mark, .reasons-missing .reasons-title { color: var(--danger); }
+@media (max-width: 860px) {
+  .reasons { grid-template-columns: minmax(0, 1fr); }
+  .reasons li { display: block; position: relative; padding-left: 1.5rem; }     /* one running line: half the height */
+  .reasons-mark { position: absolute; left: 0; }
+  .reasons-evidence { margin-left: var(--s2); }
+}
+@media (max-width: 600px) {
+  .match-head { grid-template-columns: 1.75rem minmax(0, 1fr); }
+  .match-score { grid-column: 2; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 var(--s3); margin-top: var(--s2); }
+  .match-score > span { grid-column: 1 / -1; }
+  .reasons, .match-note, .match-feedback { margin-left: 0; }
+}
 
 /* Results scored by different methods are grouped: their scores are on different scales. */
-.match-tier { margin: 1.4rem 0 .6rem; padding-top: .9rem; border-top: 1px solid rgba(0,0,0,.08); }
-.match-tier:first-child, .match-results > .match-tier:first-of-type { border-top: 0; padding-top: 0; }
-.match-tier h3 { margin: 0 0 .2rem; font-size: 1.05rem; color: var(--navy); }
-.match-tier p { margin: 0; max-width: 70ch; }
+.match-tier { margin: var(--s5) 0 var(--s3); }
+.match-tier h3 { margin: 0 0 var(--s1); font-size: var(--text-lg); }
+.match-tier p { margin: 0; max-width: 65ch; }
 
-/* Score bar fills from 0 to the score when results appear (staggered by rank). */
-.match-bar { height: .6rem; border-radius: 999px; background: var(--tint); overflow: hidden; }
-.match-bar span {
-  display: block; height: 100%; width: var(--score, 0%); border-radius: inherit;
-  background: linear-gradient(90deg, var(--teal-light), var(--teal) 70%, var(--teal-ink));
-  transform-origin: left center;
-  animation: bar-fill 250ms var(--ease) both;
-  animation-delay: calc(80ms + var(--i, 0) * 50ms);
-}
-@keyframes bar-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* What was scored, at the side */
+.criteria { margin: 0 0 var(--s3); }
+.criteria dt { margin-top: var(--s3); font-weight: 600; color: var(--navy); }
+.criteria dt:first-child { margin-top: 0; }
+.criteria dd { margin: 0; }
+.criteria ul { list-style: none; margin: 0; padding: 0; }
+.criteria li { display: flex; justify-content: space-between; gap: 0 var(--s3); padding-block: var(--s1); border-bottom: 1px solid var(--border); }
+.criteria li > span { flex: none; }
+.criteria .hint { margin-top: var(--s2); }
 
-.match-reasons {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 1.5rem;
-  margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border);
-}
-.match-reasons ul { list-style: none; padding: 0; margin: 0; }
-.match-reasons li { padding: .2rem 0; overflow-wrap: anywhere; }
-.match-icon {
-  display: inline-grid; place-items: center; width: 1.3rem; height: 1.3rem; margin-right: .35rem;
-  border-radius: 999px; font-size: .78rem; font-weight: 800; vertical-align: -.1em;
-}
-.match-ok { background: var(--ok-soft); color: var(--ok); }
-.match-partial { background: var(--warn-soft); color: #6B5410; }
-.match-no { background: var(--danger-soft); color: var(--danger); }
-
-/* "Not scored" requirements (free text the rule-based matcher can't judge). */
-.match-reqs .match-notscored { flex-direction: column; align-items: flex-start; gap: .35rem; text-align: left; }
-.match-reqs .match-other { display: block; text-align: left; padding: .2rem .6rem; border-left: 3px solid var(--teal-light); background: var(--tint-2); border-radius: 0 8px 8px 0; }
-
-/* Which engine produced the results (AI, or rule-based and why). */
-.match-engine { padding: .9rem 1.25rem; border-radius: var(--radius-sm); margin: 0 0 1rem; text-align: left;
-  border: 1px solid rgba(29, 64, 80, .1); border-left-width: 5px; background: var(--surface); }
-.match-engine p { margin: .3rem 0 0; }
-.match-engine-ai { border-left-color: var(--ok); background: var(--ok-soft); }
-.match-engine-rules { border-left-color: var(--teal); background: var(--tint); }
-.match-engine-fallback { border-left-color: #B7791F; background: var(--warn-soft); }
-.match-note { margin: .75rem 0 0; padding: .4rem .75rem; border-radius: 8px; background: var(--warn-soft); color: #5E4B12; }
-
-.field-error { margin: 0 0 .5rem; padding: .5rem .8rem; border-left: 4px solid var(--danger); background: var(--danger-soft);
-  color: var(--danger); border-radius: 0 8px 8px 0; font-weight: 600; }
-textarea[aria-invalid="true"] { border-color: var(--danger); }
-.match-badge-rules { background: var(--tint); color: var(--navy); }
-.match-who .badge { margin-top: .3rem; }
-.match-criteria { margin: .75rem 0 0; padding-left: 1.2rem; }
-.match-criteria li { margin: .2rem 0; }
+/* Something that changes how a result should be read. */
+.match-engine { padding: var(--s3) var(--s4); margin: 0 0 var(--s4); border-left: 3px solid var(--border); overflow-wrap: anywhere; }
+.match-engine p { max-width: 80ch; margin: var(--s1) 0 0; }
+.match-engine-fallback { border-left-color: var(--warn); background: var(--warn-soft); }
+.match-note { margin-block: var(--s3) 0; padding: var(--s2) var(--s3); border-left: 3px solid var(--warn); background: var(--warn-soft); color: var(--warn-ink); }
 
 /* Resumes held back by the privacy check: apart from the ranking. */
-.match-withheld { margin-top: 1.6rem; padding-top: .9rem; border-top: 1px solid rgba(0,0,0,.08); }
-.match-withheld h3 { margin: 0 0 .2rem; font-size: 1.05rem; color: var(--navy); }
-.match-withheld-list { list-style: none; padding: 0; margin: .7rem 0; display: grid; gap: .6rem; }
-.match-withheld-list li { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; justify-content: space-between; align-items: center;
-  padding: .8rem 1.1rem; min-width: 0; overflow-wrap: anywhere; }
-.match-withheld-list a { color: var(--navy); text-decoration: none; }
-.match-withheld-score { display: flex; flex-direction: column; }
+.match-withheld { margin-top: var(--s6); }
+.match-withheld h3 { margin: 0 0 var(--s1); font-size: var(--text-lg); }
+.match-withheld p { max-width: 65ch; margin: 0 0 var(--s3); }
+.match-withheld-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--border); }
+.match-withheld-list li { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; gap: var(--s1) var(--s4); padding-block: var(--s4); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.match-withheld-score strong { display: block; color: var(--navy); }
+@media (max-width: 600px) { .match-withheld-list li { grid-template-columns: minmax(0, 1fr); } }
 
 /* Match / Saved jobs / History */
-.match-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; width: fit-content; max-width: 100%; margin: 0 auto 1.5rem;
-  padding: .25rem; border-radius: 22px; background: var(--tint); }
-.match-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 1rem; border-radius: 999px; font-weight: 600;
-  color: var(--teal-ink); text-decoration: none; }
-.match-nav a:hover { color: var(--navy); background: rgba(255, 255, 255, .6); }
-.match-nav a[aria-current] { background: var(--surface); color: var(--navy); box-shadow: var(--shadow-sm); }
-.match-nav a:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.match-nav { display: flex; flex-wrap: wrap; gap: 0 var(--s5); margin: 0 0 var(--s5); border-bottom: 1px solid var(--border); }
+.match-nav a { display: inline-flex; align-items: center; min-height: var(--control); margin-bottom: -1px;
+  color: var(--teal-ink); text-decoration: none; border-block: 2px solid transparent; }
+.match-nav a:hover { color: var(--navy); border-bottom-color: var(--border); }
+.match-nav a[aria-current] { color: var(--navy); font-weight: 600; border-bottom-color: var(--teal); }
+@media (max-width: 360px) { .match-nav { column-gap: var(--s3); } }     /* one line */
 .match-job { margin: 0; overflow-wrap: anywhere; }
-.match-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.25rem; margin-bottom: 1rem; }
-.match-save p { margin: 0; flex: 1 1 14rem; }
-.match-above { position: relative; z-index: 1; }   /* over the card's stretched link */
-.match-past { margin-bottom: 1.25rem; }
-.match-reqs dd { min-width: 0; overflow-wrap: anywhere; }
-.match-reqs .badge { max-width: 100%; }
+.match-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); margin-bottom: var(--s3); padding: var(--s4); background: var(--tint-2); }
+.match-save p { margin: 0; flex: 1 1 14rem; max-width: 65ch; }
 
 /* Recruiter feedback on a saved result */
-.match-feedback { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border); }
-.match-card { scroll-margin-top: 1rem; }
+.match-feedback { margin-top: var(--s4); padding: var(--s3) var(--s4); background: var(--tint-2); }
 .match-feedback fieldset { border: 0; margin: 0 0 .5rem; padding: 0; min-width: 0; }
 .match-feedback legend { padding: 0; font-weight: 700; color: var(--navy); }
 .match-feedback p { margin: 0; }
 .match-choices { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
 .match-choices label { display: inline-flex; align-items: center; gap: .4rem; min-height: 40px; font-weight: 500; }
-.match-feedback-hint { max-width: 80ch; margin: 0 auto 1rem; }
+.match-feedback-hint { max-width: 80ch; margin: 0 0 1rem; }
 
 /* Analytics */
-.match-tiles { list-style: none; margin: 1.25rem 0 .75rem; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); }
-.match-tiles li { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
-.match-tiles strong { font-size: 2rem; line-height: 1.15; color: var(--navy); }
-.match-panels { display: grid; gap: 1rem; margin-top: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); align-items: start; }
-.match-panels > section { min-width: 0; }
-.match-panels h2, .match-panels h3 { margin: 0 0 .5rem; font-size: 1.15rem; }
-.match-bars caption { text-align: left; font-size: .85rem; color: var(--muted); padding-bottom: .6rem; overflow-wrap: anywhere; }
-.match-bars th, .match-bars td { padding: .45rem .5rem; }
-.match-bars tbody th, .match-jobs tbody th { background: none; text-transform: none; letter-spacing: 0; font-size: 1rem; font-weight: 600; color: var(--text); }
-.match-bars tbody th { width: 45%; }
-.match-bars tbody tr:last-child th, .match-jobs tbody tr:last-child th { border-bottom: 0; }
-.match-count { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .5rem; align-items: center; }
+/* The four key figures are the one bold thing. */
+.match-tiles { list-style: none; margin: 0 0 var(--s5); padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); }
+.match-tiles li { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.match-tiles strong { font-size: 2.75rem; line-height: 1.1; letter-spacing: -.02em; color: var(--navy); font-variant-numeric: tabular-nums; }
+.an-note { margin: 0; color: var(--muted); }
+.an-note strong { color: var(--navy); }
+.an-note p { max-width: 65ch; font-size: var(--text-sm); }
+
+/* A part of the page: heading and explanation in 4 of 12 columns, its table in the other 8. */
+.an-section { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s4) var(--s5); align-items: start; padding-top: var(--s5); border-top: 1px solid var(--navy); }
+.an-section + .an-section { margin-top: var(--s7); }
+.an-head { grid-column: span 4; }
+.an-head h2 { margin: 0; font-size: var(--text-xl); }
+.an-head p { margin: var(--s2) 0 0; max-width: 65ch; }
+.an-body { grid-column: span 8; min-width: 0; }
+.an-wide > * { grid-column: 1 / -1; }
+.an-body > p { margin: 0 0 var(--s2); }
+.an-body > .empty { padding: 0; border: 0; }
+.an-scale + .an-scale { margin-top: var(--s6); }
+.an-scale h3 { margin: 0 0 var(--s2); font-size: var(--text-md); color: var(--navy); }
+
+.match-bars caption { text-align: left; font-size: var(--text-sm); color: var(--muted); padding-bottom: var(--s2); overflow-wrap: anywhere; }
+.match-bars th, .match-bars td { padding: var(--s2) var(--s3); }
+.match-bars tr > :first-child, .match-jobs tr > :first-child { padding-left: 0; }
+.match-bars tbody th, .match-jobs tbody th { background: none; text-transform: none; letter-spacing: 0; font-size: var(--text-md); font-weight: 600; color: var(--text); }
+.match-bars tbody th { width: 35%; }
+.match-bars tbody tr:last-child th, .match-bars tbody tr:last-child td { border-bottom: 0; }
+.match-bars .match-zero th, .match-bars .match-zero .match-count { font-weight: 400; color: var(--muted); }
+.match-count { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--s2); align-items: center; }
 .match-bars .match-bar { display: block; background: none; }
-.match-jobs tbody th { min-width: 11rem; max-width: 24rem; overflow-wrap: anywhere; }
-@media (max-width: 560px) { .match-count { grid-template-columns: minmax(0, 1fr); gap: .2rem; } }
+.match-bars .match-zero .match-bar { display: none; }     /* stacked on phones, an empty bar would lift the 0 off its line */
+
+.match-jobs th, .match-jobs td { padding: var(--s3) var(--s2); vertical-align: top; }
+.match-jobs thead th { vertical-align: bottom; }
+.match-jobs tbody th { width: 34%; min-width: 9rem; overflow-wrap: anywhere; }
+.an-label { display: none; }
+
+@media (max-width: 860px) {
+  .an-section > * { grid-column: 1 / -1; }
+  .match-tiles strong { font-size: var(--text-2xl); }
+  /* Each job is a block of labelled figures, so nothing scrolls sideways. */
+  .match-jobs, .match-jobs tbody, .match-jobs tbody th { display: block; }
+  .match-jobs thead { display: none; }
+  .match-jobs tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2) var(--s4); padding-block: var(--s4); border-bottom: 1px solid var(--border); }
+  .match-jobs tbody th { grid-column: 1 / -1; width: auto; min-width: 0; }
+  .match-jobs th, .match-jobs td { padding: 0; border: 0; }
+  .an-label { display: block; font-size: var(--text-xs); color: var(--muted); }
+}
+@media (max-width: 600px) {
+  .match-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+  .match-count { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  .match-bars tbody th { width: 45%; }
+  .match-jobs tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

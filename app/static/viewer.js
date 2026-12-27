@@ -37,7 +37,9 @@
     fit();
   }
   tablist.hidden = false;
-  select(tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tabs[1]);
+  // A page of paper is unreadable at the width of a phone, so the text comes first there.
+  var phone = window.matchMedia("(max-width: 600px)").matches;
+  select(!phone && tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tabs[1]);
   tabs.forEach(function (tab, i) {
     tab.addEventListener("click", function () { select(tab); });
     tab.addEventListener("keydown", function (e) {
@@ -114,6 +116,7 @@
         return chain;
       };
       viewer.textContent = "";
+      card.querySelector("[data-doc-pages]").textContent = ", " + pdf.numPages + (pdf.numPages === 1 ? " page" : " pages");
       // Screen-reader and keyboard users: the pages below are images, so offer the text
       // version first (visible when focused).
       var alt = document.createElement("button");
@@ -205,6 +208,11 @@
       fail((err && err.message) || "unknown error");
     });
   };
-  // The library scripts load with `defer` before this one, so they are ready.
-  start();
+  // The file is fetched once its tab is open. The library scripts load with `defer` before this one, so they are ready.
+  fit = function () {
+    if (!viewer.clientWidth) return;
+    fit = function () {};
+    start();
+  };
+  fit();
 })();

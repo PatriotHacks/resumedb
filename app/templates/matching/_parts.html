@@ -12,58 +12,92 @@
 {% macro when(stamp) %}<time datetime="{{ stamp }}">{{ stamp[:16]|replace("T", " ") }} UTC</time>{% endmacro %}
 
 {% macro search_box(endpoint, label, q, hint) %}
-<form class="rec-search card card-tint" method="get" action="{{ url_for(endpoint) }}" role="search">
-  <div class="field">
-    <label for="q">{{ label }}</label>
-    <div class="rec-search-row">
-      <div class="rec-search-input">{{ icon("search", 18) }}<input type="search" id="q" name="q" value="{{ q }}" aria-describedby="q-hint"></div>
-      <button class="btn" type="submit">Search</button>
-      {% if q %}<a class="btn btn-secondary" href="{{ url_for(endpoint) }}">Clear</a>{% endif %}
-    </div>
-    <span class="muted hint" id="q-hint">{{ hint }}</span>
+<form class="list-search" method="get" action="{{ url_for(endpoint) }}" role="search">
+  <label for="q">{{ label }}</label>
+  <div class="rec-search-row">
+    <div class="rec-search-input">{{ icon("search", 18) }}<input type="search" id="q" name="q" value="{{ q }}" aria-describedby="q-hint"></div>
+    <button class="btn btn-secondary" type="submit">Search</button>
+    {% if q %}<a class="btn btn-secondary" href="{{ url_for(endpoint) }}">Clear</a>{% endif %}
   </div>
+  <p class="muted hint" id="q-hint">{{ hint }}</p>
 </form>
 {% endmacro %}
 
-{# One ranked candidate, in current results and in saved ones. A call block adds to the end of the card. #}
-{% macro match_card(m, name, headline, url, show_kind) %}
-    <li class="card match-card"{% if caller %} id="candidate-{{ m.rank }}"{% endif %} style="--i: {{ m.rank - 1 }}; --score: {{ m.meter_value }}%">
+{# How to write a job so that any engine, and any person, can tell what is asked for. #}
+{% macro writing_tips() %}
+<section aria-labelledby="tips-heading">
+  <h2 id="tips-heading">What to include</h2>
+  <ul class="plain-list">
+    <li>The job title, on the first line</li>
+    <li>What is required, and what is only preferred</li>
+    <li>Years and kind of experience</li>
+    <li>Education, licences and certificates</li>
+    <li>One requirement on each line</li>
+  </ul>
+</section>
+{% endmacro %}
+
+{% macro criteria_items(items) %}
+<ul>{% for c in items %}<li>{{ c.label }}{% if c.weight is defined and c.weight is not none %} <span class="muted">weight {{ c.weight|weight }}</span>{% endif %}</li>{% endfor %}</ul>
+{% endmacro %}
+
+{# What was scored, as the engine lists it: {label, importance ("must", "nice" or none), weight or none}. #}
+{% macro criteria_list(criteria) %}
+{% if not criteria|selectattr("importance")|list %}{# Nothing to group by, and a <dl> needs terms. #}
+<div class="criteria">{{ criteria_items(criteria) }}</div>
+{% else %}
+<dl class="criteria">
+  {% for key, title in (("must", "Required"), ("nice", "Preferred"), ("", "Importance not stated")) %}
+  {% set group = criteria|selectattr("importance", "equalto", key)|list + (criteria|selectattr("importance", "none")|list if not key else []) %}
+  {% if group %}
+  <dt>{{ title }}</dt>
+  <dd>{{ criteria_items(group) }}</dd>
+  {% endif %}
+  {% endfor %}
+</dl>
+{% endif %}
+{% endmacro %}
+
+{# One group of requirements of a candidate: each with its importance and, beside it, the evidence or what is missing. #}
+{% macro reasons(title, items, mark, kind) %}
+{% if items %}
+<div class="reasons reasons-{{ kind }}">
+  <p class="reasons-title" aria-hidden="true">{{ title }}</p>
+  <ul aria-label="Requirements {{ title|lower }}">
+    {% for r in items %}
+    <li><span class="reasons-mark" aria-hidden="true">{{ mark }}</span>
+      <span class="reasons-what"><strong>{{ r.requirement }}</strong>{% if r.importance in ("must", "nice") %} <span class="muted">{{ "required" if r.importance == "must" else "preferred" }}</span>{% endif %}</span>
+      {% if r.detail %}<span class="reasons-evidence">{{ r.detail }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# One ranked candidate, in current results and in saved ones. A call block adds to the end. `grouped`: there are several
+   groups of scores. `new_tab`: for a result that isn't saved, which leaving the page would lose. #}
+{% macro match_card(m, name, headline, url, grouped, new_tab=False) %}
+{% set part = m.met|selectattr("partial")|list %}{% set full = m.met|rejectattr("partial")|list %}{% set h = "h4" if grouped else "h3" %}
+    <li class="match-card"{% if caller %} id="candidate-{{ m.rank }}"{% endif %} style="--score: {{ m.meter_value }}%">
       <div class="match-head">
-        <span class="match-rank"><span class="visually-hidden">Rank </span>#{{ m.rank }}</span>
+        <span class="match-rank"><span class="visually-hidden">Rank </span>{{ m.rank }}</span>
         <div class="match-who">
-          {% if url %}<a href="{{ url }}"><strong>{{ name }}</strong></a>{% else %}<strong class="muted">{{ name }}</strong>{% endif %}
-          {% if headline %}<div class="muted">{{ headline }}</div>{% endif %}
-          <span class="badge {{ 'match-badge-ai' if m.source in ('ai', 'engine') else 'match-badge-rules' }}" title="Which engine scored this candidate">{{ m.source_label or ("Scored by AI" if m.source == "ai" else "Scored by rules") }}</span>
+          <{{ h }}>{% if url %}<a href="{{ url }}"{% if new_tab %} target="_blank" rel="noopener"{% endif %}>{{ name }}{% if new_tab %}<span class="visually-hidden"> (new tab)</span>{% endif %}</a>{% else %}<span class="muted">{{ name }}</span>{% endif %}</{{ h }}>
+          {% if headline %}<p>{{ headline }}</p>{% endif %}
+          <p class="muted match-tally">{% if full or part or m.missing %}{{ full|length }} met{% if part %} · {{ part|length }} partly met{% endif %} · {{ m.missing|length }} missing{% else %}The requirements were not explained.{% endif %}</p>
         </div>
         <div class="match-score">
           <strong>{{ m.display_score }}%</strong>
-          {% if show_kind and m.score_kind %}<span class="match-score-kind muted">{{ m.score_kind }}</span>{% endif %}
           <div class="match-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ m.meter_value }}" aria-label="Match score{% if m.score_kind %} ({{ m.score_kind }}){% endif %}">
             <span></span>
           </div>
+          <span class="muted">{{ m.source_label or ("Scored by AI" if m.source == "ai" else "Scored by rules") }}{% if grouped and m.score_kind %} · {{ m.score_kind }}{% endif %}</span>
         </div>
       </div>
-      {% if m.note %}<p class="match-note match-small" role="note">{{ m.note }}</p>{% endif %}
-      {% if m.met or m.missing %}<div class="match-reasons">
-        {% if m.met %}
-        <ul class="match-met" aria-label="Requirements met">
-          {% for r in m.met %}
-          <li><span class="match-icon {{ 'match-partial' if r.partial else 'match-ok' }}" aria-hidden="true">{{ "◐" if r.partial else "✓" }}</span>
-            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.partial %} <span class="muted">(partly)</span>{% endif %}{% if r.detail %}
-            — <span class="muted">{{ r.detail }}</span>{% endif %}</li>
-          {% endfor %}
-        </ul>
-        {% endif %}
-        {% if m.missing %}
-        <ul class="match-missing" aria-label="Requirements missing">
-          {% for r in m.missing %}
-          <li><span class="match-icon match-no" aria-hidden="true">✗</span>
-            <strong>{{ r.requirement }}</strong>{% if r.importance == "nice" %} <span class="muted">(nice to have)</span>{% endif %}{% if r.detail %}
-            — <span class="muted">{{ r.detail }}</span>{% endif %}</li>
-          {% endfor %}
-        </ul>
-        {% endif %}
-      </div>{% endif %}{% if caller %}{{ caller() }}{% endif %}
+      {% if m.note %}<p class="match-note" role="note">{{ m.note }}</p>{% endif %}
+      {# The gaps first: they decide what to ask or check. #}
+      {{ reasons("Missing", m.missing, "✗", "missing") }}{{ reasons("Partly met", part, "◐", "partly") }}{{ reasons("Met", full, "✓", "met") }}
+      {% if caller %}{{ caller() }}{% endif %}
     </li>
 {% endmacro %}
 
@@ -106,7 +140,7 @@
   <thead><tr><th scope="col">{{ first }}</th><th scope="col">{{ second }}</th></tr></thead>
   <tbody>
     {% for r in rows %}
-    <tr><th scope="row">{{ r.label }}</th>
+    <tr{% if not r.count %} class="match-zero"{% endif %}><th scope="row">{{ r.label }}</th>
       <td><div class="match-count"><span>{{ r.count }}{% if r.count %} <span class="muted">({{ r.share }})</span>{% endif %}</span><span class="match-bar" aria-hidden="true"><span style="--score: {{ r.width|round(2) }}%"></span></span></div></td></tr>
     {% endfor %}
   </tbody>

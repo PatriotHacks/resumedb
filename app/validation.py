@@ -1,7 +1,7 @@
 """Shared input limits for every live route (forms and search boxes).
 
 The same numbers are documented in README.md ("Input limits") and enforced by the routes, not only
-by helper functions; tests/test_input_limits.py posts over-limit input to each route."""
+by helper functions."""
 from __future__ import annotations
 
 import re
@@ -30,6 +30,15 @@ def valid_unicode(text: str) -> str:
     """`text` with every lone surrogate replaced by U+FFFD. A PDF can produce them, and a page that holds one can't
     be sent. Two halves of the same character are joined, so emoji and rare letters survive."""
     return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
+def size_text(size: int) -> str:
+    """A byte limit for people, such as "10 MB" or "1.5 MB". Rounded down, so it never promises more than the limit."""
+    for unit, step in (("MB", 1024 ** 2), ("KB", 1024)):
+        if size >= step:
+            tenths = size * 10 // step
+            return f"{tenths // 10}.{tenths % 10}".removesuffix(".0") + f" {unit}"
+    return f"{size} bytes"
 
 
 def clamp_query(value: str) -> str:

@@ -130,6 +130,21 @@ def test_batch_limit_refuses_the_whole_batch(app, uploader, store):
     assert resp.status_code == 413 and "1 MB together" in resp.get_data(as_text=True) and uploaded(store) == []
 
 
+@pytest.mark.parametrize("cap,text,batch,batch_text", [
+    (100 * 1024, "100 KB", 250 * 1024, "250 KB"),
+    (1536 * 1024, "1.5 MB", 2560 * 1024, "2.5 MB"),
+    (10 * 1024 * 1024, "10 MB", 50 * 1024 * 1024, "50 MB"),
+])
+def test_bulk_page_and_messages_give_the_exact_limits(app, uploader, cap, text, batch, batch_text):
+    app.config.update(MAX_CONTENT_LENGTH=cap, BATCH_MAX_BYTES=batch)
+    html = uploader.get(URL).get_data(as_text=True)
+    assert f'data-max-file-bytes="{cap}"' in html and f'data-max-batch-bytes="{batch}"' in html
+    assert f"{text} each" in html and f"under {batch_text} together" in html
+    assert f"(max {text})." in post(uploader, entry("Big Fake", b"x" * (cap + 1))).get_data(as_text=True)
+    resp = post(uploader, entry("Big Fake", b"x" * batch))
+    assert resp.status_code == 413 and f"under {batch_text} together" in resp.get_data(as_text=True)
+
+
 def test_larger_body_is_only_for_the_bulk_page_and_its_roles(app, client):
     app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
     body = b"x" * (200 * 1024)

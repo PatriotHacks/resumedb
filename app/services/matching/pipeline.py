@@ -381,9 +381,6 @@ WITHHELD_NOTE_BUILTIN = ("This resume was not sent to the AI (it contains text t
 WITHHELD_NOTE = ("This resume was not sent to the matching engine (it contains text that looks like instructions, "
                  "or personal details the privacy check could not remove). It was scored by the built-in rules "
                  "only, on this computer.")
-JOB_WITHHELD_NOTE = ("The job description still looked like it contained personal details after contact "
-                     "details were removed, so it was not sent to any matching engine or AI. Every candidate "
-                     "was scored by the built-in rules on this computer.")
 
 
 def _run(job_text, resumes, top_n, spec, deadline) -> MatchReport:
@@ -451,7 +448,7 @@ def _score(safe_job, resumes, top_n, profiles, withheld, ids, request, job_findi
 
 def _to_match(result, resume_id: str, source: str, label: str) -> CandidateMatch:
     def reason(r, default_credit):
-        return Reason(r.requirement, r.detail, default_credit if r.credit is None else r.credit, r.importance or "must")
+        return Reason(r.requirement, r.detail, default_credit if r.credit is None else r.credit, r.importance or "")
     met = [reason(r, 1.0) for r in result.reasons]
     missing = [reason(r, 0.0) for r in result.missing]
     must_met = sum(1 for r in met if r.importance == "must" and r.credit >= 0.999)

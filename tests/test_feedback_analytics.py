@@ -345,7 +345,7 @@ def tables(c):
     """heading -> counts per score range, for each score table on the analytics page"""
     page = text(c.get(ANALYTICS)).split('id="scores-heading"')[1].split('id="by-job"')[0]
     found = {}
-    for part in page.split('<section class="card"')[1:]:
+    for part in page.split('<section class="an-scale"')[1:]:
         heading = " ".join(re.sub(r"<[^>]+>", " ", re.search(r"<h3.*?</h3>", part, re.S)[0]).split())
         assert heading not in found                                       # no two tables look the same
         found[heading] = [int(n) for n in re.findall(r'match-count"><span>(\d+)', part)]

@@ -1,87 +1,70 @@
-/* Uploader view only (no sidebar): centred card + drag-and-drop area. */
-.uploader { max-width: 620px; }
-.up-head { text-align: center; margin-bottom: 1.5rem; }
-.up-head h1 { margin: .75rem 0 .5rem; }
-.up-head p { margin: 0 auto; max-width: 50ch; }
-.up-badge {
-  display: inline-grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 18px;
-  background: linear-gradient(135deg, var(--teal-light), var(--teal) 55%, var(--navy)); color: #fff;
-  box-shadow: 0 8px 20px rgba(29, 64, 80, .22);
-}
-.up-badge-ok { background: linear-gradient(135deg, #7CC4A4, var(--ok)); animation: pop-in var(--med) var(--ease) both; }
-@keyframes pop-in { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
-
-.up-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+/* Uploader pages. Builds on style.css: forms, results and the drag-and-drop area. */
+.up-form, .up-done { max-width: 40rem; }
+.up-form > input[type=hidden] + * { margin-top: 0; }  /* the CSRF field is not seen, so the first field starts at the top */
+.up-done .facts > div:first-child { border-top: 0; padding-top: 0; }  /* the page heading's rule is already there */
+.up-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start; }
 .up-grid input { width: 100%; }  /* lets the boxes shrink: their default width depends on the font and can widen a phone screen */
-.up-email-hint { display: block; margin-top: .35rem !important; }
-.up-submit { display: flex; justify-content: center; margin-bottom: 0; }
-.up-submit .btn { min-width: 12rem; }
-@media (max-width: 520px) { .up-grid { grid-template-columns: 1fr; } }
+.up-more { margin: var(--s4) 0 0; }
+.up-link { display: inline-flex; align-items: center; min-height: var(--control-sm); }
+@media (max-width: 600px) { .up-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Sending: a bar that moves, with no made-up percentage. With reduced motion it stands still at the left. */
+.up-busy { position: relative; overflow: hidden; margin-bottom: 0; padding-top: var(--s3); }
+.up-busy::before, .up-busy::after { content: ""; position: absolute; top: 0; left: 0; height: 2px; }
+.up-busy::before { right: 0; background: var(--border); }
+.up-busy::after { width: 30%; background: var(--teal-ink); animation: up-busy 1.4s var(--ease) infinite; }
+@keyframes up-busy { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
 
 /* ---- Drag-and-drop area -------------------------------------------------- */
 .dropzone {
-  position: relative; border-radius: 20px; min-height: 12rem;
-  display: grid; place-items: center; text-align: center; padding: 1.75rem 1.25rem;
-  border: 2px dashed var(--teal-light);
-  background: linear-gradient(160deg, var(--tint) 0%, #F7FBFC 55%, var(--surface) 100%);
-  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease),
-              transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+  position: relative; display: grid; align-content: center; min-height: 9rem; padding: var(--s5);
+  border: 1px dashed var(--edge); border-radius: var(--radius);
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 /* The real file input fills the area, invisible but clickable/focusable/droppable. */
 .dropzone input[type=file] {
   position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0;
 }
 .dropzone-body { pointer-events: none; }
-.dropzone-icon {
-  display: inline-grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 999px;
-  background: var(--surface); color: var(--teal); box-shadow: var(--shadow-sm);
-  transition: transform var(--med) var(--ease), color var(--fast) var(--ease);
-}
-.dropzone-title { margin: .8rem 0 .15rem; font-weight: 700; color: var(--navy); font-size: 1.05rem; }
+.dropzone-title { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--navy); }
 .dropzone-sub { margin: 0; color: var(--muted); }
-.dropzone-browse { color: var(--teal-ink); font-weight: 700; text-decoration: underline; text-underline-offset: .15em; }
-.dropzone-file { margin: .75rem 0 0; font-weight: 600; color: var(--ok); pointer-events: none; overflow-wrap: anywhere; }
+.dropzone-browse { color: var(--teal-ink); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+.dropzone-file { margin: var(--s3) 0 0; font-weight: 600; color: var(--ok); pointer-events: none; overflow-wrap: anywhere; }
 .dropzone-file:empty { display: none; }
 
-.dropzone:hover, .dropzone.is-dragover {
-  border-color: var(--teal); transform: translateY(-2px); box-shadow: var(--shadow-md);
-}
-.dropzone:hover .dropzone-icon, .dropzone.is-dragover .dropzone-icon { transform: translateY(-3px); color: var(--teal-ink); }
+.dropzone:hover, .dropzone.is-dragover { border-color: var(--navy); background: var(--tint-2); }
 .dropzone.is-dragover { border-style: solid; background: var(--tint); }
-.dropzone:focus-within { outline: 3px solid var(--teal); outline-offset: 3px; border-color: var(--teal); }
-.dropzone:active { transform: translateY(1px); }
-.dropzone.has-file { border-style: solid; border-color: var(--ok); background: linear-gradient(160deg, var(--ok-soft), var(--surface)); }
-.dropzone.has-file .dropzone-icon { color: var(--ok); }
-@media (prefers-reduced-motion: reduce) {
-  .dropzone:hover, .dropzone.is-dragover, .dropzone:active,
-  .dropzone:hover .dropzone-icon, .dropzone.is-dragover .dropzone-icon { transform: none; }
+.dropzone:focus-within { outline: 2px solid var(--teal-ink); outline-offset: 3px; }
+.dropzone.has-file { border-style: solid; border-color: var(--ok); background: var(--ok-soft); }
+.dropzone.has-problem { border-style: solid; border-color: var(--danger); background: var(--danger-soft); }
+.dropzone.has-problem .dropzone-file { color: var(--danger); }
+/* Without JavaScript nothing would show which file was chosen, so the browser's own control is shown. */
+@media (scripting: none) {
+  .dropzone input[type=file] { position: static; height: auto; opacity: 1; font-size: inherit; }
+  .dropzone-body { display: none; }
 }
-
-/* ---- Confirmation page --------------------------------------------------- */
-.summary {
-  display: grid; grid-template-columns: max-content 1fr; gap: .6rem 1.25rem; margin: 0 0 1.25rem;
-  padding: 1.1rem 1.25rem; border-radius: var(--radius); background: var(--tint-2); border: 1px solid var(--border);
-}
-.summary dt { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: .15rem; }
-.summary dd { margin: 0; color: var(--text); }
-.up-head, .summary dd { overflow-wrap: anywhere; min-width: 0; }  /* long file names and emails wrap */
-.skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
-@media (max-width: 480px) {
-  .summary { grid-template-columns: 1fr; gap: .15rem; }
-  .summary dd { margin-bottom: .5rem; }
-}
-.center-col { width: 100%; max-width: 620px; }
 
 /* ---- Several resumes at once --------------------------------------------- */
-.dropzone:not(.has-file) .dropzone-file { color: var(--danger); }
-.up-more { text-align: center; margin: 1rem 0 0; }
-.up-file { border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem 1rem; margin: 0; min-width: 0; }
-.up-file legend { font-weight: 700; color: var(--navy); padding: 0 .35rem; overflow-wrap: anywhere; }
-.up-results { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .75rem; }
-.up-result { border: 1px solid var(--border); border-left: 4px solid var(--teal); border-radius: var(--radius); padding: .75rem 1rem; min-width: 0; overflow-wrap: anywhere; }
-.up-result p { margin: 0 0 .25rem; }
-.up-stored { border-left-color: var(--ok); }
-.up-rejected, .up-error { border-left-color: var(--danger); }
-.up-status { margin-right: .4rem; }
-.up-warning { margin-top: .5rem; padding: .5rem .75rem; background: var(--tint); border-radius: var(--radius); }
-.up-warning ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+.up-files:empty { display: none; }
+.up-file { border: 0; border-top: 1px solid var(--border); margin: 0; padding: var(--s4) 0; min-width: 0; }
+.up-file:last-child { border-bottom: 1px solid var(--border); }
+/* Floated so that it sits under the hairline, not on it. */
+.up-file legend { float: left; width: 100%; padding: 0; margin-bottom: var(--s3); font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
+.up-file legend + * { clear: both; }
+
+/* ---- Results: the status word first, in a column of its own --------------- */
+.up-results { list-style: none; margin: 0 0 var(--s6); padding: 0; }
+.up-result { padding-block: var(--s4); border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+.up-result p { margin: 0 0 var(--s1); max-width: var(--measure); }
+.up-result > p:first-child { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--s4); max-width: none; }
+.up-result > :not(:first-child) { margin-left: calc(6rem + var(--s4)); }
+.up-filename { font-weight: 600; color: var(--navy); }
+.up-stored .up-status { color: var(--ok); }
+.up-duplicate .up-status { color: var(--warn-ink); }
+.up-rejected .up-status, .up-error .up-status { color: var(--danger); }
+.up-warning { margin-top: var(--s2); padding: var(--s3) var(--s4); background: var(--warn-soft); border-left: 3px solid var(--warn); }
+.up-warning ul { margin: var(--s1) 0 0; padding-left: var(--s4); }
+@media (max-width: 600px) {
+  .up-result > p:first-child { grid-template-columns: 5rem minmax(0, 1fr); gap: var(--s3); }
+  .up-result > :not(:first-child) { margin-left: 0; }
+}
