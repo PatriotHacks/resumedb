@@ -220,7 +220,7 @@ required" is part of your algorithm.
 | `results` | list of `CandidateResult` | The candidates you scored, **best first**. Leave out candidates you did not score. |
 | `summary` | `str` (optional) | One line on how scoring worked, shown on the results page. |
 | `notes` | list of `str` (optional) | Warnings for the recruiter ("3 resumes had no text"), at most 10. |
-| `criteria` | list of `Criterion` (optional) | What you scored on: `Criterion(label, importance, weight)`. Shown as "What was scored". Saved results keep only labels that quote the job description, with their weight. |
+| `criteria` | list of `Criterion` (optional) | What you scored on: `Criterion(label, importance, weight)`. Shown as "What was scored". At most 100. Saved results keep only labels that quote the job description, with their weight. |
 | `ranking` | `"by_score"` (default) or `"as_given"` | `"by_score"`: your list must be in non-increasing score order and the framework checks it. `"as_given"`: you order them yourself (tiers, tie-breaks); the page says so. |
 | `extras` | `dict` | Ignored by the website for every engine except the built-in one. |
 
@@ -239,6 +239,11 @@ required" is part of your algorithm.
 ("Python", "5+ years of experience"); `detail` is the evidence or what is missing ("listed in skills", "not found");
 `credit` is 0.0 to 1.0 (1.0 met, in between = partly met, `None` if you do not grade); `importance` is
 `"must"`, `"nice"` or `None`, which is shown as it is: neither "required" nor "preferred", also in a saved result.
+The page writes "required" or "preferred" after your label, so leave those words out of it.
+
+**What a saved result keeps** of your answer: score, order, and for each requirement whether it was met, partly met or missing, and its importance.
+A label that doesn't quote the job description becomes "Other requirement". `detail`, `note`, `summary` and `notes` are not kept:
+such text could mention another candidate and outlive their resume.
 
 ### 3.3 Example
 
@@ -377,7 +382,8 @@ Enforced on every answer (a violation counts as a failed engine, see section 5):
 - `reasons` / `missing` are lists of `MatchReason` with a non-empty `requirement` (200 characters kept),
   `credit` of `None` or 0 to 1, and `importance` of `None`, `"must"` or `"nice"`;
 - with `ranking="by_score"`, scores never increase down the list;
-- not more results than candidates. Text is length-limited and control characters are removed; the page
+- not more results than candidates, and at most 100 `criteria`. Longer text is cut (`detail` 500 characters, `note`, `summary`
+  and each of the `notes` 300, labels 200, `method` 60) and control characters are removed; the page
   HTML-escapes everything you return, so send plain text.
 
 Required of you:
@@ -411,7 +417,8 @@ prints it, the website never shows or logs it, because no check can prove that s
 includes `EngineOutputError`, your own subclasses, and errors raised by your constructor, factory or result objects. An
 unknown code becomes `engine_failed`. Still keep candidate text and secrets out of messages.
 **Any other exception** (a bug, `KeyError`, ...) becomes `engine_failed`; its text is never
-displayed or logged (only its class name is, see section 6.3). The framework itself may also report `invalid_output` (your answer failed validation), `ai_disabled`,
+displayed or logged (only its class name is, see section 6.3). The framework itself may also report `invalid_output` (your answer failed validation; the page then
+gives the framework's own reason, such as "score 150.0 is outside 0 to 100"), `ai_disabled`,
 `not_configured`, `timeout` and `busy`. **Engine failures do not produce an HTTP 500**: a class or factory that raises,
 a property that raises when read, an unreadable or wrongly typed response, `SystemExit` inside `match()`, an out-of-range
 or overflowing number: all become one of these codes, then a fallback (or a 503 page with `...FALLBACK=none`). `SystemExit` is
