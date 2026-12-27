@@ -1,25 +1,59 @@
 /* Admin tab (people & roles). Builds on the shared classes in style.css. */
-.admin-note { max-width: 62ch; margin: .35rem 0 0; }
-.page-head + section h2, section.card h2 { margin-top: 0; }
 
-.admin-add, .admin-filter {
-  display: flex; flex-wrap: wrap; gap: .9rem 1rem; align-items: flex-end;
+/* Adding a person: the summary is also the section's heading. */
+.disclosure { margin-bottom: var(--s6); }
+.disclosure summary h2 { display: inline; margin: 0; font: inherit; color: inherit; letter-spacing: normal; }
+.admin-add { display: grid; gap: var(--s4); align-items: end; }
+.admin-add input { width: 100%; min-width: 0; }
+@media (min-width: 601px) { .admin-add { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 861px) { .admin-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto; } }
+
+.admin-filter { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+.admin-filter .field { flex: 0 1 18rem; }
+.admin-filter .field + .field { flex-basis: 10rem; }
+.admin-count { margin: var(--s3) 0; font-size: var(--text-sm); }
+@media (max-width: 600px) {
+  .admin-filter .field { flex: 1 1 100%; }
+  .admin-filter .field + .field { flex: 1 1 8rem; }
 }
-.admin-add .field { flex: 1 1 12rem; }
-.admin-add .field:nth-child(3) { flex: 0 1 10rem; }
-.admin-filter { margin-bottom: .6rem; }
-.admin-filter .field { flex: 0 1 15rem; }
-.admin-filter > div:last-child { display: flex; gap: .5rem; }
 
-.admin-name { font-weight: 700; color: var(--navy); }
-.admin-inline { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.admin-inline select { padding: .3rem .6rem; min-height: var(--control-sm); }
-.admin-last { margin-top: .35rem; background: var(--navy); color: #fff; }
+/* ---- The people list ------------------------------------------------------ */
+/* Baselines line the row up, and a row can grow downward without moving what is on its first line. */
+.admin-people th, .admin-people td { padding-inline: var(--s2); vertical-align: baseline; }
+.admin-people th:first-child, .admin-people td:first-child { padding-left: 0; }
+.admin-people th:last-child, .admin-people td:last-child { padding-right: 0; }
+.admin-name { font-weight: 600; color: var(--navy); overflow-wrap: anywhere; }
+.admin-email { overflow-wrap: anywhere; }
+.admin-added { white-space: nowrap; }
+.admin-inline { display: flex; gap: var(--s1); align-items: center; }
+.admin-inline select { min-height: var(--control-sm); padding: var(--s1) var(--s2); }
 
-/* In-page "are you sure?" step for removing someone (no JS dialogs). */
-.admin-confirm-body { max-width: 22rem; }
+/* "Remove…" reads as a quiet danger-coloured link until pointed at or focused. */
+.admin-people summary.btn { border-color: transparent; background: transparent; padding-inline: var(--s2); margin-left: calc(-1 * var(--s2)); text-decoration: underline; }
+.admin-people summary.btn:hover, .admin-people summary.btn:focus-visible { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 
-/* The table scrolls inside its own box on narrow screens; keep it focusable and visible when focused. */
-.table-wrap:focus-visible { outline: 2px solid var(--teal-ink); outline-offset: 2px; }
-.table-wrap .admin-name { min-width: 7.5rem; }
-.table-wrap td:nth-child(2) { min-width: 13rem; overflow-wrap: anywhere; }   /* long emails wrap, names don't break mid-word */
+@media (min-width: 861px) {
+  .admin-people th:last-child, .admin-people td:last-child { width: 6.5rem; }
+  /* The confirm step keeps the column's width: it reaches left under "Added" and "Resumes", and the row grows to hold it. */
+  .admin-people .confirm-body { width: 16rem; margin-left: -10rem; }
+}
+
+/* Tablet and phone: each person is a block between hairlines. */
+@media (max-width: 860px) {
+  .admin-people, .admin-people tbody { display: block; }
+  .admin-people thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-people tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s5); padding-block: var(--s3); border-bottom: 1px solid var(--border); }
+  .admin-people td { flex: 0 0 100%; min-width: 0; padding: var(--s1) 0; border: 0; }
+  .admin-people td:nth-child(4), .admin-people td:nth-child(5) { flex: none; font-size: var(--text-sm); }
+  .admin-people td:nth-child(4)::before { content: "Added "; color: var(--muted); }
+  .admin-people td:nth-child(5)::before { content: "Resumes "; color: var(--muted); }
+  .admin-people .confirm-body { max-width: 22rem; }
+  .table-wrap { overflow: visible; }   /* nothing to scroll, and the quiet button may reach into the gutter */
+}
+/* With room for it, what can be changed stands beside who it is. */
+@media (min-width: 601px) and (max-width: 860px) {
+  .admin-people tr { display: grid; grid-template-columns: auto minmax(0, 1fr) 17rem; }
+  .admin-people td:nth-child(-n+2) { grid-column: 1 / 3; }
+  .admin-people td:nth-child(3) { grid-area: 1 / 3 / 3; }
+  .admin-people td:last-child { grid-area: 3 / 3; }
+}

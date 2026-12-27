@@ -8,21 +8,20 @@
 {% set keep = {} %}
 {% if role_filter %}{% set _ = keep.update(role=role_filter) %}{% endif %}
 {% if q %}{% set _ = keep.update(q=q) %}{% endif %}
-<div class="stack">
-  <div class="page-head">
-    <div>
+<div class="page-head">
+  <div>
     <span class="eyebrow">Admin</span>
     <h1>People &amp; roles</h1>
-    <p class="muted admin-note">
-      The roles set here are what real sign-in will use once it is added.
-      For now, the "Viewing as" switcher in the header is a preview only and
-      does not check who you are.
+    <p class="muted">
+      Real sign-in will use these roles once it is added. The "Viewing as"
+      switcher is only a preview and doesn't check who you are.
     </p>
-    </div>
   </div>
+</div>
 
-  <section class="card card-tint" aria-labelledby="add-heading">
-    <h2 id="add-heading">Add a person</h2>
+<details class="disclosure" {% if adding %}open{% endif %}>
+  <summary><h2 id="add-heading">Add a person</h2></summary>
+  <div class="disclosure-body">
     <form class="admin-add" method="post" action="{{ url_for('admin.add_person', **keep) }}">{{ csrf_field() }}
       <div class="field">
         <label for="add-name">Name</label>
@@ -40,88 +39,89 @@
           {% endfor %}
         </select>
       </div>
-      <div><button class="btn" type="submit">Add person</button></div>
+      <button class="btn" type="submit">Add person</button>
     </form>
-  </section>
+  </div>
+</details>
 
-  <section aria-labelledby="people-heading">
-    <h2 id="people-heading">People</h2>
-    <form class="admin-filter" method="get" action="{{ url_for('admin.index') }}">
-      <div class="field">
-        <label for="filter-q">Name or email</label>
-        <input id="filter-q" type="search" name="q" value="{{ q }}">
-      </div>
-      <div class="field">
-        <label for="filter-role">Role</label>
-        <select id="filter-role" name="role">
-          <option value="">All roles</option>
-          {% for r in roles %}
-          <option value="{{ r }}" {% if r == role_filter %}selected{% endif %}>{{ r|capitalize }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div>
-        <button class="btn btn-secondary" type="submit">Filter</button>
-        {% if q or role_filter %}<a class="btn btn-secondary" href="{{ url_for('admin.index') }}">Clear</a>{% endif %}
-      </div>
-    </form>
-    <p class="muted">Showing {{ people|length }} of {{ total }} {{ "person" if total == 1 else "people" }}.</p>
-
-    {% if people %}
-    <div class="table-wrap" role="region" tabindex="0" aria-label="People and roles table. Scrolls sideways on narrow screens.">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Added</th><th scope="col">Resumes</th><th scope="col">Remove</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for p in people %}
-          {% set is_last_admin = p.role.value == "admin" and admin_count <= 1 %}
-          <tr>
-            <td class="admin-name">{{ p.name }}</td>
-            <td>{{ p.email }}</td>
-            <td>
-              <form class="admin-inline" method="post" action="{{ url_for('admin.set_role', person_id=p.id, **keep) }}">{{ csrf_field() }}
-                <label class="visually-hidden" for="role-{{ p.id }}">Role for {{ p.name }}</label>
-                <select id="role-{{ p.id }}" name="role">
-                  {% for r in roles %}
-                  <option value="{{ r }}" {% if r == p.role.value %}selected{% endif %}>{{ r|capitalize }}</option>
-                  {% endfor %}
-                </select>
-                <button class="btn btn-small btn-secondary" type="submit">Save<span class="visually-hidden"> the role of {{ p.name }}</span></button>
-              </form>
-              {% if is_last_admin %}<span class="badge admin-last">Last admin</span>{% endif %}
-            </td>
-            <td>{{ p.created_at[:10] }}</td>
-            <td>{{ resume_counts.get(p.id, 0) }}</td>
-            <td>
-              {% if is_last_admin %}
-                <span class="muted">Can't remove the last admin</span>
-              {% else %}
-              <details class="confirm admin-confirm">
-                <summary class="btn btn-small btn-danger">Remove…<span class="visually-hidden"> {{ p.name }}</span></summary>
-                <div class="confirm-body admin-confirm-body">
-                  <p>Remove <strong>{{ p.name }}</strong>?
-                    {% set n = resume_counts.get(p.id, 0) %}
-                    {% if n %}Their {{ n }} resume{{ "" if n == 1 else "s" }} will stay in the library, just no longer linked to them.
-                    {% else %}Any resumes they uploaded stay in the library.{% endif %}
-                  </p>
-                  <form method="post" action="{{ url_for('admin.remove_person', person_id=p.id, **keep) }}">{{ csrf_field() }}
-                    <button class="btn btn-small btn-danger" type="submit">Yes, remove</button>
-                  </form>
-                </div>
-              </details>
-              {% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+<section aria-labelledby="people-heading">
+  <h2 id="people-heading" class="visually-hidden">People</h2>
+  <form class="admin-filter" method="get" action="{{ url_for('admin.index') }}">
+    <div class="field">
+      <label for="filter-q">Name or email</label>
+      <input id="filter-q" type="search" name="q" value="{{ q }}">
     </div>
-    {% else %}
-    <p class="muted">No people match this filter.</p>
-    {% endif %}
-  </section>
-</div>
+    <div class="field">
+      <label for="filter-role">Role</label>
+      <select id="filter-role" name="role">
+        <option value="">All roles</option>
+        {% for r in roles %}
+        <option value="{{ r }}" {% if r == role_filter %}selected{% endif %}>{{ r|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-secondary" type="submit">Filter</button>
+    {% if q or role_filter %}<a class="btn btn-secondary" href="{{ url_for('admin.index') }}">Clear</a>{% endif %}
+  </form>
+  <p class="muted admin-count">Showing {{ people|length }} of {{ total }} {{ "person" if total == 1 else "people" }}.</p>
+
+  {% if people %}
+  <div class="table-wrap">
+    <table class="admin-people">
+      <thead>
+        <tr>
+          <th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Added</th><th scope="col">Resumes</th><th scope="col">Remove</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in people %}
+        {% set is_last_admin = p.role.value == "admin" and admin_count <= 1 %}
+        <tr>
+          <td class="admin-name">{{ p.name }}</td>
+          <td class="admin-email">{{ p.email }}</td>
+          <td>
+            <form class="admin-inline" method="post" action="{{ url_for('admin.set_role', person_id=p.id, **keep) }}">{{ csrf_field() }}
+              <label class="visually-hidden" for="role-{{ p.id }}">Role for {{ p.name }}</label>
+              <select id="role-{{ p.id }}" name="role">
+                {% for r in roles %}
+                <option value="{{ r }}" {% if r == p.role.value %}selected{% endif %}>{{ r|capitalize }}</option>
+                {% endfor %}
+              </select>
+              <button class="btn btn-small btn-secondary" type="submit">Save<span class="visually-hidden"> the role of {{ p.name }}</span></button>
+            </form>
+            {% if is_last_admin %}<span class="hint muted">Last admin</span>{% endif %}
+          </td>
+          <td class="admin-added">{{ p.created_at[:10] }}</td>
+          <td>{{ resume_counts.get(p.id, 0) }}</td>
+          <td>
+            {% if is_last_admin %}
+              <span class="hint muted">Can't remove the last admin</span>
+            {% else %}
+            <details class="confirm">
+              <summary class="btn btn-small btn-danger">Remove…<span class="visually-hidden"> {{ p.name }}</span></summary>
+              <div class="confirm-body">
+                <p>Remove <strong>{{ p.name }}</strong>?
+                  {% set n = resume_counts.get(p.id, 0) %}
+                  {% if n %}Their {{ n }} resume{{ "" if n == 1 else "s" }} will stay in the library, just no longer linked to them.
+                  {% else %}Any resumes they uploaded stay in the library.{% endif %}
+                </p>
+                <form method="post" action="{{ url_for('admin.remove_person', person_id=p.id, **keep) }}">{{ csrf_field() }}
+                  <button class="btn btn-small btn-danger" type="submit">Yes, remove</button>
+                </form>
+              </div>
+            </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <p>No people match this filter.</p>
+    <p><a href="{{ url_for('admin.index') }}">Show everyone</a></p>
+  </div>
+  {% endif %}
+</section>
 {% endblock %}
