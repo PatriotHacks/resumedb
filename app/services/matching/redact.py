@@ -21,8 +21,8 @@ from app.data.models import Resume
 
 from .contacts import contact_values, header_names, phone_pattern
 from .line_breaks import split_details
-from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, has_named_person, phone_exempt, postal_exempt,
-                        redact_named_people, shadow, simple_letters, skill_exempt, value_pattern)
+from .sensitive import (EXTRA_DETECTORS, FIRST_DETECTORS, drop_invisible, glued_name, has_named_person, lost_break,
+                        phone_exempt, postal_exempt, redact_named_people, shadow, simple_letters, skill_exempt, value_pattern)
 from .text import find_any, skill_aliases
 
 REDACTED = "[redacted]"
@@ -102,7 +102,9 @@ def _redact_literal(text: str, value: str, values: List[str]) -> str:
     skill = skill_exempt(value, values, text)
     # Right after a marker it is the rest of a longer name.
     exempt = skill and (lambda m: skill(m) and not m.string.endswith(REDACTED + " ", 0, m.start()))
-    return _replace(re.compile(value_pattern(value)), exempt, text, simple_letters)
+    text = _replace(re.compile(value_pattern(value)), exempt, text, simple_letters)
+    glued = glued_name(value)
+    return _replace(glued, lambda m: not lost_break(text, m), text, simple_letters) if glued else text
 
 
 def _replace(rx, exempt, text: str, view=shadow) -> str:
@@ -300,8 +302,9 @@ def privacy_findings(text: str, identities: Optional[List[str]] = None, job: boo
         found.append("named person")
     simple = simple_letters(text)
     for value in identities or []:
-        exempt = skill_exempt(value, identities, text)
-        if any(not (exempt and exempt(m)) for m in re.finditer(value_pattern(value), simple)):
+        exempt, glued = skill_exempt(value, identities, text), glued_name(value)
+        if (any(not (exempt and exempt(m)) for m in re.finditer(value_pattern(value), simple))
+                or glued and any(lost_break(text, m) for m in glued.finditer(simple))):
             found.append("name or contact value")
             break
     return list(dict.fromkeys(found + [label for label, *_ in split_details(text, _detectors(job), identities)]))

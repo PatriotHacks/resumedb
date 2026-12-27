@@ -18,10 +18,10 @@ from .redact import CandidateProfile
 from .requirements import DEV_ROLE_WORDS, Requirement, skill_spec
 from .titles import role_fit
 from .skills import IMPLIES
-from ..negation import first_affirmed
+from ..negation import first_affirmed, is_negated
 from ..resume_fields import resume_sections, years_text
 from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
-                   cert_aliases, education_level, find_affirmed, only_negated, skill_aliases, snippet,
+                   cert_aliases, education_level, find_affirmed, find_any, only_negated, skill_aliases, snippet,
                    term_pattern, to_number)
 
 # A requirement counts as "met" (✓) at or above this credit; below it but
@@ -136,7 +136,34 @@ def _join(names: List[str]) -> str:
 _AWS_CERTIFICATES = ["AWS " + name for name in ("Solutions Architect", "Developer", "SysOps Administrator", "DevOps Engineer", "Cloud Practitioner")]
 
 
-_NOT_YET = re.compile(r"\b(?:studying|pursuing|preparing|planned|expected|in progress)\b", re.I)
+# A certification the resume says is not held: still being studied for or booked, or run out. The words count right before
+# the name ("Studying for the …") or at the end of its item ("… exam scheduled", "… (expired 2021)"), not anywhere on the
+# line: "Planned and ran a migration as an AWS Certified engineer" says nothing about the certificate.
+# shortcut: a status on another line, and a past "valid until" date, are not read.
+_UNHELD = r"(?:expired|lapsed|scheduled|booked|pending|planned|expected|in\s+progress|under\s*way|preparing|studying|pursuing)"
+_UNHELD_BEFORE = re.compile(rf"\b(?:{_UNHELD}|working\s+(?:towards?|on))(?:\s*:|\s+(?:for|to\s+(?:take|sit|earn|obtain)))?"
+                            r"(?:\s+(?:the|my|an?))?\s*$", re.I)
+_UNHELD_AFTER = re.compile(rf"(?:\b{_UNHELD}|\bnot\s+yet(?:\s+\w+)?)(?:\s+(?:for|on|in|by))?(?:\s+[a-z]{{3,9}}\.?)?"
+                           r"(?:\s*\d{1,2}[/.-])?(?:\s*(?:19|20)\d{2})?[\s).\]]*$", re.I)
+_RENEWED = re.compile(r"\b(?:renewed|re-?certified)\b", re.I)
+# Where one item of a line ends. A comma before a date or a status goes on about the same certificate.
+_ITEM_END = re.compile(rf"[;|•·]|\.(?=\s)|,(?!\s*\(?\s*(?:\d|(?:issued|earned|awarded|obtained|valid|exam|{_UNHELD}|not\s+yet)\b))", re.I)
+
+
+def _unheld(text: str, m: "re.Match") -> bool:
+    """Does the resume say, beside this mention, that the certificate is not held?"""
+    start, end = text.rfind("\n", 0, m.start()) + 1, text.find("\n", m.end())
+    end = len(text) if end < 0 else end
+    before = _ITEM_END.split(text[max(start, m.start() - 80):m.start()])[-1]
+    after = _ITEM_END.split(text[m.end():min(end, m.end() + 120)])[0]
+    return (bool(_UNHELD_BEFORE.search(before) or _UNHELD_AFTER.search(after))
+            and not _RENEWED.search(text, start, min(end, m.end() + 120)))
+
+
+def _held(text: str, aliases: List[str]) -> Optional["re.Match"]:
+    """First mention of the certificate that is neither negated nor said to be not held, or None."""
+    return next((m for alias in aliases for m in term_pattern(alias).finditer(text)
+                 if not is_negated(text, m.start(), m.end()) and not _unheld(text, m)), None)
 
 
 def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -> Tuple[float, str]:
@@ -168,13 +195,15 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
 
     if req.kind == "certification":
         aliases = cert_aliases(req.value)
-        m = find_affirmed(profile.text, aliases)          # "No AWS certification" earns nothing
+        m = _held(profile.text, aliases)                  # "No AWS certification" and "… (expired)" earn nothing
         if not m:
-            if not only_negated(profile.text, aliases) and find_affirmed(" ; ".join(profile.skills), aliases):
+            # A tag counts only if the text says nothing at all about the certificate.
+            bare = _AWS_CERTIFICATES if req.value == "AWS Certified" else []
+            if not find_any(profile.text, aliases + bare) and find_affirmed(" ; ".join(profile.skills), aliases):
                 return 1.0, "listed in skills"
-            listed = "\n".join(line for kind, _, body in resume_sections(profile.text) if kind == "credentials"
-                               for line in body if not _NOT_YET.search(line))
-            m = req.value == "AWS Certified" and find_affirmed(listed, _AWS_CERTIFICATES)
+            listed = "\n".join(line for kind, heading, body in resume_sections(profile.text)
+                               if kind == "credentials" and not _UNHELD_AFTER.search(heading) for line in body)
+            m = _held(listed, bare)
             return (1.0, f"“{snippet(listed, m)}”") if m else (0.0, "not found in resume")
         return 1.0, f"“{snippet(profile.text, m)}”"
 

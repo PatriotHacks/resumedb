@@ -294,7 +294,7 @@ def _versions(shown: List[Resume]) -> Dict[str, Tuple[int, int]]:
     found = {}
     for r in shown:
         same = [o.id for o in named if o.id == r.id or is_version_of(r, o)]
-        if len(same) > 1:
+        if len(same) > 1 and r.id in same:                  # not if it was deleted since the page read it
             found[r.id] = same.index(r.id) + 1, len(same)
     return found
 

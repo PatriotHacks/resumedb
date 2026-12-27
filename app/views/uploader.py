@@ -26,7 +26,7 @@ from app.data.models import Resume, Role, StoredFile
 from app.services import parsing
 from app.services.document_reader import ReaderBusy, read_document
 from app.services.duplicates import is_version_of, possible_duplicates
-from app.services.matching.redact import own_skills
+from app.services.matching.redact import hide_contact_details, own_skills
 from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error, size_text
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
@@ -104,10 +104,7 @@ def index():
         if copies and not is_admin:
             raise DuplicateFile
         resume = _read_resume(form, filename, data)
-        # A headline left blank corrects nothing: what was read from the file can differ from what was typed the first time.
-        if not form["headline"] and any(is_version_of(resume, copy) for copy in copies):
-            raise DuplicateFile
-        _store_resume(store, resume, data, unique_file=not is_admin)
+        _store_resume(store, resume, data, unique_file=not is_admin, headline_typed=bool(form["headline"]))
     except DuplicateFile:                        # also when the other copy was stored since the check above
         flash(_SAME_DETAILS if is_admin else _ALREADY_STORED, "info")
         return show_form_again()[0], 409
@@ -138,6 +135,9 @@ def _read_resume(form, filename, data, max_seconds=float("inf")) -> Resume:
     limits = parsing.ParseLimits.from_config(current_app.config)
     text, fields = read_document(filename, data, replace(limits, max_seconds=min(limits.max_seconds, max_seconds)),
                                  allowed=tuple(UPLOAD_TYPES), fields_for={"headline": form["headline"], "name": form["name"]})
+    # A headline read from the file is shown in lists, so it is kept only if it holds no contact details.
+    if not form["headline"] and hide_contact_details(fields.headline) != fields.headline:
+        fields.headline = ""
     resume = Resume(
         candidate_name=form["name"],
         email=form["email"],
@@ -155,8 +155,9 @@ def _read_resume(form, filename, data, max_seconds=float("inf")) -> Resume:
     return resume
 
 
-def _store_resume(store, resume: Resume, data: bytes, unique_file: bool) -> None:
-    store.add_upload(resume, StoredFile(resume.filename, parsing.CONTENT_TYPES[resume.file_type], data), unique_file=unique_file)
+def _store_resume(store, resume: Resume, data: bytes, unique_file: bool, headline_typed: bool = True) -> None:
+    store.add_upload(resume, StoredFile(resume.filename, parsing.CONTENT_TYPES[resume.file_type], data),
+                     unique_file=unique_file, headline_typed=headline_typed)
 
 
 # ---- Several resumes at once ------------------------------------------------
@@ -246,7 +247,7 @@ def _process_file(store, form, upload, stored, stop_at):
                 return "duplicate", f"Same file as “{twin.filename}” in this batch, so it was stored only once.", None
             return "duplicate", already_stored, None
         resume = _read_resume(form, upload.filename, data, max_seconds=max(0.0, stop_at - time.monotonic()))
-        _store_resume(store, resume, data, unique_file=True)
+        _store_resume(store, resume, data, unique_file=True)       # any copy is refused, so the headline doesn't matter
         return "stored", "", resume
     except (parsing.UnsupportedFile, ReaderBusy) as exc:
         if time.monotonic() > stop_at:           # the batch ran out of time, not this file

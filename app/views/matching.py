@@ -18,7 +18,7 @@ from app.auth import context, current_author, require_role
 from app.data import EditedMeanwhile, FeedbackChanged, NotFound, ResultDeleted, get_store
 from app.data.models import ASSESSMENTS, Role, SavedCandidate, SavedJob, SavedMatch
 from app.services.matching import EngineFailure, keep_erasable, match_job, normalise_job_text, sanitise_job_text
-from app.validation import MAX_COMPARE, MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, filename_error, job_title_error
+from app.validation import MAX_COMPARE, MAX_JOB_CHARS, MAX_JOB_TITLE, clamp_query, clean_label, clean_note, filename_error, job_title_error, size_text
 from app.services.document_reader import ReaderFailed, read_document
 from app.services.parsing import ParseLimits, UnsupportedFile
 
@@ -128,7 +128,9 @@ def index():
             recent_jobs = get_store().job_page("", 1, RECENT_JOBS)[0]
         except Exception as exc:                      # only a shortcut: without it the page still keeps the pasted text
             safelog.event("recent_jobs_failed", error=type(exc).__name__, at=safelog.error_at(exc))
+    limit = current_app.config["MAX_CONTENT_LENGTH"]
     return render_template("matching/index.html", title="Job match", job_text=job_text, max_compare=MAX_COMPARE,
+                           max_file_bytes=limit, max_file_size=size_text(limit),
                            recent_jobs=recent_jobs,
                            error=error, report=report, job=job, save_token=save_token), status
 

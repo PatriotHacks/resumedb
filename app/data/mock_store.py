@@ -14,7 +14,7 @@ import threading
 from dataclasses import asdict
 from typing import Dict, List, Optional, Tuple
 
-from app.services.duplicates import is_same_upload
+from app.services.duplicates import is_same_upload, is_version_of
 from app.services.letters import search_form
 from app.validation import MAX_SHORTLIST, MAX_TAGS, valid_unicode
 
@@ -247,10 +247,13 @@ class MockStore(DataStore):
         with self._lock:
             return self._save_resume(self._read(), resume, file)
 
-    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False,
+                   headline_typed: bool = True) -> Resume:
         with self._lock:
             copies = self.resumes_with_file(hashlib.sha256(file.data).hexdigest())
-            if copies and (unique_file or any(is_same_upload(resume, c) for c in copies)):
+            # A headline left blank corrects nothing: what was read from the file can differ from what was typed before.
+            same = is_same_upload if headline_typed else is_version_of
+            if copies and (unique_file or any(same(resume, c) for c in copies)):
                 raise DuplicateFile("this file is already stored")
             db = self._read()
             person = self.find_person_by_email(resume.email)

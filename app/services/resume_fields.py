@@ -272,8 +272,9 @@ _YEAR = r"(?:19|20)\d{2}"
 _MONTH = r"(?:[A-Za-z]{3,9}\.?\s+|\d{1,2}/)?"
 # "2018 - present", "Jan 2015 – Mar 2019", "2012 to 2016"
 # Before the first year only a real month is taken, or "Officer 2018 - 2022" would lose the end of its title.
-_MONTH_NAME = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
-               r"nov(?:ember)?|dec(?:ember)?|spring|summer|fall|autumn|winter)\.?")
+_CALENDAR_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
+                   r"nov(?:ember)?|dec(?:ember)?)")
+_MONTH_NAME = rf"(?:{_CALENDAR_MONTH}|spring|summer|fall|autumn|winter)\.?"
 _FIRST_MONTH = rf"(?:\b{_MONTH_NAME}\s+|\b\d{{1,2}}/)?"
 _RANGE_RE = re.compile(
     rf"{_FIRST_MONTH}({_YEAR})\s*(?:-|–|—|to)\s*{_MONTH}({_YEAR}|present|current|now|today)\b",
@@ -638,13 +639,14 @@ class _Period(NamedTuple):
     exact: bool                                                 # are both months known?
 
 
-_MONTH_NUMBER = re.compile(r"\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(\d{1,2})/)", re.I)
+# The whole word: "Decoy 2020" names no month.
+_MONTH_NUMBER = re.compile(rf"\b(?:({_CALENDAR_MONTH})(?![a-z])|(\d{{1,2}})/)", re.I)
 
 
 def _month(text: str) -> int:
     """1 to 12, or 0 if the text names no month."""
     m = _MONTH_NUMBER.search(text)
-    number = 0 if not m else int(m[2]) if m[2] else "janfebmaraprmayjunjulaugsepoctnovdec".index(m[1].lower()) // 3 + 1
+    number = 0 if not m else int(m[2]) if m[2] else "janfebmaraprmayjunjulaugsepoctnovdec".index(m[1][:3].lower()) // 3 + 1
     return number if number <= 12 else 0
 
 
@@ -824,6 +826,11 @@ def find_years_experience(text: str, current_year: Optional[int] = None) -> Opti
 _SKIP_LINE = re.compile(r"@|https?://|www\.|resume|curriculum vitae|\d{3}", re.IGNORECASE)
 
 
+def _fits_headline(line: str) -> bool:
+    """Short, and without what a contact line or a document title has. A guessed headline is shown in lists."""
+    return not _SKIP_LINE.search(line) and len(line) <= 60 and len(line.split()) <= 8
+
+
 def find_headline(text: str, name: str = "") -> str:
     """First short line near the top that looks like a job title, else the title of the first position under "Experience",
     which is usually the current one; or ""."""
@@ -832,7 +839,7 @@ def find_headline(text: str, name: str = "") -> str:
     for line in lines:
         if name and line.lower() == name.strip().lower():
             continue
-        if _SKIP_LINE.search(line) or len(line) > 60 or len(line.split()) > 8 or section_of(line):
+        if not _fits_headline(line) or section_of(line):
             continue
         if _TITLE_WORDS.search(line):
             return line
@@ -840,7 +847,7 @@ def find_headline(text: str, name: str = "") -> str:
     if _status(first) == "unpaid":
         return ""
     parts = (part.strip() for part in re.split(r"[|·•,()]|\s[-–—]\s", _RANGE_RE.sub(",", first)))
-    return next((part for part in parts if len(part) <= 60 and _names_job(part, first)), "")
+    return next((part for part in parts if _fits_headline(part) and _names_job(part, first)), "")
 
 
 # ---------------------------------------------------------------------------

@@ -21,7 +21,8 @@
   <div class="field">
     <label for="job_file">Or upload a file <span class="muted">(PDF, Word .docx or .txt)</span></label>
     <div class="dropzone" data-dropzone>
-      <input type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt" aria-describedby="file-hint job-chosen">
+      <input type="file" id="job_file" name="job_file" accept=".pdf,.docx,.txt" aria-describedby="file-hint job-chosen"
+             data-max-file-bytes="{{ max_file_bytes }}" data-max-file-size="{{ max_file_size }}">
       <div class="dropzone-body" aria-hidden="true">
         <p class="dropzone-title">Drag and drop the job description here</p>
         <p class="dropzone-sub">or <span class="dropzone-browse">browse your files</span></p>
@@ -108,6 +109,7 @@
     {% if report.matches|length > 1 %}<a href="{{ url_for('recruiter.compare', compare=report.matches[:max_compare]|map(attribute='resume_id')|list) }}" target="_blank" rel="noopener">Compare {{ "both" if report.matches|length == 2 else "the first " ~ [report.matches|length, max_compare]|min }} side by side<span class="visually-hidden"> (new tab)</span></a>{% endif %}
   </div>
   {% if report.ranking_note %}<p class="muted">{{ report.ranking_note }}</p>{% endif %}
+  {% if report.tied_beyond %}<p class="muted">{{ report.tied_beyond }} more candidate{{ " has" if report.tied_beyond == 1 else "s have" }} the same score as the last one shown. The list stops at {{ report.matches|length }}, so which of them appear is not a judgement between them.</p>{% endif %}
   {% if report.matches %}
   {% for tier in tiers %}
   {% if tiers|length > 1 %}
@@ -122,7 +124,6 @@
     {% endfor %}
   </ol>
   {% endfor %}
-  {% if report.tied_beyond %}<p class="muted">{{ report.tied_beyond }} more candidate{{ " has" if report.tied_beyond == 1 else "s have" }} the same score as the last one shown. The list stops at {{ report.matches|length }}, so which of them appear is not a judgement between them.</p>{% endif %}
   {% elif report.separate and not report.engine_notes %}
   <p class="empty">No candidates sent to matching meet any of these requirements. See the resumes held back below.</p>
   {% elif not report.candidates_considered %}

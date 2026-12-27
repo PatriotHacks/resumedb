@@ -104,7 +104,8 @@ class SupabaseStore(DataStore):
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
         raise NotImplementedError(_MSG)
 
-    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False,
+                   headline_typed: bool = True) -> Resume:
         raise NotImplementedError(_MSG)
 
     def file_hash(self, resume_id: str) -> str:

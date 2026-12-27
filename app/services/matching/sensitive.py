@@ -74,6 +74,22 @@ def value_pattern(value: str) -> str:
     return "|".join(forms)
 
 
+def glued_name(value: str) -> Optional["re.Pattern"]:
+    """A name of two words or more with whatever follows, as a file that lost a line break gives it: "Bo LinEngineer". For
+    names of any length, also those too short for value_pattern() to find joined; lost_break() says which matches are meant.
+    Search in simple_letters(text)."""
+    words = [simple_letters(w) for w in drop_invisible(value).split()]
+    if len(words) < 2 or len(words[-1]) < 2 or not all(w[0].isalpha() for w in words):
+        return None
+    return re.compile(r"(?<![^\W\d_])" + r"[\W_]{1,10}".join(map(re.escape, words)))
+
+
+def lost_break(text: str, match: "re.Match") -> bool:
+    """Does a capitalised word of `text` begin where the match ends? "Bo LinEngineer", not "Bo Linux"."""
+    after = text[match.end():match.end() + 2]
+    return len(after) == 2 and after[0].isupper() and after[1].islower()
+
+
 # ---- email written to dodge scrapers -----------------------------------------------------------------
 _AT = r"\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\}|<\s*at\s*>)\s*"
 _DOT = r"(?:\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\}|<\s*dot\s*>)\s*|\s+dot\s+|\.)"
