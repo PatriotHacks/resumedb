@@ -29,9 +29,6 @@
 .rec-empty { text-align: center; }
 .rec-empty p { margin: .25rem 0; }
 
-.empty { padding-block: var(--s5); border-top: 1px solid var(--border); }
-.empty p { margin: 0 0 var(--s2); max-width: 65ch; }
-
 /* ---- Candidate profile ----------------------------------------------------
    Who it is, what they bring in the resume's own words, then the resume. Contact, tags and lists stand at the side,
    and on wide screens the notes too, beside the resume they are about. */
@@ -45,7 +42,7 @@
 .profile > * { min-width: 0; }
 .profile h2 { margin-top: 0; }
 .profile-side { display: grid; gap: var(--s5); align-content: start; }
-.profile-side > section + section, .side > section + section { padding-top: var(--s5); border-top: 1px solid var(--border); }
+.profile-side > section + section { padding-top: var(--s5); border-top: 1px solid var(--border); }
 .profile-resume, .profile-notes, .profile-end { padding-top: var(--s5); border-top: 1px solid var(--navy); }
 @media (min-width: 900px) {
   .profile { grid-template-columns: minmax(0, 1fr) 17rem; grid-template-areas: "summary side" "resume resume" "notes notes" "end end"; }
@@ -59,34 +56,6 @@
   .profile { grid-template-columns: minmax(0, 1fr) 18rem; grid-template-areas: "summary side" "resume notes" "end end"; }
 }
 .rec-delete .confirm-body { max-width: 26rem; }
-
-/* A fact on each line: its name at the left, what the resume says beside it. */
-.facts, .contact-facts { margin: 0; }
-.facts > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--s1) var(--s5); padding-block: var(--s4); border-top: 1px solid var(--border); }
-.facts > div:last-child { border-bottom: 1px solid var(--border); }
-.facts dt, .contact-facts dt { font-size: var(--text-sm); font-weight: 600; color: var(--navy); }
-.facts dd, .contact-facts dd { margin: 0; overflow-wrap: anywhere; }
-.facts dd > .hint { display: block; margin-top: var(--s2); }
-.facts-figure { display: block; margin-bottom: var(--s2); font-size: var(--text-xl); font-weight: 600; line-height: 1.2; color: var(--navy); font-variant-numeric: tabular-nums; }
-.facts-list, .plain-list, .side-links { list-style: none; margin: 0; padding: 0; }
-.facts-list li { max-width: 65ch; }
-.facts-list li + li { margin-top: var(--s1); }
-.facts + .hint { max-width: 65ch; margin: var(--s3) 0 0; }
-.contact-facts > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 var(--s3); padding-block: var(--s1); font-size: var(--text-sm); }
-@media (max-width: 600px) { .facts > div { grid-template-columns: minmax(0, 1fr); padding-block: var(--s3); } }
-
-/* Two columns: the task, and what helps with it. One below the other when narrow, in the same order. */
-.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6) var(--s7); }
-.split > * { min-width: 0; }
-.split h2 { margin-top: 0; }
-.side { display: grid; gap: var(--s5); align-content: start; font-size: var(--text-sm); }
-.side p { margin: 0 0 var(--s2); }
-.side ul { overflow-wrap: anywhere; }
-.plain-list li { padding-block: var(--s1); }
-.side-links { margin-bottom: var(--s2); }
-.side-links a { display: flex; align-items: center; min-height: var(--control-sm); }
-.side-links a[aria-current] { font-weight: 600; color: var(--navy); }
-@media (min-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr) 18rem; } }
 
 /* ---- Resume: Document / Text tabs ----------------------------------------
    The text is set for reading: the page's own type, a short line, the resume's headings as headings. Line breaks and

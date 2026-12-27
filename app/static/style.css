@@ -101,26 +101,18 @@ main:focus { outline: none; }
   background: linear-gradient(135deg, var(--teal-light), var(--teal) 55%, var(--navy));
   color: #fff; font-weight: 700; font-size: 1rem; line-height: 1;
 }
-.brand { display: flex; gap: var(--s3); align-items: center; font-weight: 600; color: var(--navy); text-decoration: none; }
-.brand-sub { color: var(--muted); font-weight: 400; }
+.brand { display: flex; align-items: center; gap: var(--s3); color: var(--navy); text-decoration: none; }
+.brand-text { font-weight: 600; line-height: 1.3; }
+.brand-text small { display: block; font-weight: 400; font-size: var(--text-xs); }
 
 /* ---- Layout --------------------------------------------------------------- */
 .shell { min-height: 100vh; display: flex; flex-direction: column; margin-left: var(--sidebar-w); padding-bottom: var(--tabbar-h); }
-.topbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5);
-  min-height: 4rem; padding: var(--s2) max(var(--gutter), (100% - var(--page)) / 2); border-bottom: 1px solid var(--border);
-}
-.preview-note { display: flex; flex: 1 1 12rem; align-items: center; gap: var(--s2); margin: 0; line-height: 1.4; font-size: var(--text-xs); color: var(--muted); }
-.preview-note .icon { color: var(--teal); flex: none; }
-.role-switcher { display: flex; align-items: center; gap: var(--s2); margin: 0 0 0 auto; font-size: var(--text-xs); }
-.role-switcher label { font-size: inherit; }
-.role-switcher select { min-height: var(--control-sm); padding: var(--s1) var(--s2); font-size: var(--text-sm); }
-
 .container { width: 100%; max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: var(--s6) var(--gutter) var(--s8); flex: 1; }
 
 /* ---- Navigation -----------------------------------------------------------
-   One list, always visible and always labelled. The width of the window decides its place:
-   a column with words (wide), a narrow column with small words (tablet), a bar at the bottom (phone). */
+   One header for every role: brand, pages, preview notice. The pages are always visible and always labelled. The width of
+   the window decides the place: a column with words (wide), a narrow column with small words (tablet), and on phones
+   brand and notice at the top of the page with the pages in a bar at the bottom. */
 .nav-list { list-style: none; margin: 0; padding: 0; }
 .nav-item {
   position: relative; display: flex; align-items: center; color: var(--on-navy); text-decoration: none;
@@ -132,53 +124,64 @@ main:focus { outline: none; }
 .nav-item:hover .icon, .nav-item[aria-current] .icon { color: #fff; }
 /* A bar at the edge marks the current page, so that it doesn't depend on colour. */
 .nav-item[aria-current]::after { content: ""; position: absolute; background: #fff; }
-.sidebar :focus-visible { outline-color: #fff; outline-offset: -4px; }
+.nav-item:focus-visible { outline-color: #fff; outline-offset: -4px; }
 
-.sidebar { position: fixed; z-index: 30; background: var(--navy); color: var(--on-navy); }
-.sidebar-brand { display: flex; align-items: center; color: #fff; text-decoration: none; }
-.sidebar-brand:hover { color: #fff; }
-.brand-text { font-weight: 600; line-height: 1.3; }
-.brand-text small { display: block; font-weight: 400; color: var(--on-navy); font-size: var(--text-xs); }
+.preview-note { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; font-size: var(--text-xs); line-height: 1.4; }
+.preview-note .icon { flex: none; margin-top: 1px; }
+.role-switcher { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.role-switcher label { font-size: var(--text-xs); }
+.role-switcher select { min-height: var(--control-sm); padding: var(--s1) var(--s2); font-size: var(--text-sm); }
 
 @media (min-width: 601px) {
-  .layout-app { --sidebar-w: 88px; }
-  .layout-app .topbar .brand, .layout-app .topbar:not(:has(.role-switcher)) { display: none; }
-  .sidebar { inset: 0 auto 0 0; width: var(--sidebar-w); overflow-y: auto; padding-bottom: var(--s4); }
-  .sidebar-brand { justify-content: center; height: 4rem; margin-bottom: var(--s5); }
+  body { --sidebar-w: 88px; }
+  .sidebar {
+    position: fixed; z-index: 30; inset: 0 auto 0 0; width: var(--sidebar-w); overflow-y: auto;
+    display: flex; flex-direction: column; background: var(--navy); color: var(--on-navy);
+  }
+  .sidebar .brand { flex: none; justify-content: center; height: 4rem; margin-bottom: var(--s5); color: #fff; }
+  .sidebar .brand small, .sidebar label { color: var(--on-navy); }
+  .sidebar .brand:focus-visible { outline-color: #fff; outline-offset: -4px; }
+  .sidebar select:focus-visible, .sidebar button:focus-visible { outline-color: #fff; outline-offset: 2px; }
   .nav-item { flex-direction: column; justify-content: center; gap: var(--s1); min-height: 60px; font-size: .75rem; line-height: 1.2; }
   .nav-item[aria-current]::after { inset: 0 auto 0 0; width: 3px; }
-  .nav-admin-first { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid rgba(130, 172, 182, .35); }
+  .nav-admin-first, .preview { border-top: 1px solid rgba(130, 172, 182, .35); }
+  .nav-admin-first { margin-top: var(--s4); padding-top: var(--s4); }
+  .preview { display: grid; gap: var(--s3); margin-top: auto; padding: var(--s4) var(--s2); }
+  .preview-note .icon { color: var(--teal-light); }
+  .role-switcher { flex-direction: column; align-items: stretch; gap: var(--s1); }
+  .role-switcher select { width: 100%; }
 }
-/* Only the mark fits; the words stay for screen readers. */
-@media (min-width: 601px) and (max-width: 1199px) { .brand-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* What doesn't fit stays for screen readers. */
+@media (max-width: 1199px) { .preview-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 360px) { .role-switcher label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (min-width: 601px) and (max-width: 1199px) {
+  .brand-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .preview-note { flex-direction: column; font-size: .75rem; }
+  .role-switcher select { padding-inline: var(--s1) 0; font-size: .75rem; }
+}
 @media (min-width: 1200px) {
-  .layout-app { --sidebar-w: 232px; }
-  .sidebar-brand { justify-content: flex-start; gap: var(--s3); padding-inline: var(--s5); }
+  body { --sidebar-w: 232px; }
+  .sidebar .brand { justify-content: flex-start; padding-inline: var(--s5); }
   .nav-item { flex-direction: row; justify-content: flex-start; gap: var(--s3); min-height: var(--control); padding-inline: var(--s5); font-size: var(--text-md); }
+  .preview { margin-inline: var(--s5); padding-inline: 0; padding-bottom: var(--s5); }
 }
 @media (max-width: 600px) {
-  .layout-app { --tabbar-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
-  .sidebar { inset: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
-  .sidebar-brand { display: none; }
+  body { --tabbar-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
+  .sidebar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s3); padding: var(--s2) var(--gutter); border-bottom: 1px solid var(--border); }
+  .brand { gap: var(--s2); font-size: var(--text-sm); }
+  .brand small { display: none; }
+  .preview { display: contents; }
+  .preview-note { order: 1; flex-basis: 100%; color: var(--muted); }
+  .preview-note .icon { color: var(--teal); }
+  .nav { position: fixed; z-index: 30; inset: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--navy); }
   .nav-list { display: flex; }
   .nav-list li { flex: 1 1 0; min-width: 0; }
   .nav-item { flex-direction: column; justify-content: center; gap: 3px; height: 60px; font-size: .6875rem; line-height: 1.2; white-space: nowrap; }
   .nav-item[aria-current]::after { inset: 0 0 auto; height: 3px; }
   @media (max-width: 360px) { .nav-item { font-size: .64rem; } }     /* an admin has six */
-  .topbar { column-gap: var(--s2); }
-  .topbar .brand { gap: var(--s2); font-size: var(--text-sm); }
-  .topnav { order: 1; flex-basis: 100%; }
-  .preview-note { order: 2; flex-basis: 100%; }
-  .brand-sub { display: none; }
   .container { padding-top: var(--s5); }
-  html:has(.layout-app) { scroll-padding-bottom: 5.5rem; }     /* focus is never hidden behind the bar */
+  html { scroll-padding-bottom: 5.5rem; }     /* focus is never hidden behind the bar */
 }
-
-/* Uploaders have few pages: their links sit in the header. */
-.topnav ul { display: flex; flex-wrap: wrap; gap: 0 var(--s5); list-style: none; margin: 0; padding: 0; }
-.topnav a { display: inline-flex; align-items: center; min-height: var(--control); color: var(--navy); text-decoration: none; border-block: 2px solid transparent; }
-.topnav a:hover { border-bottom-color: var(--border); }
-.topnav a[aria-current] { font-weight: 600; border-bottom-color: var(--teal); }
 
 /* ---- Page heading --------------------------------------------------------- */
 .page-head {
@@ -270,10 +273,39 @@ tbody tr:hover { background: var(--tint-2); }
 .confirm-body { margin-top: var(--s2); padding: var(--s4); border-left: 3px solid var(--danger); background: var(--danger-soft); }
 .confirm-body p { margin: 0 0 var(--s3); }
 
-/* ---- Single-column pages (upload, errors) --------------------------------- */
-.layout-plain .flash { max-width: 40rem; margin-inline: auto; }
-.center-page { display: grid; justify-items: center; padding-block: var(--s4) var(--s6); }
-.center-card { width: 100%; max-width: 40rem; padding: clamp(1.25rem, 4vw, 2.5rem); }
+/* ---- Layout of a page ------------------------------------------------------ */
+/* A fact on each line: its name at the left, what the resume says beside it. */
+.facts, .contact-facts { margin: 0; }
+.facts > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--s1) var(--s5); padding-block: var(--s4); border-top: 1px solid var(--border); }
+.facts > div:last-child { border-bottom: 1px solid var(--border); }
+.facts dt, .contact-facts dt { font-size: var(--text-sm); font-weight: 600; color: var(--navy); }
+.facts dd, .contact-facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts dd > .hint { display: block; margin-top: var(--s2); }
+.facts-figure { display: block; margin-bottom: var(--s2); font-size: var(--text-xl); font-weight: 600; line-height: 1.2; color: var(--navy); font-variant-numeric: tabular-nums; }
+.facts-list, .plain-list, .side-links { list-style: none; margin: 0; padding: 0; }
+.facts-list li { max-width: 65ch; }
+.facts-list li + li { margin-top: var(--s1); }
+.facts + .hint { max-width: 65ch; margin: var(--s3) 0 0; }
+.contact-facts > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 var(--s3); padding-block: var(--s1); font-size: var(--text-sm); }
+@media (max-width: 600px) { .facts > div { grid-template-columns: minmax(0, 1fr); padding-block: var(--s3); } }
+
+/* Two columns: the task, and what helps with it. One below the other when narrow, in the same order. */
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6) var(--s7); }
+.split > * { min-width: 0; }
+.split h2 { margin-top: 0; }
+.side { display: grid; gap: var(--s5); align-content: start; font-size: var(--text-sm); }
+.side > section + section { padding-top: var(--s5); border-top: 1px solid var(--border); }
+.side p { margin: 0 0 var(--s2); }
+.side ul { overflow-wrap: anywhere; }
+.plain-list li { padding-block: var(--s1); }
+.side-links { margin-bottom: var(--s2); }
+.side-links a { display: flex; align-items: center; min-height: var(--control-sm); }
+.side-links a[aria-current] { font-weight: 600; color: var(--navy); }
+@media (min-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr) 18rem; } }
+
+/* Nothing there: what is missing and what to do. */
+.empty { padding-block: var(--s5); border-top: 1px solid var(--border); }
+.empty p { margin: 0 0 var(--s2); max-width: 65ch; }
 
 /* ---- Page foot: only the home pages have one ------------------------------- */
 .page-foot { background: var(--navy); color: var(--on-navy); padding: var(--s7) var(--gutter); }

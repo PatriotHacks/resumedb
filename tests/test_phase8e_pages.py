@@ -31,7 +31,7 @@ def test_a_text_over_the_form_limit_is_not_called_a_file(client):
 
 def test_the_role_page_mentions_the_switcher_only_where_there_is_one(app, client, tmp_path):
     as_role(client, "uploader")
-    assert "switcher above" in text(client.get("/recruiter/"))
+    assert '"Viewing as" switcher' in text(client.get("/recruiter/"))
     real = create_app({"TESTING": True, "SECRET_KEY": "s" * 40, "RESUMEDB_DATA_DIR": str(tmp_path / "i"), "RESUMEDB_SEED": False,
                        "RESUMEDB_IDENTITY": lambda request: {"subject": "u", "role": "uploader"}}).test_client()
     r = real.get("/recruiter/")

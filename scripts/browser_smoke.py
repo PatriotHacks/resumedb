@@ -211,7 +211,7 @@ def main():
                     for _ in range(hpg.locator("a, button, input, select").count()):
                         hpg.keyboard.press("Tab")
                         lost = hpg.evaluate("""() => { const e = document.activeElement; if (e === document.body) return "";
-                          const r = e.getBoundingClientRect(), bar = document.querySelector(".sidebar"), s = getComputedStyle(e), after = getComputedStyle(e, "::after"),
+                          const r = e.getBoundingClientRect(), bar = document.querySelector("nav[aria-label=Main]"), s = getComputedStyle(e), after = getComputedStyle(e, "::after"),
                             zone = getComputedStyle(e.parentElement), low = bar && !bar.contains(e) ? bar.getBoundingClientRect().top : innerHeight;
                           const ring = [s, after, zone].some(x => x.outlineStyle === "solid" && parseFloat(x.outlineWidth) >= 2);
                           return ring && r.top < low && r.bottom > 0 && Math.min(r.bottom, low) - Math.max(r.top, 0) > 10 ? "" : e.outerHTML.slice(0, 80); }""")

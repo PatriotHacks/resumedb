@@ -14,48 +14,41 @@
   {% block head %}{% endblock %}
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
-<body class="{{ 'layout-app' if staff else 'layout-plain' }}">
+<body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  {% if staff %}
-  {# Recruiter / admin navigation. Always visible with its words; style.css puts it at the side or, on phones, at the bottom. #}
-  <nav class="sidebar" aria-label="Main">
-    <a class="sidebar-brand" href="{{ url_for('welcome.index') }}">
+  {# One header for every role: brand, pages and the preview notice. style.css puts it at the side; on phones the brand and
+     the notice stand at the top and the pages in a bar at the bottom. #}
+  {% macro nav(url, name, label, here) %}<a class="nav-item" href="{{ url }}" title="{{ label }}" {% if here %}aria-current="page"{% endif %}>
+        {{ icon(name, 20) }}<span>{{ label }}</span></a>{% endmacro %}
+  <header class="sidebar">
+    <a class="brand" href="{{ url_for('home') }}">
       <span class="brand-mark" aria-hidden="true">S</span>
       <span class="brand-text">Salam Consulting <small>Resume DB</small></span>
     </a>
-    {% macro nav(url, name, label, here) %}<a class="nav-item" href="{{ url }}" title="{{ label }}" {% if here %}aria-current="page"{% endif %}>
-        {{ icon(name, 20) }}<span>{{ label }}</span></a>{% endmacro %}
-    <ul class="nav-list">
-      <li>{{ nav(url_for('welcome.index'), "home", "Home", ep == 'welcome.index') }}</li>
-      <li>{{ nav(url_for('recruiter.library', **nav_args), "library", "Library", ep.startswith('recruiter.') and 'shortlist' not in ep) }}</li>
-      <li>{{ nav(url_for('recruiter.shortlists', **nav_args), "list", "Shortlists", 'shortlist' in ep) }}</li>
-      <li>{{ nav(url_for('matching.index'), "match", "Job match", ep.startswith(('matching.', 'analytics.'))) }}</li>
-      {% if preview_role == "admin" %}
-      <li class="nav-admin-first">{{ nav(url_for('uploader.index'), "upload", "Upload", ep.startswith('uploader.')) }}</li>
-      <li>{{ nav(url_for('admin.index'), "admin", "Admin", ep.startswith('admin.')) }}</li>
-      {% endif %}
-    </ul>
-  </nav>
-  {% endif %}
-
-  <div class="shell">
-    <header class="topbar">
-      <a class="brand" href="{{ url_for('home') }}">
-        <span class="brand-mark" aria-hidden="true">S</span>
-        <span>Salam Consulting <span class="brand-sub">Resume DB</span></span>
-      </a>
-      {% if preview_role == "uploader" %}
-      <nav class="topnav" aria-label="Main">
-        <ul>
-          {% for endpoint, label, here in (("uploader.home", "Home", ("uploader.home",)), ("uploader.index", "Upload", ("uploader.index", "uploader.done")), ("uploader.bulk", "Several resumes", ("uploader.bulk",))) %}
-          <li><a href="{{ url_for(endpoint) }}" {% if ep in here %}aria-current="page"{% endif %}>{{ label }}</a></li>
-          {% endfor %}
-        </ul>
-      </nav>
-      {% endif %}
-      {% if preview_mode %}
-      <p class="preview-note">{{ icon("eye", 16) }}<span>Preview mode: no sign-in yet. Pick a role to see that view.</span></p>
+    {% if staff or preview_role == "uploader" %}
+    <nav class="nav" aria-label="Main">
+      <ul class="nav-list">
+        {% if staff %}
+        <li>{{ nav(url_for('welcome.index'), "home", "Home", ep == 'welcome.index') }}</li>
+        <li>{{ nav(url_for('recruiter.library', **nav_args), "library", "Library", ep.startswith('recruiter.') and 'shortlist' not in ep) }}</li>
+        <li>{{ nav(url_for('recruiter.shortlists', **nav_args), "list", "Shortlists", 'shortlist' in ep) }}</li>
+        <li>{{ nav(url_for('matching.index'), "match", "Job match", ep.startswith(('matching.', 'analytics.'))) }}</li>
+        {% if preview_role == "admin" %}
+        <li class="nav-admin-first">{{ nav(url_for('uploader.index'), "upload", "Upload", ep.startswith('uploader.')) }}</li>
+        <li>{{ nav(url_for('admin.index'), "admin", "Admin", ep.startswith('admin.')) }}</li>
+        {% endif %}
+        {% else %}
+        <li>{{ nav(url_for('uploader.home'), "home", "Home", ep == 'uploader.home') }}</li>
+        <li>{{ nav(url_for('uploader.index'), "upload", "Upload", ep in ('uploader.index', 'uploader.done')) }}</li>
+        <li>{{ nav(url_for('uploader.bulk'), "files", "Bulk upload", ep == 'uploader.bulk') }}</li>
+        {% endif %}
+      </ul>
+    </nav>
+    {% endif %}
+    {% if preview_mode %}
+    <div class="preview">
+      <p class="preview-note">{{ icon("eye", 16) }}<span>Preview mode: no sign-in yet.<span class="preview-more"> Pick a role to see that view.</span></span></p>
       <form class="role-switcher" method="post" action="{{ url_for('set_preview_role') }}">{{ csrf_field() }}
         <label for="role-select">Viewing as</label>
         <select id="role-select" name="role" data-autosubmit>
@@ -63,11 +56,13 @@
             <option value="{{ r }}" {% if r == preview_role %}selected{% endif %}>{{ r|capitalize }}</option>
           {% endfor %}
         </select>
-        <noscript><button class="btn btn-small" type="submit">Switch</button></noscript>
+        <noscript><button class="btn btn-secondary btn-small" type="submit">Switch</button></noscript>
       </form>
-      {% endif %}
-    </header>
+    </div>
+    {% endif %}
+  </header>
 
+  <div class="shell">
     <main id="main" class="container" tabindex="-1">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}
