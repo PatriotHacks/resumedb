@@ -107,8 +107,10 @@ def value_pattern(value: str) -> str:
     parts = [part for part in ([p for p in word if re.search(r"[^\W\d_]", p)] for word in letters) if len(part) >= 2]
     if len(parts) >= 2 and sum(map(len, parts)) >= 6:
         forms.append(r"(?<![^\W\d_])" + r"[\W_]{0,10}".join(r"[\W_]{0,2}".join(p) for p in parts) + r"(?![^\W\d_])")
+        # What follows may be joined to the name where a file lost a line break: "Jordan SynthEngineer", "JordanSynthCV".
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]{1,10}".join(r"[\W_]{0,2}".join(p) for p in parts))
         if sum(map(len, parts)) >= 8:
-            forms.append("".join(map("".join, parts)))                          # "JordanSynthCV"
+            forms.append("".join(map("".join, parts)))
     elif len(words) == 1 and len(words[0]) >= 4 and words[0].isalpha():
         forms.append(r"(?<![^\W\d_])" + r"[\W_]".join(letters[0]) + r"(?![^\W\d_])")
     return "|".join(forms)

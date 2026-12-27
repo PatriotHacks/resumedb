@@ -59,7 +59,7 @@ def stored(app):
 
 def test_lone_surrogates_are_replaced_and_real_characters_kept(monkeypatch):
     pages = f"Pat {LONE}Fake", "\ud83d\ude00 \U0001F680 naïve 名前", "\udc00"
-    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: next(texts))
+    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self, **_: next(texts))
     texts = iter(["\n".join(pages)])
     text = extract_text("a.pdf", make_pdf("x"))
     assert text == f"Pat {MENDED}Fake\n\U0001F600 \U0001F680 naïve 名前\n{MENDED}"
@@ -72,7 +72,7 @@ def test_an_upload_with_broken_text_leaves_every_page_working(app, client, monke
         text = extract_text(filename, data, limits, allowed)
         return text, extract_fields(text, **fields_for)
     monkeypatch.setattr("app.views.uploader.read_document", here)
-    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: f"Location: Fake{LONE}ville\nData Engineer {LONE}\nPython")
+    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self, **_: f"Location: Fake{LONE}ville\nData Engineer {LONE}\nPython")
     as_role(client, "uploader")
     assert upload(client, make_pdf("x"), filename="cv.pdf").status_code == 302
     assert client.get("/upload/done").status_code == 200
@@ -162,7 +162,7 @@ def test_the_text_limit_stops_within_a_row(monkeypatch):
     ("a.docx", make_docx("ab\ncd\nef"), "ab\ncd\nef"), ("a.pdf", make_pdf("\n" * 60 + "second page"), None)])
 def test_the_text_limit_counts_separators(name, data, text, monkeypatch):
     if name == "a.pdf":
-        monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: "ab")
+        monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self, **_: "ab")
         text = "ab\nab"
     assert extract_text(name, data, ParseLimits(max_text_chars=len(text))) == text
     with pytest.raises(UnsupportedFile, match="too much text"):
@@ -202,7 +202,7 @@ def test_a_pdf_of_exactly_the_limit_is_accepted(pages, text, monkeypatch):
     data = make_pdf("\n" * 110 + "x")                                              # three pages
     for limit in (len(text), len(text) - 1):
         texts = iter(pages)
-        monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: next(texts))
+        monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self, **_: next(texts))
         if limit == len(text):
             assert extract_text("a.pdf", data, ParseLimits(max_text_chars=limit)) == text
         else:
@@ -215,7 +215,7 @@ def test_a_slow_last_step_counts(name, data, monkeypatch):
     from docx.table import _Cell
     now, cell, page = [0.0], _Cell.text, "one page"
     monkeypatch.setattr(_Cell, "text", property(lambda self: now.__setitem__(0, 9.0) or cell.fget(self)))
-    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self: now.__setitem__(0, 9.0) or page)
+    monkeypatch.setattr("pypdf.PageObject.extract_text", lambda self, **_: now.__setitem__(0, 9.0) or page)
     with pytest.raises(UnsupportedFile, match="took too long"):
         extract_text(name, data, ParseLimits(max_seconds=1), clock=lambda: now[0])
 

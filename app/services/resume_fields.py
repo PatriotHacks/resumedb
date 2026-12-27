@@ -10,11 +10,12 @@ Main entry point: `extract_fields(text, headline="", name="")`.
 from __future__ import annotations
 
 import re
+import unicodedata
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import takewhile
-from typing import Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
 from .negation import first_affirmed, is_negated
 
@@ -62,8 +63,10 @@ SKILLS: Dict[str, Tuple[str, ...]] = {
     "Angular": ("AngularJS",),
     "Vue.js": ("Vue", "VueJS"),
     "Node.js": ("NodeJS",),
+    "Next.js": ("NextJS",),
     "Django": (),
     "Flask": (),
+    "FastAPI": (),
     "Spring Boot": (),
     ".NET": ("dotnet", "ASP.NET"),
     "Ruby on Rails": ("Rails",),
@@ -72,6 +75,7 @@ SKILLS: Dict[str, Tuple[str, ...]] = {
     # Data / ML
     "PostgreSQL": ("Postgres",),
     "MySQL": (),
+    "SQL Server": ("MSSQL",),
     "MongoDB": ("Mongo",),
     "Redis": (),
     "Elasticsearch": (),
@@ -109,7 +113,30 @@ SKILLS: Dict[str, Tuple[str, ...]] = {
     "Git": ("GitHub", "GitLab"),
     "Linux": (),
     "DevOps": (),
+    "GitHub Actions": (),
+    "Prometheus": (),
+    "Grafana": (),
     "Microservices": (),
+    # Software engineering
+    "Jest": (),
+    "pytest": (),
+    "MLOps": (),
+    "Accessibility": ("WCAG", "a11y"),
+    "Data Structures": ("Data Structure",),
+    "Algorithms": ("Algorithm", "Algorithmic"),
+    "Object-Oriented Design": ("Object Oriented Design", "Object-Oriented Programming", "Object Oriented Programming",
+                               "Object-Oriented", "Object Oriented", "OOP", "OOD"),
+    "Distributed Systems": ("Distributed System", "Distributed Computing"),
+    "Databases": ("Database", "RDBMS", "NoSQL", "Relational Databases"),
+    "Networking": ("Computer Networking", "Network Protocols", "TCP/IP"),
+    # Security
+    "SIEM": (),
+    "Splunk": (),
+    "Incident Response": (),
+    "Network Security": (),
+    "Threat Hunting": (),
+    "Penetration Testing": ("Pen Testing", "Pentesting"),
+    "Vulnerability Management": (),
     # Design / product / business
     "Figma": (),
     "UX Design": ("UX", "User Experience"),
@@ -126,6 +153,8 @@ SKILLS: Dict[str, Tuple[str, ...]] = {
     "Accounting": (),
     "Financial Modeling": ("Financial Modelling",),
     "Budgeting": (),
+    "Forecasting": ("Forecasts",),
+    "Risk Management": (),
     "Marketing": (),
     "SEO": (),
     "Sales": (),
@@ -186,19 +215,21 @@ def find_phone(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Location
 # ---------------------------------------------------------------------------
-_US_STATES = {
+_STATES = {   # and the provinces of Canada, except "PE", which after a name or title is an engineer's licence
     "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID",
     "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO",
     "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA",
     "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+    "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "QC", "SK", "YT",
 }
 # "Location: Austin, TX" / "Address - London, UK"
 _LOCATION_LABEL_RE = re.compile(
     r"^\s*(?:location|address|based in|city)\s*[:\-]\s*(.+?)\s*$",
     re.IGNORECASE | re.MULTILINE)
-# "Austin, TX" (city words in Title Case, then a 2-letter US state code). Words have a maximum length: "A.A.A.A."
+# "Austin, TX", "San José, CA" (city words in Title Case, then a 2-letter code). Words have a maximum length: "A.A.A.A."
 # can start a word at every letter, and each start would read the rest of the line.
-_CITY_STATE_RE = re.compile(r"\b([A-Z][a-zA-Z.']{1,40}(?:[ -][A-Z][a-zA-Z.']{1,40}){0,3}),\s*([A-Z]{2})\b")
+_CITY_WORD = r"[A-ZÀ-ÖØ-Þ](?:[^\W\d_]|[.'’]){1,40}"
+_CITY_STATE_RE = re.compile(rf"\b({_CITY_WORD}(?:[ -]{_CITY_WORD}){{0,3}}),\s*([A-Z]{{2}})\b")
 # How many lines from the top we look at for an unlabelled "City, ST".
 _HEADER_LINES = 15
 
@@ -209,9 +240,9 @@ def find_location(text: str) -> str:
     m = _LOCATION_LABEL_RE.search(text)
     if m:
         return m.group(1)[:100]
-    header = "\n".join(text.splitlines()[:_HEADER_LINES])
+    header = unicodedata.normalize("NFC", "\n".join(text.splitlines()[:_HEADER_LINES]))
     for m in _CITY_STATE_RE.finditer(header):
-        if m.group(2) in _US_STATES:
+        if m.group(2) in _STATES:
             return f"{m.group(1)}, {m.group(2)}"
     return ""
 
@@ -241,12 +272,27 @@ _YEAR = r"(?:19|20)\d{2}"
 _MONTH = r"(?:[A-Za-z]{3,9}\.?\s+|\d{1,2}/)?"
 # "2018 - present", "Jan 2015 – Mar 2019", "2012 to 2016"
 # Before the first year only a real month is taken, or "Officer 2018 - 2022" would lose the end of its title.
-_FIRST_MONTH = (r"(?:\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
-                r"nov(?:ember)?|dec(?:ember)?|spring|summer|fall|autumn|winter)\.?\s+|\b\d{1,2}/)?")
+_MONTH_NAME = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
+               r"nov(?:ember)?|dec(?:ember)?|spring|summer|fall|autumn|winter)\.?")
+_FIRST_MONTH = rf"(?:\b{_MONTH_NAME}\s+|\b\d{{1,2}}/)?"
 _RANGE_RE = re.compile(
     rf"{_FIRST_MONTH}({_YEAR})\s*(?:-|–|—|to)\s*{_MONTH}({_YEAR}|present|current|now|today)\b",
     re.IGNORECASE)
+# The same period where the edge of a page or column broke it: "Mar 2021 - Dec / 2026". A line that begins with the dash belongs to
+# it only if nothing but the end of the period follows, because "- 2020 award" is a bullet.
+_BREAK = r"[^\S\n]*\n[^\S\n]*"
+_GAP = rf"(?:{_BREAK}|[^\S\n]*)"
+_BROKEN_RANGE_RE = re.compile(
+    rf"(?:\b{_MONTH_NAME}{_GAP}|\b\d{{1,2}}/)?\b{_YEAR}"
+    rf"(?:[^\S\n]*(?:[-–—]|to\b){_GAP}|{_BREAK}[-–—][^\S\n]*(?=[^\s\d]*[^\S\n]*\w+[).,]*[^\S\n]*$))"
+    rf"(?:{_MONTH_NAME}{_GAP}|\d{{1,2}}/)?(?:{_YEAR}|present|current|now|today)\b", re.I | re.M)
 _MAX_YEARS = 60  # anything above this is surely a parsing mistake
+
+
+def join_periods(text: str) -> str:
+    """The text with each period that a file broke over two lines in one piece, so that everything that reads lines finds it."""
+    return _BROKEN_RANGE_RE.sub(lambda m: re.sub(_BREAK, " ", m[0]), text)
+
 
 # Section headings, to tell jobs from school. Only date ranges in an employment
 # section (or in a resume with no headings, outside any school line) count.
@@ -285,7 +331,7 @@ _EDUCATION_LINES, _EDUCATION_LINE_CHARS = 8, 200         # also the limits of th
 _ACADEMIC_LABEL = re.compile(r"^(?:academic\w*|qualifications?|degrees?|courses?|coursework|awards?|honou?rs)$", re.I)
 # Section names _heading_kind doesn't know, by their last word: "Key Achievements", "Core Competencies".
 _NEXT_SECTION = re.compile(
-    r"^(?:[a-z]+\s+){0,3}(?:skills|experience|expertise|achievements|accomplishments|competenc(?:y|ies)|"
+    r"^(?:[a-z]+\s+){0,3}(?:skills|experience|expertise|achievements|accomplishments|competenc(?:y|ies)|capabilities|"
     r"strengths|highlights|projects)$", re.I)
 
 
@@ -304,7 +350,7 @@ def find_education(text: str) -> List[str]:
     shortcut: sections are told apart by known heading names, so an unusual heading lets the lines after it
     through. Callers must present this as an approximate excerpt; a stored education field would replace it."""
     found, inside = [], False
-    for raw in text.splitlines():
+    for raw in join_periods(text).splitlines():
         line = raw.strip()
         letters = re.sub(r"[^A-Za-z ]", "", line).strip() if len(line) <= 60 else ""
         inline = _EDUCATION_INLINE.match(line)
@@ -338,19 +384,19 @@ _SECTIONS = [(kind, re.compile(rf"^(?:{pattern})$", re.I)) for kind, pattern in 
                   r"academic (?:background|history|record|studies|qualifications?)|qualifications?|degrees?"),
     ("credentials", r"(?:[a-z]+ ){0,2}(?:certifications?|certificates?|licen[sc]es?|licensure|registrations?|credentials|accreditations?|"
                     r"admissions?|tickets)(?: (?:and )?[a-z]+){0,2}|professional qualifications?|qualifications? and (?:certificat\w+|licen[sc]es?|tickets)"),
-    ("skills", r"(?:[a-z]+ ){0,3}(?:skills|competenc(?:y|ies)|strengths|expertise|proficiencies)(?: and [a-z]+)?|technologies|tools"),
-    ("other", r"(?:[a-z]+ ){0,2}(?:projects|achievements|accomplishments|memberships|affiliations|publications|awards|training|courses|"
+    ("skills", r"(?:[a-z]+ ){0,3}(?:skills|competenc(?:y|ies)|capabilities|strengths|expertise|proficiencies)(?: and [a-z]+)?|technologies|tools"),
+    ("other", r"(?:[a-z]+ ){0,2}(?:projects|engagements|achievements|accomplishments|memberships|affiliations|publications|awards|training|courses|"
               r"placements|conferences|patents|scholarships|professional development|community (?:service|involvement|engagement)|"
               r"interests|activities|responsibilities|matters|committees|highlights)(?: and [a-z]+)?|hono(?:u)?rs(?: and awards)?|languages|"
               r"referees|references|hobbies(?: and interests)?|volunteer(?:ing)?|pro bono|additional information"))]
 _WITHIN_JOB = re.compile(r"^(?:[a-z]+ ){0,2}(?:achievements|accomplishments|responsibilities|matters|highlights|tools|technologies)\b"
-                         r"|^(?:key|selected|main|major|notable|client) projects$", re.I)
+                         r"|^(?:key|selected|main|major|notable|client) (?:projects|engagements)$", re.I)
 # "Licences" and "Board Certifications" name a section. "Tower crane certification" below it is one of its entries.
 _GENERIC_HEADING = re.compile(
     r"^(?:(?:professional|technical|soft|hard|key|core|industry|board|state|current|relevant|additional|other|personal|computer|"
     r"language|management|and|education|academic|further|higher|continuing|formal|vocational|"
     r"selected|recent|research|projects|activities|certifications|certificates|licen[sc]es|licensure|registrations|credentials|accreditations|admissions|tickets|areas|of|clinical|"
-    r"training|courses|skills|competenc(?:y|ies)|strengths|expertise|proficiencies|tools|technologies)(?: |$))+$", re.I)
+    r"training|courses|skills|competenc(?:y|ies)|capabilities|strengths|expertise|proficiencies|tools|technologies)(?: |$))+$", re.I)
 _EMPLOYER_NOUN = re.compile(r"\b(?:education|training|courses|projects|activities)\b", re.I)
 _BULLET = re.compile(r"^[-–—*•·▪◦‣●○■□➢✓]\s")
 
@@ -400,11 +446,11 @@ def section_kinds(lines: List[str]) -> Iterator[str]:
 
 
 def unwrap(text: str) -> str:
-    """The text with sentences that a file broke at the edge of its page in one piece again: a line that starts in lower
-    case after a long one goes on from it. Other line breaks stay."""
+    """The text with sentences and periods that a file broke at the edge of its page in one piece again: a line that starts in
+    lower case after a long one goes on from it. Other line breaks stay."""
     lines: List[str] = []
     last = 0                                                    # how long the line above was in the file
-    for line in text.split("\n"):
+    for line in join_periods(text).split("\n"):
         if last >= 60 and line[:1].islower():
             lines[-1] += " " + line
         else:
@@ -466,7 +512,7 @@ def find_roles(sections) -> List[str]:
 
 
 def _merged_span(ranges: Iterable[Tuple[int, int]]) -> int:
-    """Total years covered by possibly-overlapping (start, end) ranges."""
+    """What possibly-overlapping (start, end) ranges cover, each time once."""
     total, cur_start, cur_end = 0, None, None
     for start, end in sorted(ranges):
         if cur_end is None or start > cur_end:
@@ -578,22 +624,53 @@ def _school(line: str) -> str:
     return " ".join(m.group().lower().split()).removeprefix("the ") if m else ""
 
 
-def _periods(line: str, now: int) -> List[Tuple[int, int]]:
-    found = [(int(start), int(end) if end.isdigit() else now) for start, end in _RANGE_RE.findall(line)]
-    return [(start, end) for start, end in found if start <= end <= now]
+class _Period(NamedTuple):
+    """A period in the resume. `start` and `end` count months, and `end` is the month after the last. Where the resume gives only
+    years, or a month at one end only, both are the Januaries, so that "2018 - 2022" is four years."""
+    start: int
+    end: int
+    years: Tuple[int, int]
+    exact: bool                                                 # are both months known?
 
 
-def _enrolments(lines: List[str], sections: List[str], now: int) -> Dict[str, List[Tuple[int, int]]]:
+_MONTH_NUMBER = re.compile(r"\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(\d{1,2})/)", re.I)
+
+
+def _month(text: str) -> int:
+    """1 to 12, or 0 if the text names no month."""
+    m = _MONTH_NUMBER.search(text)
+    number = 0 if not m else int(m[2]) if m[2] else "janfebmaraprmayjunjulaugsepoctnovdec".index(m[1].lower()) // 3 + 1
+    return number if number <= 12 else 0
+
+
+def _periods(line: str, today: date) -> List[_Period]:
+    found = []
+    for m in _RANGE_RE.finditer(line):
+        years = first, last = int(m[1]), int(m[2]) if m[2].isdigit() else today.year
+        months = _month(line[m.start():m.start(1)]), _month(line[m.end(1):m.start(2)]) if m[2].isdigit() else today.month
+        if not first <= last <= today.year:
+            continue
+        if all(months):
+            # A job can't have lasted longer than until today, whatever end it gives.
+            start, end = first * 12 + months[0] - 1, min(last * 12 + months[1], today.year * 12 + today.month)
+            if start < end:
+                found.append(_Period(start, end, years, True))
+        else:
+            found.append(_Period(first * 12, last * 12, years, False))
+    return found
+
+
+def _enrolments(lines: List[str], sections: List[str], today: date) -> Dict[str, List[_Period]]:
     """When the person studied at each school, by the education section. Only a period with a start and an end counts, on the
     line of the school or on the next line that has one."""
-    enrolled: Dict[str, List[Tuple[int, int]]] = {}
+    enrolled: Dict[str, List[_Period]] = {}
     school, periods, section = "", [], ""
     for line, kind in zip(lines, sections):
         section = kind or section
         if kind or section != "education":
             school, periods = "", []
             continue
-        named, dated = _school(line), _periods(line, now)
+        named, dated = _school(line), _periods(line, today)
         school, periods = named or school, dated or periods
         if school and periods:
             enrolled.setdefault(school, []).extend(periods)
@@ -601,10 +678,12 @@ def _enrolments(lines: List[str], sections: List[str], now: int) -> Dict[str, Li
     return enrolled
 
 
-def _without(period: Tuple[int, int], others: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
-    """What is left of the period outside the others."""
-    left = [period]
-    for start, end in others:
+def _without(period: _Period, others: List[_Period]) -> List[Tuple[int, int]]:
+    """What is left of the period outside the others. Months are compared where the period has them; another that ends in "2020"
+    then goes on to the end of that year, because its month isn't known."""
+    left = [period[:2]]
+    for other in others:
+        start, end = other[:2] if period.exact and other.exact else (other.years[0] * 12, (other.years[1] + period.exact) * 12)
         left = [part for a, b in left for part in ((a, min(b, start)), (max(a, end), b)) if part[0] < part[1]]
     return left
 
@@ -621,8 +700,8 @@ def _names_job(line: str, employer: str = "") -> bool:
     return bool(titled) and not _studies(line, f"{line} {employer}")
 
 
-def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
-    """(start_year, end_year) of each date range that is employment: inside an
+def _employment_ranges(text: str, today: date) -> List[Tuple[int, int]]:
+    """(start, end) in months (_Period) of each date range that is employment: inside an
     experience section, or (when the resume has no section headings at all) not
     near a school word. In an experience section a school is an employer where the line, or the title beside it, names a job.
     Only for a student's job (_CAMPUS_JOB) at a school are the years left out in which the education section says the
@@ -635,7 +714,7 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
             kinds[i] = "work" if kind == "experience" else "other"
         sections[i] = kind or kinds[i]
     has_headings = any(kinds)
-    section, ranges, taken, enrolled = "", [], -1, _enrolments(lines, sections, now)
+    section, ranges, taken, enrolled = "", [], -1, _enrolments(lines, sections, today)
     outline: List[tuple] = []                        # the entries a bullet can stand under: (level, periods, skipped, not a job, studying)
 
     def plain(j: int) -> bool:
@@ -660,11 +739,11 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
             continue
         if section != "work":
             if not _SCHOOL_WORDS.search(" ".join(lines[max(0, i - 1):i + 2])):
-                ranges += _periods(line, now)
+                ranges += [period[:2] for period in _periods(line, today)]
             continue
         if section_of(line.partition(":")[0]) in ("education", "credentials", "other"):
             continue                                 # "Volunteer work: Food bank 2015 - 2020"
-        named, periods = _names_job(line), _periods(line, now)
+        named, periods = _names_job(line), _periods(line, today)
         text = line.strip()
         bullet = text[0] if _BULLET.match(text) else ""
         # Deeper is below, and so is another mark at the same depth. Any other bullet, or a line without one, ends the entries before it.
@@ -675,7 +754,7 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
         # A bullet belongs to the entry above it. One that names a job is a job of its own, unless the one above is unpaid or a
         # student's, covers its years, and the bullet doesn't say that it was a regular job.
         own = not outline or named and not ((not_a_job or studying) and _status(text) != "regular" and all(
-            any(start <= a and b <= end for start, end in span) for a, b in periods))
+            any(it.years[0] <= p.years[0] and p.years[1] <= it.years[1] for it in span) for p in periods))
         if own:
             alone = not re.search(r"[^\W\d_]{2}", _RANGE_RE.sub("", line))
             if alone:                                # title and employer have lines of their own, above the dates or below
@@ -693,7 +772,7 @@ def _employment_ranges(text: str, now: int) -> List[Tuple[int, int]]:
             taken = max([taken, i, *beside])
             outline.append((level, periods, skipped, not_a_job, studying))
         if not skipped:
-            ranges += [part for period in periods for part in (_without(period, studying) if studying else [period])]
+            ranges += [part for period in periods for part in (_without(period, studying) if studying else [period[:2]])]
     return ranges
 
 
@@ -705,10 +784,13 @@ def find_years_experience(text: str, current_year: Optional[int] = None) -> Opti
        about experience ("ten years of archival data") and negated or school
        statements don't count.
     2. Otherwise add up the *employment* date ranges ("2018 - present"),
-       counting overlapping jobs once. Education dates never count, so an
+       counting overlapping jobs once, in months where both ends of a period
+       name one ("Jan 2023 - Dec 2026" is four years, "Jun 2020 - Dec 2022" 2.5)
+       and in whole years otherwise. The total is rounded down to a tenth of a
+       year, once and not for each job. Education dates never count, so an
        education-only resume reports None (unknown), not a number of years.
     """
-    text = text or ""
+    text = join_periods(text or "")
     explicit = []
     breaks = [i for i, c in enumerate(text) if c == "\n"]
     school = {}                                      # (first, last) line of a match -> is school mentioned there?
@@ -726,12 +808,9 @@ def find_years_experience(text: str, current_year: Optional[int] = None) -> Opti
     if explicit:
         return max(explicit)
 
-    now = current_year or date.today().year
-    ranges = _employment_ranges(text, now)
-    if not ranges:
-        return None
-    years = _merged_span(ranges)
-    return float(years) if 0 < years <= _MAX_YEARS else None
+    # A given year is taken as a whole one. shortcut: only tests give one; pass a date once anything needs the month.
+    years = _merged_span(_employment_ranges(text, date(current_year, 12, 31) if current_year else date.today())) * 10 // 12 / 10
+    return years if 0 < years <= _MAX_YEARS else None
 
 
 # ---------------------------------------------------------------------------
@@ -741,7 +820,8 @@ _SKIP_LINE = re.compile(r"@|https?://|www\.|resume|curriculum vitae|\d{3}", re.I
 
 
 def find_headline(text: str, name: str = "") -> str:
-    """First short line near the top that looks like a job title, or ""."""
+    """First short line near the top that looks like a job title, else the title of the first position under "Experience",
+    which is usually the current one; or ""."""
     lines = [ln.strip(" \t|•-–") for ln in (text or "").splitlines()]
     lines = [ln for ln in lines if ln][:8]
     for line in lines:
@@ -751,7 +831,11 @@ def find_headline(text: str, name: str = "") -> str:
             continue
         if _TITLE_WORDS.search(line):
             return line
-    return ""
+    first = next(iter(find_roles(resume_sections(text or ""))), "")
+    if _status(first) == "unpaid":
+        return ""
+    parts = (part.strip() for part in re.split(r"[|·•,()]|\s[-–—]\s", _RANGE_RE.sub(",", first)))
+    return next((part for part in parts if len(part) <= 60 and _names_job(part, first)), "")
 
 
 # ---------------------------------------------------------------------------

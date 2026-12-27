@@ -83,8 +83,8 @@ def test_years_from_ranges_merges_overlaps():
 
 
 def test_years_ranges_with_months():
-    assert find_years_experience("Jan 2015 – Mar 2019", current_year=2024) == 4.0
-    assert find_years_experience("03/2020 - 06/2022", current_year=2024) == 2.0
+    assert find_years_experience("Jan 2015 – Mar 2019", current_year=2024) == 4.2
+    assert find_years_experience("03/2020 - 06/2022", current_year=2024) == 2.3
 
 
 def test_years_unknown():
