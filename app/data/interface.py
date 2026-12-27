@@ -86,8 +86,8 @@ class DataStore(ABC):
     def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
                        filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
         """Keyword search over name, headline, skills and text.
-        All query words must appear as whole words (case-insensitive). Empty query returns
-        everything. `filters` narrow the result further (see ResumeFilters).
+        All query words must appear as whole words, in any letter case and with or without accents
+        (search_form() in app/services/letters.py). Empty query returns everything. `filters` narrow the result further (see ResumeFilters).
         Results are ordered by how many of the words are in the name, then by number of hits, or by `sort` (one of models.SORTS; unknown experience
         always comes last), then newest first, then id, so the order is total and stable: paging with
         limit/offset reaches every match exactly once."""

@@ -104,6 +104,9 @@ def index():
         if copies and not is_admin:
             raise DuplicateFile
         resume = _read_resume(form, filename, data)
+        # A headline left blank corrects nothing: what was read from the file can differ from what was typed the first time.
+        if not form["headline"] and any(is_version_of(resume, copy) for copy in copies):
+            raise DuplicateFile
         _store_resume(store, resume, data, unique_file=not is_admin)
     except DuplicateFile:                        # also when the other copy was stored since the check above
         flash(_SAME_DETAILS if is_admin else _ALREADY_STORED, "info")
