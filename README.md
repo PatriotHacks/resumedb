@@ -657,6 +657,12 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
   - Location is only found from a "Location:" line or a "City, ST" line.
   - Very short skill names (Go, R, C) aren't auto-tagged, to avoid false
     matches.
+  - Text in the tables of a Word file is read after all its paragraphs, so education
+    kept in a table can be "not found" on the profile and land under another heading.
+  - A date range that a PDF breaks over two lines is not read, and that job's years are missing.
+  - Job titles that begin with "Master" ("Master Sergeant", "Master Stylist") are read as
+    studies and add no years; "Master Electrician" and "Scrum Master" are known.
+  - A skill's name can mean something else: a welder's "AWS D1.1" is tagged as Amazon's AWS.
 - **The rule-based matcher** only recognises skills in its dictionary. In
   "A, B or C", only B and C are treated as alternatives; commas separate
   independent requirements.
