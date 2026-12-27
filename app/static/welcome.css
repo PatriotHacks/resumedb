@@ -24,8 +24,6 @@
 .home-number { display: block; margin-bottom: var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--teal-ink); font-variant-numeric: tabular-nums; }
 .home-body { grid-column: span 8; min-width: 0; }
 .home-body h3 { margin: 0; font-size: var(--text-lg); }
-.home-body .up-submit { justify-content: flex-start; }
-.home-body .up-more { text-align: left; }
 
 /* Pages to open. The link covers its whole row. */
 .home-directory { list-style: none; margin: calc(-1 * var(--s5)) 0 0; padding: 0; }

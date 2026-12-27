@@ -1,5 +1,6 @@
 """Tests for the uploader view (/upload/). Files are generated in memory."""
 import io
+import re
 
 import pytest
 
@@ -168,3 +169,18 @@ def test_error_messages_are_announced_as_alerts_and_others_politely(uploader):
     assert '<div class="flash flash-error" role="alert">' in page
     page = uploader.get(post_upload(uploader).location).get_data(as_text=True)
     assert '<div class="flash flash-success" role="status">' in page
+
+
+@pytest.mark.parametrize("field, sent", [
+    ("name", {"name": ""}), ("email", {"email": "not-an-email"}), ("headline", {"headline": "x" * 200}),
+    ("resume", {"data": False}), ("resume", {"content": b"not a pdf"}), ("resume", {"filename": "casey.txt"}),
+])
+def test_a_problem_is_marked_and_said_at_its_field(uploader, field, sent):
+    page = post_upload(uploader, **sent).get_data(as_text=True)
+    [control] = re.findall(r'<input[^>]*aria-invalid="true"[^>]*>', page)
+    assert f'id="{field}"' in control
+    described = [re.search(rf'<(\w+)[^>]*id="{i}"[^>]*>(.*?)</\1>', page, re.S) for i in re.search(r'aria-describedby="([^"]+)"', control)[1].split()]
+    assert all(described)                                     # every id it names exists
+    flashed = re.search(r'<div class="flash flash-error" role="alert">(.*?)</div>', page, re.S)[1]
+    assert flashed and any(flashed == d[2].strip() for d in described)
+    assert "aria-invalid" not in uploader.get("/upload/").get_data(as_text=True)

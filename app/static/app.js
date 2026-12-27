@@ -101,7 +101,7 @@
     show();
   }
 
-  /* ---- Slow forms (job match): show progress and ignore a second submit ---- */
+  /* ---- Slow forms (job match, uploads): show progress and ignore a second submit ---- */
   Array.prototype.forEach.call(document.querySelectorAll("form[data-busy-submit]"), function (form) {
     var status = form.querySelector("[data-busy-status]");
     var button = form.querySelector("button[type=submit]");
@@ -152,7 +152,7 @@
     });
     out.textContent = problem || (files.length ? files.length + (files.length === 1 ? " file" : " files") + " selected (" + formatSize(total) + ")" : "");
     rows.textContent = "";
-    if (problem) return;
+    if (problem) return problem;
     files.forEach(function (f, i) {
       var row = template.content.cloneNode(true);
       row.querySelector("legend").textContent = (i + 1) + ". " + f.name;
@@ -165,6 +165,7 @@
       });
       rows.appendChild(row);
     });
+    return "";
   }
   var refused = document.querySelector("[data-typed]");
   if (refused) JSON.parse(refused.dataset.typed).forEach(function (t) { remember(t[0], t[1], t[2]); });
@@ -180,15 +181,25 @@
     });
     zone.addEventListener("drop", function () { depth = 0; zone.classList.remove("is-dragover"); });
     function show() {
-      var f = input.files && input.files[0];
-      zone.classList.toggle("has-file", !!f);
+      var f = input.files && input.files[0], problem = "";
       if (out) out.textContent = f ? "Selected: " + f.name + " (" + formatSize(f.size) + ")" : "";
       if (input.multiple) {
-        showBatch(input, out);
-        zone.classList.toggle("has-file", !!f && !input.validity.customError);
+        problem = showBatch(input, out);
+      } else {
+        // Not ">": the server's limit also counts the rest of the form. In a batch a wrong type is left to the server, so it doesn't stop the other files.
+        problem = !f ? "" : f.size >= input.dataset.maxFileMb * 1024 * 1024
+          ? f.name + " is too large. It must be under " + input.dataset.maxFileMb + " MB."
+          : /\.(pdf|docx)$/i.test(f.name) ? "" : f.name + " is not a PDF or Word (.docx) file.";
+        input.setCustomValidity(problem);
+        if (problem && out) out.textContent = problem;
       }
+      zone.classList.toggle("has-file", !!f && !problem);
+      zone.classList.toggle("has-problem", !!problem);
+      if (problem) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+      var refusal = document.getElementById(input.id + "-problem");      // what the server said about the last file
+      if (refusal) refusal.remove();
     }
     input.addEventListener("change", show);
-    show();
+    if (input.files && input.files.length) show();     // not without a file: that would clear the server's message
   });
 })();

@@ -1,24 +1,29 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
 {% block title %}Upload your resume{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='uploader.css') }}">{% endblock %}
 {% block content %}
-<div class="center-page">
-  <div class="center-col">
-  <p class="welcome-back"><a href="{{ url_for('uploader.home') }}">&larr; Back to home</a></p>
-  <div class="card center-card uploader">
-    <div class="up-head">
-      <span class="up-badge" aria-hidden="true">{{ icon("upload", 26) }}</span>
-      <h1>Upload your resume</h1>
-      <p class="muted">
-        Share your resume with Salam Consulting. A recruiter will review it and get in touch
-        when a role fits. Upload a <strong>PDF</strong> or <strong>Word (.docx)</strong> file,
-        up to <strong>10 MB</strong>. Scanned images and old .doc files can't be read.
-      </p>
-    </div>
-
-    {% include "uploader/_form.html" %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Upload</span>
+    <h1>Upload your resume</h1>
+    <p class="muted">A recruiter at Salam Consulting will get in touch when a role fits.</p>
   </div>
+</div>
+<div class="split">
+  <div>{% include "uploader/_form.html" %}</div>
+  <div class="side">
+    <section aria-labelledby="files-heading">
+      <h2 id="files-heading">Which files work</h2>
+      <p>PDF or Word (.docx), up to {{ max_file_mb }} MB. Scanned images and old .doc files can't be read.</p>
+    </section>
+    <section aria-labelledby="next-heading">
+      <h2 id="next-heading">What happens next</h2>
+      <p>You see the details read from your file, and a recruiter reviews your resume.</p>
+    </section>
+    <section aria-labelledby="several-heading">
+      <h2 id="several-heading">Several resumes?</h2>
+      <p><a class="up-link" href="{{ url_for('uploader.bulk') }}">Upload up to 20 at once</a></p>
+    </section>
   </div>
 </div>
 {% endblock %}
