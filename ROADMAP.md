@@ -5,8 +5,8 @@
 A working prototype on mock data. Phases 5B (privacy and security hardening), 6A (advanced candidate management), 6B (shortlists and
 comparisons), 6C (bulk uploads and duplicate detection), 7A (saved jobs and matching history), 7B (recruiter feedback and descriptive
 analytics), 8A (matcher integration hardening), 8C (bounded document reading), 8D (documentation) and 8E (maintenance and
-hardening) are complete. Phase 9A (visual redesign) is under way: its first parts, 9A.1 to 9A.4, are verified; the fifth,
-9A.5, is implemented and waits for its review. Phase 8B (identity, permissions and storage) has not started: it waits for the
+hardening) are complete. Phase 9A (visual redesign) is under way: its parts 9A.1 to 9A.5 are verified; the last,
+9A.6, is implemented and waits for its review. Phase 8B (identity, permissions and storage) has not started: it waits for the
 decisions below. The app is not ready for real candidate data; see "Before real resumes are used" in the [README](README.md).
 
 ## Completed
@@ -44,7 +44,8 @@ features, frameworks or dependencies. The rules are in [DESIGN.md](DESIGN.md).
 | 9A.2 | Candidate library, selecting candidates and the comparison tray, comparison page, `DESIGN.md` | Complete: `2650fa5`, `700da2f` |
 | 9A.3 | Library search apart from job matching, filters, sorting and denser results, shortlist overview and management | Complete: `172c259`, `5675629` |
 | 9A.4 | Candidate profiles and resume viewer, job match, results, saved jobs, matching history; facts and examples from any line of work | Complete: `e88827e` to `aa57638` |
-| 9A.5 | One sidebar for every role, single and bulk uploads, analytics, administration, error pages | Implemented, waits for review |
+| 9A.5 | One sidebar for every role, single and bulk uploads, analytics, administration, error pages | Complete: `93136cb` to `99e5441` |
+| 9A.6 | Exact upload limits, last notes on accessibility and narrow screens, long file names, testing of all roles from end to end, guide and setup checked for the hand-over | Implemented, waits for review |
 
 ## Upcoming
 
