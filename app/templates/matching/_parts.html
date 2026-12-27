@@ -140,7 +140,7 @@
   <thead><tr><th scope="col">{{ first }}</th><th scope="col">{{ second }}</th></tr></thead>
   <tbody>
     {% for r in rows %}
-    <tr><th scope="row">{{ r.label }}</th>
+    <tr{% if not r.count %} class="match-zero"{% endif %}><th scope="row">{{ r.label }}</th>
       <td><div class="match-count"><span>{{ r.count }}{% if r.count %} <span class="muted">({{ r.share }})</span>{% endif %}</span><span class="match-bar" aria-hidden="true"><span style="--score: {{ r.width|round(2) }}%"></span></span></div></td></tr>
     {% endfor %}
   </tbody>
