@@ -187,6 +187,15 @@ def test_a_problem_is_marked_and_said_at_its_field(uploader, field, sent):
     assert "aria-invalid" not in uploader.get("/upload/").get_data(as_text=True)
 
 
+@pytest.mark.parametrize("name", ["履歴書" * 80 + ".pdf", "\U0001F600" * 200 + ".pdf", "é" * 251 + ".pdf", "a" * 251 + ".pdf"])
+def test_a_long_file_name_in_any_alphabet_is_stored_and_opens(app, uploader, store, name):
+    data = make_pdf(RESUME_TEXT)
+    assert post_upload(uploader, filename=name, content=data).status_code == 302
+    resume = next(r for r in store.list_resumes() if r.filename == name)
+    kept = store.get_resume_file(resume.id)
+    assert kept.data == data and kept.filename.endswith(".pdf") and len(kept.filename.encode()) <= 255
+
+
 # ---- limits in words --------------------------------------------------------
 @pytest.mark.parametrize("size,text", [
     (10 * 1024 * 1024, "10 MB"), (50 * 1024 * 1024, "50 MB"), (1536 * 1024, "1.5 MB"), (100 * 1024, "100 KB"),

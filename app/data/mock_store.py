@@ -225,6 +225,8 @@ class MockStore(DataStore):
         safe = os.path.basename(file.filename) or "resume"
         if safe == "meta.json":
             safe = "resume-meta.json"
+        stem, ext = os.path.splitext(safe)           # file systems allow 255 bytes, and a letter can take four
+        safe = stem.encode()[:255 - len(ext.encode())].decode(errors="ignore") + ext
         with open(os.path.join(folder, safe), "wb") as f:
             f.write(file.data)
         with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:

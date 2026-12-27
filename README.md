@@ -503,8 +503,8 @@ Resumes are personal data. **Do not load real resumes until these are done**
 - [ ] Candidates are told how their data is used and **consent** is obtained in the agreed
       way, also when staff submit the resume for them.
 - [ ] A **retention period** is set, plus a way to honour deletion/export requests
-      (deleting a resume removes its file, tags, notes, shortlist memberships, and explanations and feedback in saved results; removing a person keeps their
-      resumes, so decide if that's right for erasure requests).
+      (deleting a resume removes its file, tags, notes, shortlist memberships, and explanations and feedback in saved results. The person stays in the People list with
+      name and email until an admin removes them, and removing a person keeps their resumes: an erasure request needs both).
 - [ ] If AI matching is enabled: the AI provider's **data processing terms** are
       reviewed and accepted. Note that redacted resume text is sent to
       Anthropic's API. Consider whether zero-data-retention is required.
