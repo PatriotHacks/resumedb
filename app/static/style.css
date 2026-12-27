@@ -157,7 +157,8 @@ main:focus { outline: none; }
 @media (min-width: 601px) and (max-width: 1199px) {
   .brand-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .preview-note { flex-direction: column; font-size: .75rem; }
-  .role-switcher select { padding-inline: var(--s1) 0; font-size: .75rem; }
+  /* A little into the sidebar's padding, so the browser's arrow stands clear of the longest role. */
+  .role-switcher select { width: calc(100% + var(--s2)); max-width: none; margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1) 0; font-size: .75rem; }
 }
 @media (min-width: 1200px) {
   body { --sidebar-w: 232px; }
