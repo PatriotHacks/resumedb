@@ -27,7 +27,7 @@ from app.services import parsing
 from app.services.document_reader import ReaderBusy, read_document
 from app.services.duplicates import is_version_of, possible_duplicates
 from app.services.matching.redact import own_skills
-from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error
+from app.validation import MAX_BATCH_FILES, MAX_HEADLINE, email_error, filename_error, name_error, size_text
 
 bp = Blueprint("uploader", __name__, url_prefix="/upload")
 
@@ -61,7 +61,8 @@ def _validate(name: str, email: str, headline: str, upload) -> dict:
 
 
 def _file_limit() -> dict:
-    return {"max_file_mb": current_app.config["MAX_CONTENT_LENGTH"] // 1024 ** 2}
+    limit = current_app.config["MAX_CONTENT_LENGTH"]
+    return {"max_file_bytes": limit, "max_file_size": size_text(limit)}
 
 
 @bp.route("/home")
@@ -161,8 +162,8 @@ def _store_resume(store, resume: Resume, data: bytes, unique_file: bool) -> None
 def bulk():
     """Each file comes with its own name and email, in the same order. Files are handled one at a time,
     exactly like a single upload, and one that fails doesn't affect the others."""
-    limits = {"max_files": MAX_BATCH_FILES, **_file_limit(),
-              "max_batch_mb": current_app.config["BATCH_MAX_BYTES"] // 1024 ** 2}
+    batch = current_app.config["BATCH_MAX_BYTES"]
+    limits = {"max_files": MAX_BATCH_FILES, **_file_limit(), "max_batch_bytes": batch, "max_batch_size": size_text(batch)}
     if request.method == "GET":
         return render_template("uploader/bulk.html", title="Bulk upload", **limits)
 
@@ -231,7 +232,7 @@ def _process_file(store, form, upload, stored, stop_at):
         limit = current_app.config["MAX_CONTENT_LENGTH"]
         data = upload.read(limit + 1)
         if len(data) > limit:
-            errors.append(f"This file is too large (max {limit // 1024 ** 2} MB).")
+            errors.append(f"This file is too large (max {size_text(limit)}).")
         if errors:
             return "rejected", " ".join(errors), None
         sha256 = hashlib.sha256(data).hexdigest()

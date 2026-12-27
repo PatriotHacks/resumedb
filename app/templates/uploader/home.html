@@ -21,7 +21,7 @@
   )) }}
   {% endcall %}
 
-  {% call section("upload", "02", "Upload your resume", "PDF or Word (.docx), up to " ~ max_file_mb ~ " MB. Scanned images and old .doc files can't be read.") %}
+  {% call section("upload", "02", "Upload your resume", "PDF or Word (.docx), up to " ~ max_file_size ~ ". Scanned images and old .doc files can't be read.") %}
   {% include "uploader/_form.html" %}
   <p class="muted up-more">Several resumes? <a class="up-link" href="{{ url_for('uploader.bulk') }}">Upload up to 20 at once</a></p>
   {% endcall %}

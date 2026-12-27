@@ -269,15 +269,20 @@ def main():
             width = npg.evaluate("document.documentElement.scrollWidth")
             check(width <= 320, f"{path} fits a 320 px screen (page width {width})")
         app.extensions["resumedb_store"].add_person("Longname" * 10, "longmail" * 7 + "@example.com", Role.UPLOADER)
-        wide = []
-        for w in (320, 820, 900, 1200):
+        app.extensions["resumedb_store"].add_person("Alex Sample", "alexandria.sample@example.com", Role.UPLOADER)
+        wide, broken = [], []
+        for w in (320, 820, 900, 1001, 1200):
             npg.set_viewport_size({"width": w, "height": 700})
             npg.goto(base + "/recruiter/admin/")
+            broken += npg.evaluate("""() => [...document.querySelectorAll('.admin-email')].filter(e => {
+              const r = document.createRange(); r.selectNodeContents(e);
+              return e.textContent.length <= 30 && r.getClientRects().length > 1; }).map(e => innerWidth + ' ' + e.textContent)""")
             for summary in npg.locator("main summary").all():
                 summary.click()
             wide += [w] if npg.evaluate("document.documentElement.scrollWidth") > w or npg.evaluate(
                 "(e => e.scrollWidth > e.clientWidth)(document.querySelector('.table-wrap'))") else []
         check(not wide, f"a long name fits the people list with every question open (too wide at: {wide})")
+        check(not broken, f"ordinary emails stay on one line in the people list {broken}")
         npg.set_viewport_size({"width": 320, "height": 700})
         # Filters open, then a resume with a long tag and note.
         npg.goto(base + "/recruiter/?min_years=1&sort=name")
@@ -673,6 +678,45 @@ def main():
         npg.locator(".flash-success", has_text="Deleted the resume.").wait_for()
         wide["deleted message"] = overflows(npg)
         check(not any(wide.values()), f"long names and file names fit at 320 to 1024 px (too wide at: {wide})")
+        # Limits that are not whole megabytes are compared byte for byte.
+        usual = {key: app.config[key] for key in ("MAX_CONTENT_LENGTH", "BATCH_MAX_BYTES")}
+        cap, batch = 100 * 1024, 250 * 1024
+        app.config.update(MAX_CONTENT_LENGTH=cap, BATCH_MAX_BYTES=batch)
+        small = browser.new_context()
+        switch_role(small, base, "uploader")
+        page = small.new_page()
+
+        def chosen(field, *sizes):
+            page.set_input_files(field, files=[{"name": f"s{i}.pdf", "mimeType": octet, "buffer": b"x" * n} for i, n in enumerate(sizes)])
+            return page.evaluate(f"document.querySelector('{field}').checkValidity()"), page.inner_text(field + "-chosen")
+
+        page.goto(base + "/upload/")
+        said = [chosen("#resume", cap), chosen("#resume", cap - 1)]
+        check([ok for ok, _ in said] == [False, True] and "under 100 KB" in said[0][1],
+              f"a single file of exactly the limit is stopped, one byte less is not {said}")
+        page.set_input_files("#resume", files={"name": "sam.pdf", "mimeType": octet, "buffer": b"not a pdf"})
+        page.fill("#name", "Sam Small")
+        page.fill("#email", "sam@example.com")
+        with page.expect_navigation():
+            page.click("main button[type=submit]")
+        described = "document.getElementById('resume').getAttribute('aria-describedby').split(' ')"
+        before = page.evaluate(described)
+        page.set_input_files("#resume", files={"name": "sam.pdf", "mimeType": octet, "buffer": make_pdf(TEXT.replace("Vera", "Sam"))})
+        after = page.evaluate(described)
+        check("resume-problem" in before and after == ["resume-hint", "resume-chosen"]
+              and all(page.locator("#" + i).count() == 1 for i in after),
+              f"a new choice leaves no reference to the server's message that went {before} {after}")
+        page.click("main button[type=submit]")
+        page.wait_for_url("**/upload/done")
+        check(True, "a small PDF is uploaded under a limit below 1 MB")
+        page.goto(base + "/upload/bulk")
+        said = [chosen("#resumes", cap), chosen("#resumes", cap + 1),
+                chosen("#resumes", cap, cap, batch - 2 * cap - 1), chosen("#resumes", cap, cap, batch - 2 * cap)]
+        check([ok for ok, _ in said] == [True, False, True, False] and "over 100 KB" in said[1][1] and "under 250 KB" in said[3][1],
+              f"bulk file and batch limits are exact {said}")
+        small.close()
+        app.config.update(usual)
+
         browser.close()
     server.shutdown()
     return 1 if failures else 0

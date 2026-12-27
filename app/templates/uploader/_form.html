@@ -1,4 +1,4 @@
-{# Upload form, shared by the upload page and the uploader home page. Needs `form`, `problems` and `max_file_mb`. #}
+{# Upload form, shared by the upload page and the uploader home page. Needs `form`, `problems`, `max_file_bytes` and `max_file_size`. #}
 {% from "_icons.html" import icon %}
 {% macro problem(field) %}{% if problems[field] %}<p class="field-problem" id="{{ field }}-problem">{{ problems[field] }}</p>{% endif %}{% endmacro %}
 <form class="stack up-form" method="post" enctype="multipart/form-data" data-busy-submit
@@ -9,7 +9,7 @@
        tapping, keyboard and drag-and-drop all work; app.js only adds the
        highlight and shows the chosen file name. #}
     <div class="dropzone{{ ' has-problem' if problems.resume }}" data-dropzone>
-      <input type="file" id="resume" name="resume" required data-max-file-mb="{{ max_file_mb }}"
+      <input type="file" id="resume" name="resume" required data-max-file-bytes="{{ max_file_bytes }}" data-max-file-size="{{ max_file_size }}"
              {% if problems.resume %}aria-invalid="true"{% endif %}
              aria-describedby="{{ 'resume-problem ' if problems.resume }}resume-hint resume-chosen"
              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
@@ -20,7 +20,7 @@
       <p class="dropzone-file" id="resume-chosen" data-dropzone-file aria-live="polite"></p>
     </div>
     {{ problem("resume") }}
-    <span class="muted hint" id="resume-hint">PDF or .docx, max {{ max_file_mb }} MB.</span>
+    <span class="muted hint" id="resume-hint">PDF or .docx, max {{ max_file_size }}.</span>
   </div>
 
   <div class="up-grid">

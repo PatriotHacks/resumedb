@@ -20,7 +20,9 @@
         <label for="resumes">Resume files</label>
         <div class="dropzone" data-dropzone>
           <input type="file" id="resumes" name="resumes" required multiple
-                 data-max-files="{{ max_files }}" data-max-file-mb="{{ max_file_mb }}" data-max-batch-mb="{{ max_batch_mb }}"
+                 data-max-files="{{ max_files }}"
+                 data-max-file-bytes="{{ max_file_bytes }}" data-max-file-size="{{ max_file_size }}"
+                 data-max-batch-bytes="{{ max_batch_bytes }}" data-max-batch-size="{{ max_batch_size }}"
                  aria-describedby="resumes-hint resumes-chosen"
                  accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
           <div class="dropzone-body" aria-hidden="true">
@@ -29,8 +31,8 @@
           </div>
           <p class="dropzone-file" id="resumes-chosen" data-dropzone-file aria-live="polite"></p>
         </div>
-        <span class="muted hint" id="resumes-hint">PDF or .docx. Up to {{ max_files }} files, {{ max_file_mb }} MB each,
-          under {{ max_batch_mb }} MB together. Choosing again replaces the list.</span>
+        <span class="muted hint" id="resumes-hint">PDF or .docx. Up to {{ max_files }} files, {{ max_file_size }} each,
+          under {{ max_batch_size }} together. Choosing again replaces the list.</span>
       </div>
       <div class="up-files" data-file-rows data-typed="{{ typed or '[]' }}"></div>
       <template data-file-row>

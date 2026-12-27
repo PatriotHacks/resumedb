@@ -137,13 +137,13 @@
     var files = Array.prototype.slice.call(input.files || []);
     var rows = document.querySelector("[data-file-rows]");
     var template = document.querySelector("template[data-file-row]");
-    var MB = 1024 * 1024, total = 0, problem = "";
+    var total = 0, problem = "";
     files.forEach(function (f) {
       total += f.size;
-      if (f.size > input.dataset.maxFileMb * MB) problem = f.name + " is over " + input.dataset.maxFileMb + " MB.";
+      if (f.size > input.dataset.maxFileBytes) problem = f.name + " is over " + input.dataset.maxFileSize + ".";
     });
-    // Not ">": the server's limit also counts the rest of the form, so a full 50 MB of files never fits.
-    if (total >= input.dataset.maxBatchMb * MB) problem = "These files must be under " + input.dataset.maxBatchMb + " MB together.";
+    // Not ">": the server's limit also counts the rest of the form, so files that fill it never fit.
+    if (total >= input.dataset.maxBatchBytes) problem = "These files must be under " + input.dataset.maxBatchSize + " together.";
     if (files.length > input.dataset.maxFiles) problem = "Please choose at most " + input.dataset.maxFiles + " files.";
     input.setCustomValidity(problem);
     Array.prototype.forEach.call(rows.children, function (row) {
@@ -187,8 +187,8 @@
         problem = showBatch(input, out);
       } else {
         // Not ">": the server's limit also counts the rest of the form. In a batch a wrong type is left to the server, so it doesn't stop the other files.
-        problem = !f ? "" : f.size >= input.dataset.maxFileMb * 1024 * 1024
-          ? f.name + " is too large. It must be under " + input.dataset.maxFileMb + " MB."
+        problem = !f ? "" : f.size >= input.dataset.maxFileBytes
+          ? f.name + " is too large. It must be under " + input.dataset.maxFileSize + "."
           : /\.(pdf|docx)$/i.test(f.name) ? "" : f.name + " is not a PDF or Word (.docx) file.";
         input.setCustomValidity(problem);
         if (problem && out) out.textContent = problem;
@@ -197,7 +197,10 @@
       zone.classList.toggle("has-problem", !!problem);
       if (problem) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
       var refusal = document.getElementById(input.id + "-problem");      // what the server said about the last file
-      if (refusal) refusal.remove();
+      if (refusal) {
+        input.setAttribute("aria-describedby", input.getAttribute("aria-describedby").replace(refusal.id + " ", ""));
+        refusal.remove();
+      }
     }
     input.addEventListener("change", show);
     if (input.files && input.files.length) show();     // not without a file: that would clear the server's message

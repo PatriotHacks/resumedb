@@ -5,6 +5,7 @@ import re
 import pytest
 
 from app.data.models import Role
+from app.validation import size_text
 from tests.conftest import as_role
 from tests.fixtures_util import make_docx, make_pdf
 
@@ -184,3 +185,23 @@ def test_a_problem_is_marked_and_said_at_its_field(uploader, field, sent):
     flashed = re.search(r'<div class="flash flash-error" role="alert">(.*?)</div>', page, re.S)[1]
     assert flashed and any(flashed == d[2].strip() for d in described)
     assert "aria-invalid" not in uploader.get("/upload/").get_data(as_text=True)
+
+
+# ---- limits in words --------------------------------------------------------
+@pytest.mark.parametrize("size,text", [
+    (10 * 1024 * 1024, "10 MB"), (50 * 1024 * 1024, "50 MB"), (1536 * 1024, "1.5 MB"), (100 * 1024, "100 KB"),
+    (1024 * 1024 - 1, "1023.9 KB"), (2 * 1024 * 1024 - 1, "1.9 MB"), (1023, "1023 bytes"),
+])
+def test_size_text_never_overstates(size, text):
+    assert size_text(size) == text
+
+
+@pytest.mark.parametrize("cap,text", [(100 * 1024, "100 KB"), (1536 * 1024, "1.5 MB"), (10 * 1024 * 1024, "10 MB")])
+def test_hints_and_413_page_give_the_exact_limit(app, uploader, cap, text):
+    app.config["MAX_CONTENT_LENGTH"] = cap
+    for url in ("/upload/", "/upload/home"):
+        html = uploader.get(url).get_data(as_text=True)
+        assert f'data-max-file-bytes="{cap}"' in html and f'data-max-file-size="{text}"' in html
+        assert f"up to {text}." in html and f"max {text}." in html
+    resp = post_upload(uploader, content=b"x" * cap)
+    assert resp.status_code == 413 and f"at most {text}." in resp.get_data(as_text=True)

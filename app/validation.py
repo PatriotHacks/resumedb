@@ -32,6 +32,15 @@ def valid_unicode(text: str) -> str:
     return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+def size_text(size: int) -> str:
+    """A byte limit for people, such as "10 MB" or "1.5 MB". Rounded down, so it never promises more than the limit."""
+    for unit, step in (("MB", 1024 ** 2), ("KB", 1024)):
+        if size >= step:
+            tenths = size * 10 // step
+            return f"{tenths // 10}.{tenths % 10}".removesuffix(".0") + f" {unit}"
+    return f"{size} bytes"
+
+
 def clamp_query(value: str) -> str:
     """A search box value, trimmed and cut to MAX_QUERY characters."""
     return (value or "").strip()[:MAX_QUERY]
