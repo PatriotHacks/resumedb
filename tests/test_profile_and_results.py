@@ -189,6 +189,23 @@ AT_A_SCHOOL = [   # the years each resume shows, whoever the employer is
         ("full-time unpaid", None), ("not a paid position", None), ("not full-time", None), ("paid: no", None), ("supervised by paid staff", None),
         ("staff training", None), ("full-time student", None), ("paid and permanent", 2), ("permanent staff", 2), ("paid part-time", 2), ("full-time", 2),
         ("paid staff position", 2), ("paid, not full-time", 2))),
+    *((f"{status} {post}", layout(entry.format(f"{status} {post}"), STUDIED), years) for status, years in (("paid", 2), ("unpaid", None), ("not  paid", None))
+      for post, entry in (
+        ("clinical placement", "Student Nurse ({}), Alder University, 2019 - 2021"),
+        ("placement at Alder University", "Student Nurse, {}, 2019 - 2021"),
+        ("internship in cardiology", "Student Nurse ({}), Alder University, 2019 - 2021"),
+        ("six-month research internship", "Lab Assistant\nAlder University ({})\n2019 - 2021"),
+        ("industrial placement year", "Research Assistant - {}, Alder University, 2019 - 2021"),
+        ("clinical placement and internship", "Student Nurse ({}), Alder University, 2019 - 2021"),
+        ("clinical rotation on the ward", "Student Nurse on {}, Alder University, 2019 - 2021"),
+        ("by the hospital", "Student Nurse ({}), Alder University, 2019 - 2021"))),
+    *((f"about something else: {words}", layout(f"Student Nurse ({words}), Alder University, 2019 - 2021", STUDIED), None) for words in (
+        "clinical placement", "paid tuition and placement", "paid leave during placement", "arranged paid clinical placement",
+        "paid clinical placement: no", "paid clinical placement, later unpaid", "not in a paid clinical placement", "staff supervisor on site")),
+    ("paid title at the school", layout("Paid Student Nurse at Alder University, 2019 - 2021", STUDIED), 2),
+    ("unpaid placement, not a student's", layout("Technician (unpaid clinical placement), Elm Works, 2019 - 2021", STUDIED), None),
+    ("paid placement, not a student's", layout("Technician (paid clinical placement), Elm Works, 2019 - 2021", STUDIED), 2),
+    ("arranging unpaid placements", layout("Coordinator, unpaid clinical placements, Elm Works, 2019 - 2021", STUDIED), 2),
     ("unpaid, after the title", layout("Technician (unpaid staff placement), Elm Works, 2019 - 2021", STUDIED), None),
     ("an employer named for unpaid carers", layout("Manager, Unpaid Carers Trust, 2019 - 2021", STUDIED), 2),
     ("unpaid, indented bullet with the same mark", layout("- Unpaid tutor, Civic Centre 2018 - 2023\n  - Worked as Technician 2020 - 2022", STUDIED), None),

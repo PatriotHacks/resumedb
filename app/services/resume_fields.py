@@ -516,32 +516,58 @@ _VOLUNTEERS_STAFF = re.compile(r"\bvolunteer(?=\s+(?:coordinator|manager|service
 _PART_BREAK = re.compile(r"[,;|/()\[\]]|:(?!\s?no)|\s[-–—]+(?=\s)|\b(?:as|but|became|to)\b")
 _UNPAID_WORDS = {"unpaid", "volunteer", "voluntary"}
 _REGULAR_WORDS = {"paid", "salaried", "full-time", "permanent", "staff"}
-_STATUS_WORDS = _UNPAID_WORDS | _REGULAR_WORDS | set(
-    "part-time temporary summer seasonal casual hourly a an and work position placement role post job internship traineeship employment "
-    "employee contract basis".split())
+_POSTS = set("work position placement role post job internship traineeship employment apprenticeship residency fellowship practicum rotation "
+             "secondment assistantship co-op".split())
+_STATUS_WORDS = _UNPAID_WORDS | _REGULAR_WORDS | _POSTS | set(
+    "part-time temporary summer seasonal casual hourly fully a an and employee contract basis".split())
+_AFTER_POST = {"year", "program", "programme", "scheme", "experience"}          # "placement year", "work experience"
+_WHERE = set("at in with within on for of by per under during through from".split())
+_PAID_FOR = set("and tuition fees leave travel expenses".split())               # "paid tuition and placement" pays for something else
 _JOB_TITLE_END = re.compile(rf"(?:{_TITLE_WORDS.pattern}|\b{_STUDENT_JOBS})(?<!s)$", re.I)
+
+
+def _post(words: List[str]) -> List[str]:
+    """The words up to the first "at", "in", ... without what describes the post: "paid clinical placement at Elm" is "paid placement".
+    Empty where they name no post or title, so that nothing more can be told from them."""
+    all_words, title = words, list(takewhile(lambda w: w not in _WHERE, words))
+    more = words[len(title) + 1:]
+    if more and words[len(title)] in ("on", "in") and {"paid", "salaried", "unpaid"}.intersection(more[:2]) and _JOB_TITLE_END.search(" ".join(title)):
+        title += takewhile(lambda w: w not in _WHERE, more)                     # "Student Nurse on paid clinical placement"
+    words = title
+    while len(words) > 1 and words[-1] in _AFTER_POST and words[-2].removesuffix("s") in _POSTS:
+        words.pop()
+    if not words or words[-1] in ("paid", "salaried") and more and all_words[len(words)] in ("by", "per"):      # "paid by the hospital"
+        return words if set(words) <= _STATUS_WORDS else []
+    post = words[-1].removesuffix("s")
+    if post not in _POSTS or post != words[-1] and "unpaid" in words:           # "Coordinator, unpaid placements" arranges them
+        return words if words[0] != "staff" and _JOB_TITLE_END.search(" ".join(words[-2:])) else []       # "staff supervisor on site"
+    paid = next((n for n in range(len(words) - 2, -1, -1) if words[n] in ("paid", "salaried", "permanent", "unpaid")), None)
+    return [] if paid is None or _PAID_FOR.intersection(takewhile(lambda w: w not in _POSTS, words[paid + 1:])) else words[:paid + 1] + [post]
 
 
 def _status(entry: str) -> str:
     """What the entry says about its job: "unpaid", "regular" or "" (nothing, or not clear).
 
     The entry is read in its parts ("Nurse", "unpaid staff placement"). A status is about the job where the part holds status words
-    only, or status words before or after a job's title; elsewhere it is about something else ("trained paid staff", "Unpaid Carers
-    Trust"). Unpaid also counts where the entry begins with it or a part ends with it, and wins over any other status."""
-    text = _NO_PAY.sub("unpaid", " ".join(re.sub(r"\b(full|part) time\b", r"\1-time", _RANGE_RE.sub(" , ", entry).lower()).split()))
+    only, or status words before or after a job's title, or names a paid or unpaid post ("paid clinical placement at Elm", _post);
+    elsewhere it is about something else ("trained paid staff", "Unpaid Carers Trust"). Unpaid also counts where the entry begins
+    with it or a part ends with it, and wins over any other status."""
+    text = re.sub(r"\b(full|part) time\b", r"\1-time", " ".join(_RANGE_RE.sub(" , ", entry).lower().split()))
+    text = _NO_PAY.sub("unpaid", re.sub(r"\b(fully|hourly)-paid\b", r"\1 paid", text))
     text = _VOLUNTEERS_STAFF.sub("volunteers", text.replace("from unpaid", "from"))
     regular, first = False, True
     for part in _PART_BREAK.split(text):
         words = [w for w in re.findall(r"[^\W_][\w'’&.-]*", part) if not w[0].isdigit()]
         if not words:
             continue
-        before = list(takewhile(_STATUS_WORDS.__contains__, words))
-        after = list(takewhile(_STATUS_WORDS.__contains__, reversed(words[len(before):])))
-        rest = words[len(before):len(words) - len(after)]
-        of_job = not rest or bool(_JOB_TITLE_END.search(" ".join(rest[-2:])))
-        if _UNPAID_WORDS.intersection(after) or (of_job or first) and _UNPAID_WORDS.intersection(before):
-            return "unpaid"
-        regular = regular or of_job and bool(_REGULAR_WORDS.intersection(before + after))
+        for phrase in (words, _post(words)):
+            before = list(takewhile(_STATUS_WORDS.__contains__, phrase))
+            after = list(takewhile(_STATUS_WORDS.__contains__, reversed(phrase[len(before):])))
+            rest = phrase[len(before):len(phrase) - len(after)]
+            of_job = not rest or bool(_JOB_TITLE_END.search(" ".join(rest[-2:])))
+            if _UNPAID_WORDS.intersection(after) and (of_job or phrase is words) or (of_job or first) and _UNPAID_WORDS.intersection(before):
+                return "unpaid"
+            regular = regular or of_job and bool(_REGULAR_WORDS.intersection(before + after))
         first = False
     return "regular" if regular and "unpaid" not in text else ""
 

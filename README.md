@@ -639,7 +639,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
     school counts before, during and after studying; only for a student's job
     (such as lab assistant, tutor or intern) are the years left out in which
     the education section says the person was enrolled at that same school,
-    unless the job itself is called full-time, permanent, staff or paid, and
+    unless the job itself is called full-time, permanent, staff or paid
+    (also "paid clinical placement", "paid internship in cardiology"), and
     nothing in its entry says unpaid. A dated bullet within the time of a
     student's or unpaid job belongs to it, unless it names a regular job; bullets
     with the same mark and indentation are separate entries. Section
