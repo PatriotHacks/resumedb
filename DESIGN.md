@@ -38,7 +38,8 @@ text sizes (`@container page`), so larger text gets the narrower layout; list ro
 
 - **Sidebar** `.sidebar`: one for every role, with the same brand, icons, spacing and mark for the current page; only the entries differ
   (uploaders: Home, Upload, Bulk upload). The preview notice and "Viewing as" stand at its foot. On phones the brand and the notice are
-  at the top of the page and the entries in a bar at the bottom. There is no second bar above the content.
+  at the top of the page and the entries in a bar at the bottom, in rows of three when large text would not fit them in one.
+  There is no second bar above the content.
 - **Page heading** `.page-head`: small label, title, one line of help, the page's main link at the right, a navy rule below.
 - **Buttons** `.btn`: one filled button for each task; `.btn-secondary` for the rest, `.btn-danger` for deleting, which always asks first (`.confirm`).
 - **Messages** `.flash`: say what happened and what to do next.
@@ -55,6 +56,7 @@ text sizes (`@container page`), so larger text gets the narrower layout; list ro
   row opens the profile. A selected row has a tint, a teal bar and the tick, so it never depends on colour alone.
 - **Comparison tray** `.tray`: four numbered slots, one for each column of the comparison, in the same order. It says how many are
   selected and what can be done next, and has a remove button on each slot, "Deselect all" and "Compare". It stays in view and keeps its height.
+  On a phone with large text it scrolls with the page instead, one thing under the other, because it would cover the list.
   On phones the whole slot is the remove button, and the explanation has a line of its own: nothing that can be pressed lies over words. "×" always means from the selection; from a shortlist it is "Remove from list".
 - **Profile** `.profile`: who, then qualifications, then the resume. Facts are quoted in the resume's own words (`.facts`: name of the fact at the left,
   a hairline between them), never reduced to the skills the app knows. Contact, tags and lists stand at the side; from 1360 px so do the notes, beside the resume.
