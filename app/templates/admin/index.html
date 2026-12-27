@@ -66,7 +66,8 @@
   <p class="muted admin-count">Showing {{ people|length }} of {{ total }} {{ "person" if total == 1 else "people" }}.</p>
 
   {% if people %}
-  <div class="table-wrap">
+  {# It fits at the usual text size. With a larger one it scrolls inside itself, which has to work from the keyboard. #}
+  <div class="table-wrap" role="region" tabindex="0" aria-label="People and roles table">
     <table class="admin-people">
       <thead>
         <tr>

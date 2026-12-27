@@ -79,7 +79,7 @@
     <p class="muted match-small">Saved jobs with at least one saved result, most reviewed first. “Reviewed” is out of the candidates that can still be reviewed; the last four columns add up to it.</p>
   </div>
   <div class="an-body">
-    <div class="table-wrap">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Table of feedback by job">
       <table class="match-jobs">
         <thead><tr><th scope="col">Job</th><th scope="col">Saved runs</th><th scope="col">Reviewed</th>{% for label in assessments.values() %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
         <tbody>
