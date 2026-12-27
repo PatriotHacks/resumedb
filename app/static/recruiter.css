@@ -135,7 +135,7 @@
 .applied a > [aria-hidden] { font-size: 1.125rem; line-height: 1; }
 .result-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s5); margin-bottom: var(--s3); }
 .result-bar .rec-count { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.result-sort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.result-sort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; max-width: 100%; }
 .result-sort select { min-height: var(--control-sm); padding-block: var(--s1); font-size: var(--text-sm); }
 .rec-tag-options { display: flex; flex-wrap: wrap; gap: .1rem 1.1rem; max-height: 11rem; overflow-y: auto; }
 .rec-tag-option { display: inline-flex; align-items: center; gap: .4rem; min-height: 40px; font-weight: 500; overflow-wrap: anywhere; }
@@ -213,6 +213,14 @@ html:has(.tray) { scroll-padding-top: 7rem; }
   .tray-slot::before { position: absolute; top: 0; right: 0; width: 1.625rem; padding: 0; text-align: center; }
   .tray-name { padding-left: var(--s1); font-size: .75rem; }
 }
+/* A phone with large text: one thing under the other, and no longer held at the top, where it would cover the list. */
+@container page (max-width: 16rem) {
+  .tray { position: static; grid-template-columns: minmax(0, 1fr); }
+  .tray-status, .tray-actions .btn, .tray-clear { grid-area: auto; }
+  .tray-status strong { white-space: normal; line-height: 1.35; }
+  .tray-actions { display: flex; flex-wrap: wrap; }
+  .tray-slots { grid-row: auto; grid-column: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 /* A phone on its side: the list needs the height more. */
 @media (max-height: 480px) { .tray { position: static; } html:has(.tray) { scroll-padding-top: var(--s4); } }
 
@@ -257,10 +265,12 @@ html:has(.tray) { scroll-padding-top: 7rem; }
 .list-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--navy); }
 .list-preview { max-width: 75ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .list-action { position: relative; z-index: 1; justify-self: end; }
-@media (max-width: 600px) {
+@container page (max-width: 36rem) {       /* a phone, or less room in text sizes: the facts follow the name */
   .list-cols { display: none; }
-  .list-row { grid-template-columns: auto minmax(0, 1fr); }
-  .list-row .rr-who { grid-column: 1 / -1; }
+  .list-row { display: flex; flex-wrap: wrap; }
+  .list-row .rr-who { flex: 0 0 100%; }
+  .list-row > * { min-width: 0; }
+  .list-row .list-action { margin-left: auto; }
   .list-row .cell-label { position: static; clip-path: none; color: var(--muted); }
 }
 

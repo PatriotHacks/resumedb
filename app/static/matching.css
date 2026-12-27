@@ -59,7 +59,7 @@
 .criteria dt:first-child { margin-top: 0; }
 .criteria dd { margin: 0; }
 .criteria ul { list-style: none; margin: 0; padding: 0; }
-.criteria li { display: flex; justify-content: space-between; gap: 0 var(--s3); padding-block: var(--s1); border-bottom: 1px solid var(--border); }
+.criteria li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s3); padding-block: var(--s1); border-bottom: 1px solid var(--border); }
 .criteria li > span { flex: none; }
 .criteria .hint { margin-top: var(--s2); }
 
@@ -137,7 +137,9 @@
 .an-label { display: none; }
 
 @container page (max-width: 44rem) {         /* a window of 860 px at the usual text size */
+  .an-section { grid-template-columns: minmax(0, 1fr); }       /* twelve columns have eleven gaps, wider than a phone with large text */
   .an-section > * { grid-column: 1 / -1; }
+  .match-count { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   .match-tiles strong { font-size: var(--text-2xl); }
   /* Each job is a block of labelled figures, so nothing scrolls sideways. */
   .match-jobs, .match-jobs tbody, .match-jobs tbody th { display: block; }
@@ -149,7 +151,10 @@
 }
 @media (max-width: 600px) {
   .match-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
-  .match-count { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   .match-bars tbody th { width: 45%; }
   .match-jobs tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container page (max-width: 16rem) {         /* a phone with large text */
+  .match-tiles { grid-template-columns: minmax(0, 1fr); }
+  .match-bars th, .match-bars td { padding-inline: 0 var(--s1); overflow-wrap: anywhere; }
 }

@@ -176,7 +176,7 @@ when a file exists.
   60 MB unpacked size, of which 5 MB of XML (zip bombs are refused).
 - **Time and memory:** each file is read in a process of its own
   (`app/services/document_reader.py`), which is stopped after 20 seconds of work
-  (plus 5 to start) or at 512 MB (enforced by the system on Linux, by the process itself on macOS). At most 4 run at once per server process; another
+  (plus 5 to start) or at 512 MB (enforced by the system on Linux, by the process itself on macOS, which can be over it briefly). At most 4 run at once per server process; another
   file waits up to 20 seconds for its turn.
 - **Tables:** a merged cell's text is read once, however many columns it spans.
 - **Unreadable characters:** half characters, which some PDFs produce, are stored as "�".

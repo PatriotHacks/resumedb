@@ -42,6 +42,11 @@ name at the top of the resume, such as a nickname or a maiden name, is removed t
 What stays: a nickname the header doesn't state, a different name in a header without contact details, a name in another alphabet than on file (except in the header), and
 look-alikes from other alphabets or digits for letters.
 
+A name that a file has joined to the next word is removed where that word begins with a capital ("Bo LinEngineer"), however short the name is.
+
+**Headlines read from the file** are shown in lists, so one that holds an email address, web address, phone number or other contact detail is not
+kept. A headline typed by the uploader is shown as typed.
+
 **Names that are also skills.** Someone called Ruby or Scála can know Ruby or Scala. Such a word is removed as a name next to the other name, a title or an
 initial, or where the sentence speaks of a person ("Ruby led the team"), and kept in a list of skills or with words about the skill ("Ruby on Rails"). Where the
 sentence fits both ("I worked with Ruby"), a wrong guess is possible either way. The gate doesn't look for parts of a name with fewer than three letters
@@ -118,7 +123,7 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
   allowed to use it. Each file is stored completely or not at all, whatever happens to the others.
 - Identical files are found by SHA-256, kept apart from the resume record so engines never receive it. The duplicate
   check, finding or creating the person, and saving the file and record are one store operation, so simultaneous uploads can't undo each other
-  or store one file twice.
+  or store one file twice. A headline left blank is not a detail that was typed: the same file for the same name and email is then refused.
 - Possible-duplicate warnings about the library are shown to recruiters and admins only. An uploader who submits a file that is already
   stored learns that the exact file is known, but not whether the details they typed match the record. Storing it again with corrected
   details is for admins only.
@@ -132,7 +137,8 @@ A batch runs inside one request and has 60 seconds for all its files; what isn't
 for one, it can occupy a worker for up to about 85 seconds.
 
 **Limit.** At most four files are read at once per server process and eight more may wait; further uploads are asked to try again in a minute. Nothing limits how many a person uploads. On Linux the
-system refuses the reader memory over its limit. Lower soft or hard limits the server itself runs under are kept. On macOS the reader checks itself every 20 ms, so a single large allocation can pass the limit
+system refuses the reader memory over its limit. Lower soft or hard limits the server itself runs under are kept. On macOS the reader checks itself every 20 ms and once more before it answers, so a file whose reading
+went over the limit is refused, but the memory is used until the next check: a single large allocation can pass the limit
 briefly. On Windows only the time limit applies. In production add a container limit for the server and its readers together.
 
 Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,
@@ -168,6 +174,8 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
   dates never count.
 - A certifications section that lists an AWS certificate without the word "Certified" ("AWS Solutions Architect") counts for
   "AWS Certified". Elsewhere in a resume those words are a job title.
+- A certificate that the same item of a line calls expired, lapsed, scheduled, booked, expected, planned, in progress or being studied for earns
+  nothing. A status on another line, a past "expires" or "valid until" date and other wordings are not read.
 - An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
   labelled so.
 
@@ -188,7 +196,7 @@ degree, not years, can have a second, preferred value. The results page lists wh
 - A job whose requirements nobody meets still gives partial scores for part of the years asked for.
 - Each resume is ranked, so several versions of one candidate can take several places.
 
-When candidates tie at the last place shown, the results say how many more have that score.
+When candidates tie at the last place shown, the results say above the list how many more have that score. A saved result doesn't keep that note.
 
 **Limit.** `tests/test_eval_rules.py` is a small stand-in evaluation, not a benchmark reviewed by recruiters. Launch thresholds have not
 been agreed, and AI quality has not been measured.
