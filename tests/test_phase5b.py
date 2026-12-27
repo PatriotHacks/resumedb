@@ -1,7 +1,6 @@
 """Phase 5B regressions: contact/ID redaction, CSRF and cookies, safe engine logging, separately
 listed withheld candidates, redaction markers, reserved labels and score display.
 All data is synthetic. Passing these shows the listed patterns are handled, not that text is anonymous."""
-import io
 import json
 import logging
 import re
@@ -10,12 +9,12 @@ import pytest
 
 from app import create_app, csrf
 from app.data.models import Resume
-from app.matching_engine import CandidateResult, Criterion, EngineResponse, MatchEngine
-from app.services.matching import ai, match_job, pipeline
+from app.matching_engine import Criterion
+from app.services.matching import ai, match_job
 from app.services.matching.redact import build_profile, privacy_findings, redact_text, strip_markers
 from app.services.matching.scoring import CandidateMatch, whole_score
 from tests.conftest import as_role
-from tests.engines import Recorder, SkillCountEngine, make, score_engine
+from tests.engines import Recorder, SkillCountEngine, make
 
 URL = "/recruiter/match/"
 JD = "Backend Engineer\nBasic Qualifications\n- Python\n- Docker\n- 3+ years of experience\n"

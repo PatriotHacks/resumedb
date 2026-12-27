@@ -94,7 +94,6 @@
 .rec-page { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 0 0 1px var(--border); }
 .rec-docx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--tint); }
 .rec-doc-file { display: flex; align-items: center; gap: .35rem; margin: .6rem 0 0; font-size: .85rem; overflow-wrap: anywhere; }
-.rec-viewer-empty { text-align: center; padding: 2rem 1rem; margin: 0; }
 
 /* Library pager */
 .rec-pager { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1.5rem 0 .5rem; }

@@ -6,7 +6,7 @@ import re
 import pytest
 
 from app import create_app
-from app.matching_engine import CandidateResult, EngineResponse, MatchReason
+from app.matching_engine import EngineResponse, MatchReason
 from app.services.matching import EngineFailure, match_job
 from tests.conftest import as_role
 from tests.engines import ExternalEngine, Recorder, SkillCountEngine, make

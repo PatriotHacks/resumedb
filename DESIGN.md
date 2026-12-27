@@ -29,8 +29,9 @@ White page, navy type, Salam's teal for what can be used or is selected. Everyth
 | `--control`, `--control-sm` | 44 and 36 px high controls |
 
 Content is at most 75rem wide and running text 65 characters. Widths that change the layout: 600 px (navigation at the bottom),
-860 px (comparison labels move above their columns), 1000 px (rows of candidates stack, the people list becomes blocks,
-the tray takes two lines, help moves below its task), 1200 px (navigation with words at the side), 1360 px (notes beside the resume).
+860 px (comparison labels move above their columns), 900 px (contact and tags beside the qualifications on a profile),
+1000 px (rows of candidates stack, the people list becomes blocks, the tray takes two lines, help moves below its task),
+1200 px (navigation with words at the side), 1360 px (notes beside the resume).
 
 ## Components
 

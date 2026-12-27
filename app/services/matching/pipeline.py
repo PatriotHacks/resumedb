@@ -381,9 +381,6 @@ WITHHELD_NOTE_BUILTIN = ("This resume was not sent to the AI (it contains text t
 WITHHELD_NOTE = ("This resume was not sent to the matching engine (it contains text that looks like instructions, "
                  "or personal details the privacy check could not remove). It was scored by the built-in rules "
                  "only, on this computer.")
-JOB_WITHHELD_NOTE = ("The job description still looked like it contained personal details after contact "
-                     "details were removed, so it was not sent to any matching engine or AI. Every candidate "
-                     "was scored by the built-in rules on this computer.")
 
 
 def _run(job_text, resumes, top_n, spec, deadline) -> MatchReport:

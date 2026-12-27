@@ -1,7 +1,7 @@
 """Shared input limits for every live route (forms and search boxes).
 
 The same numbers are documented in README.md ("Input limits") and enforced by the routes, not only
-by helper functions; tests/test_input_limits.py posts over-limit input to each route."""
+by helper functions."""
 from __future__ import annotations
 
 import re

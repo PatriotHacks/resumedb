@@ -196,7 +196,6 @@ main:focus { outline: none; }
 
 /* ---- Containers ----------------------------------------------------------- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s5); }
-.card-tint { background: var(--tint-2); }
 /* Something to open: its edge answers the pointer or the keyboard. */
 .lift { transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
 .lift:hover, .lift:focus-within { border-color: var(--teal); box-shadow: var(--shadow-lift); }

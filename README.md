@@ -28,8 +28,8 @@ cp .env.example .env                            # optional; defaults work
 ```
 
 Open **http://127.0.0.1:5050**. (Port 5050 avoids macOS AirPlay, which often
-holds port 5000. `.venv/bin/python run.py` also works, on port 5000.) Other commands in the documentation leave out
-`.venv/bin/`: run `source .venv/bin/activate` first.
+holds port 5000. `.venv/bin/python run.py` also works, on port 5000: open http://127.0.0.1:5000,
+because AirPlay may answer at `localhost`.) Other commands in the documentation leave out `.venv/bin/`: run `source .venv/bin/activate` first.
 
 On first start the app creates `instance/mockdb.json` and seeds it with **10
 fake sample resumes** plus a demo recruiter and admin. To reset, stop the
@@ -417,9 +417,11 @@ app/
     parsing.py            text from PDF / DOCX / TXT
     document_reader.py    runs parsing and field reading in a separate process that can be stopped
     resume_fields.py      phone, location, skills, years from resume text
+    negation.py           skills and qualifications the text denies
+    duplicates.py         records that may belong to the same candidate (only a warning)
     analytics.py          figures on the analytics page (read-only)
     matching/             requirements, redaction, scoring, optional AI
-  views/                uploader, recruiter (library), admin, matching, analytics
+  views/                uploader, recruiter (library), admin, matching, analytics, welcome (home)
   matching_engine/      THE ENGINE CONTRACT: types, interface, validation, loader, template, sample data
                         (no Flask, database or parsing code; see docs/matcher-integration.md)
                         and the process a configured engine runs in
@@ -574,7 +576,8 @@ python scripts/browser_smoke.py              # needs: playwright install chromiu
 pip install --require-hashes -r locks/requirements-audit.txt && pip-audit --require-hashes --disable-pip -r locks/requirements.txt
 python scripts/check_vendor_advisories.py    # PDF.js, docx-preview, JSZip versions vs GitHub advisories
 ```
-`.github/workflows/ci.yml` runs the same steps (Python 3.11 and 3.12). Older versions are not
+`.github/workflows/ci.yml` runs the same steps (Python 3.11 and 3.12), and also a syntax check, the engine contract checks
+(`python -m app.matching_engine.check builtin` and `template`) and audits of the other two lock files. Older versions are not
 supported: `pypdf` 7 needs at least 3.10, and 3.10 no longer gets security fixes.
 
 The rule-based matcher also has a small labelled evaluation (`tests/test_eval_rules.py`). Its

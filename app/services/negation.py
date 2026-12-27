@@ -13,7 +13,7 @@ mention ("Python, no AWS") never affects it. A trailing "AWS: none" also counts.
 from __future__ import annotations
 
 import re
-from typing import Iterable, Optional, Pattern
+from typing import Optional, Pattern
 
 _CUE = re.compile(
     r"\b(?:no|not|never|none|nothing|nor|without|lacks?|lacking|lacked|zero|"

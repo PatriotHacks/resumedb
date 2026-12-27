@@ -1,5 +1,4 @@
 """Phase 3: job-input errors, AI/rules provenance, version consistency, caching."""
-import hashlib
 import io
 import json
 
