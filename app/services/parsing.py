@@ -199,9 +199,11 @@ def _read_docx(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
         length.add(separator + text)
         return text
 
-    for paragraph in doc.paragraphs:
-        parts.append(read(paragraph, "\n" if parts else ""))
-    for table in doc.tables:
+    # Paragraphs and tables in the order of the page, so what a table holds stays under its own heading.
+    for table in doc.iter_inner_content():
+        if not hasattr(table, "rows"):
+            parts.append(read(table, "\n" if parts else ""))
+            continue
         for row in table.rows:
             # The cells really in the file, each once. row.cells repeats a merged cell for every column it says it
             # spans, and that number is up to the file.

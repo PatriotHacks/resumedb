@@ -88,6 +88,7 @@
   border: 1px solid var(--border); -webkit-overflow-scrolling: touch;
 }
 .rec-viewer-status { margin: 0; padding: 2rem 1rem; text-align: center; }
+.rec-viewer-status.is-over { position: absolute; inset: 0 0 auto; pointer-events: none; }
 .rec-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
 .rec-page { display: block; max-width: 100%; height: auto; background: #fff; box-shadow: 0 0 0 1px var(--border); }
 .rec-docx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--tint); }

@@ -658,8 +658,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
   - Location is only found from a "Location:" line or a "City, ST" line.
   - Very short skill names (Go, R, C) aren't auto-tagged, to avoid false
     matches.
-  - Text in the tables of a Word file is read after all its paragraphs, so education
-    kept in a table can be "not found" on the profile and land under another heading.
+  - A Word file is read in the order of its paragraphs and tables. Text boxes and columns made without a table may still
+    come out of order. Resumes uploaded before this change keep what was read then.
   - Months count where both ends of a period name one; the total is rounded down once, to a tenth of a year. A date range
     broken over two neighbouring lines is read; one with other text between its ends is not, and that job's years are missing.
   - Job titles that begin with "Master" ("Master Sergeant", "Master Stylist") are read as

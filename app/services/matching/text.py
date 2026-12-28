@@ -53,10 +53,16 @@ def only_negated(text: str, terms: Iterable[str]) -> bool:
 
 
 def snippet(text: str, match: re.Match, width: int = 45) -> str:
-    """A short, single-line excerpt around a regex match."""
+    """A short, single-line excerpt around a regex match, of whole words. What redaction took out shows as "…": the text
+    given here is already redacted, and this only shows less of it."""
     start = max(0, match.start() - width)
     end = min(len(text), match.end() + width)
-    s = " ".join(text[start:end].split())
+    while 0 < start < match.start() and not text[start - 1].isspace():
+        start += 1
+    while match.end() < end < len(text) and not text[end].isspace():
+        end -= 1
+    s = " ".join(text[start:end].replace("[redacted]", "…").split())
+    s = re.sub(r"…(?:\s*…)+", "…", s).strip("… ")
     return ("…" if start > 0 else "") + s + ("…" if end < len(text) else "")
 
 

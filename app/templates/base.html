@@ -39,8 +39,7 @@
         <li>{{ nav(url_for('admin.index'), "admin", "Admin", ep.startswith('admin.')) }}</li>
         {% endif %}
         {% else %}
-        <li>{{ nav(url_for('uploader.home'), "home", "Home", ep == 'uploader.home') }}</li>
-        <li>{{ nav(url_for('uploader.index'), "upload", "Upload", ep in ('uploader.index', 'uploader.done')) }}</li>
+        <li>{{ nav(url_for('uploader.home'), "home", "Home", ep in ('uploader.home', 'uploader.index', 'uploader.done')) }}</li>
         <li>{{ nav(url_for('uploader.bulk'), "files", "Bulk upload", ep == 'uploader.bulk') }}</li>
         {% endif %}
       </ul>
