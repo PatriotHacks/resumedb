@@ -331,3 +331,15 @@ def test_the_same_words_still_count_when_they_are_about_the_certificate(wording)
 def test_such_a_heading_ends_the_pending_part(heading, line):
     body = f"Pending Certifications\nScrum Master\n{heading}\n{line}"
     assert _check(build_profile(Resume("Ada Synth", body)), AWS)[0] == 1
+
+
+# ---- "as planned" keeps the work verb before it from ending the entry ---------------------------------------------
+
+@pytest.mark.parametrize("case", [str, str.upper])
+@pytest.mark.parametrize("work", [
+    "ensured the maintenance window was booked as planned", "made sure the migration was scheduled as planned",
+    "saw the upgrade scheduled as expected", "kept the training booked as originally scheduled",
+    "had the review pending as expected", "got the cutover planned as scheduled", "finished the rollout as planned"])
+def test_work_done_as_planned_is_not_a_status(work, case):
+    line = case(f"AWS Certified engineer who {work}")
+    assert _check(build_profile(Resume("Ada Synth", f"Experience\n{line}")), AWS)[0] == 1

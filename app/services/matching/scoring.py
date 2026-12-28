@@ -146,14 +146,15 @@ _UNHELD = r"(?:expired|lapsed|scheduled|booked|pending|planned|expected|in\s+pro
 _UNHELD_BEFORE = re.compile(rf"\b(?:{_UNHELD}|working\s+(?:towards?|on))(?:\s*:|\s+(?:for|to\s+(?:take|sit|earn|obtain)))?"
                             r"(?:\s+(?:the|my|an?))?\s*$", re.I)
 _STATUS = re.compile(rf"\b(?:{_UNHELD}|not\s+yet(?:\s+\w+)?)\b", re.I)
-# Wording that holds a status word and yet says nothing against the certificate: an expiry that is denied, a renewal that is
-# still to come, and work that went "as planned". It is taken out before a status is read.
+# Wording that holds a status word and yet says nothing against the certificate: an expiry that is denied and a renewal that
+# is still to come. It is taken out before a status is read.
 _LAPSE = r"(?:expired|lapsed)"
 _TO_COME = r"(?:scheduled|booked|pending|planned|expected|due|in\s+progress|under\s*way|preparing|studying|pursuing)"
 _STILL_HELD = re.compile(rf"\b(?:(?:not|never|non|(?:has|have|is|was)n['’]t)(?:[\s-]+(?:yet|currently))?[\s-]+{_LAPSE}(?:\s+(?:or|nor)\s+{_LAPSE})?"
                          rf"|renewal(?:\s+(?:exam|date|is|has\s+been|currently|now))*(?:\s*[:–-])?\s*{_TO_COME}"
-                         rf"|{_TO_COME}(?:\s+(?:for|on|of))?(?:\s+(?:the|my|its|an?))?\s+renewal"
-                         r"|as\s+(?:\w+\s+)?(?:planned|scheduled|expected))\b", re.I)
+                         rf"|{_TO_COME}(?:\s+(?:for|on|of))?(?:\s+(?:the|my|its|an?))?\s+renewal)\b", re.I)
+# "as planned" says how work went. It stays in the text: without it "booked as planned" would end in "booked".
+_AS_PLANNED = re.compile(r"\bas\s+(?:\w+\s+)?(?:planned|scheduled|expected)$", re.I)
 # The words a date is written with after a status; numbers and punctuation need none.
 _DATE_WORDS = set("""a an the and or for on in by at of from since until now currently yet exam renewal completion date last next this
 early mid late end spring summer autumn fall winter week weeks month months year years ago one two three four five six few couple
@@ -189,8 +190,9 @@ def _stated(text: str) -> str:
 
 def _status_after(after: str) -> bool:
     """Does the rest of the certificate's item, after its name, give it a status: one that opens a bracket or ends the item?"""
-    return any((after[:status.start()].rstrip().endswith(("(", "["))
-                or all(word in _DATE_WORDS for word in re.findall(r"\b[a-z]+\b", _STATUS.sub(" ", after[status.end():]).lower())))
+    return any(not _AS_PLANNED.search(after[:status.end()])
+               and (after[:status.start()].rstrip().endswith(("(", "["))
+                    or all(word in _DATE_WORDS for word in re.findall(r"\b[a-z]+\b", _STATUS.sub(" ", after[status.end():]).lower())))
                for status in _STATUS.finditer(after))
 
 
@@ -207,7 +209,7 @@ def _unheld(text: str, m: "re.Match") -> bool:
     if _RENEWED.search(text, start, end):
         return False
     before, after = (_STILL_HELD.sub(" ", part) for part in (text[start:m.start()], text[m.end():end]))
-    return bool(_status_after(after) or _UNHELD_BEFORE.search(before))
+    return bool(_status_after(after) or _UNHELD_BEFORE.search(before) and not _AS_PLANNED.search(before.rstrip()))
 
 
 def _held(text: str, aliases: List[str]) -> Optional["re.Match"]:
