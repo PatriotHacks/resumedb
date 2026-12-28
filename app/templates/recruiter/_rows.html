@@ -37,8 +37,9 @@
 </form>
 {% endmacro %}
 
-{# `excerpts`: for a search, why a resume was found if its row doesn't show it. `shortlist`: the list these rows can be removed from. #}
-{% macro resume_rows(resumes, resume_tags, skills, top_skills, link_args={}, picked=[], shortlist=None, excerpts={}) %}
+{# `excerpts`: for a search, why a resume was found if its row doesn't show it. `shortlist`: the list these rows can be removed from.
+   `versions`: resume id -> (which, of how many), for a candidate with several resumes. #}
+{% macro resume_rows(resumes, resume_tags, skills, top_skills, link_args={}, picked=[], shortlist=None, excerpts={}, versions={}) %}
 <div class="rec-cols{% if shortlist %} has-remove{% endif %}" aria-hidden="true">
   <span>Compare</span><span>Candidate</span><span>Top skills</span><span>Location</span><span>Experience</span><span>Uploaded</span>
 </div>
@@ -50,7 +51,7 @@
     <div class="rr-who">
       {# The name link stretches over the whole row, so anywhere on it opens the resume. #}
       <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **link_args) }}">{{ r.candidate_name }}</a>
-      {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
+      {% if r.headline %}<div class="muted">{{ r.headline|listed }}</div>{% endif %}
       {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags" role="group">{% for t in resume_tags[r.id] %}<span class="badge">{{ t }}</span>{% endfor %}</div>{% endif %}
     </div>
     <div class="rr-skills">
@@ -59,8 +60,8 @@
     </div>
     <div class="rr-facts">
       <div><span class="visually-hidden">Location</span> {{ r.location|place or "—" }}</div>
-      <div><span class="cell-label">Experience</span> {% if r.years_experience is not none %}{{ "%g"|format(r.years_experience) }} yrs{% else %}—{% endif %}</div>
-      <div><span class="cell-label">Uploaded</span> {{ r.uploaded_at[:10] }}{% if r.source == "sample" %} <span class="rr-sample muted">Sample</span>{% endif %}</div>
+      <div><span class="cell-label">Experience</span> {% if r.years_experience is not none %}{{ r.years_experience|years }}{% else %}—{% endif %}</div>
+      <div><span class="cell-label">Uploaded</span> {{ r.uploaded_at[:10] }}{% if r.source == "sample" %} <span class="rr-sample muted">Sample</span>{% endif %}{% if r.id in versions %} <span class="rr-sample muted">Version {{ versions[r.id][0] }} of {{ versions[r.id][1] }}</span>{% endif %}</div>
     </div>
     {% if excerpts.get(r.id) %}<p class="rr-excerpt muted"><span class="visually-hidden">Found in the resume text: </span>{{ excerpts[r.id] }}</p>{% endif %}
     {% if shortlist %}

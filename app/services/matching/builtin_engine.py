@@ -35,7 +35,7 @@ AI_ONLY = "(only the AI credits this; the rule check didn't find it)"
 class BuiltinEngine(MatchEngine):
     engine_id = "builtin"
     display_name = "Built-in matcher"
-    version = "1"
+    version = "6"                    # raise when the same resume and job can score differently: saved results record it
 
     def __init__(self, allow_ai: bool = True, ai_seconds: float = AI_DEADLINE_SECONDS, ai_off_code: str = ""):
         # allow_ai=False: rules only, nothing leaves the process (used for the fallback unless
@@ -165,7 +165,9 @@ def run_builtin(job_text: str, profiles: Dict[str, CandidateProfile], top_n: int
     def order(m):
         tier = 0 if (report.mode != "ai" or m.source == "ai") else 1
         return (tier,) + tuple(rank_key(m))
-    report.matches = sorted((m for m in matches if m.raw_score > 0), key=order)[:top_n]
+    ranked = sorted((m for m in matches if m.raw_score > 0), key=order)
+    report.matches = ranked[:top_n]
+    report.left_out_scores = [m.raw_score for m in ranked[top_n:]]
     return report
 
 

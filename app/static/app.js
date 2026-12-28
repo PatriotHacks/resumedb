@@ -173,6 +173,7 @@
     var input = zone.querySelector("input[type=file]");
     var out = zone.querySelector("[data-dropzone-file]");
     if (!input) return;
+    var text = /\.txt/.test(input.accept);
     var depth = 0;
     zone.addEventListener("dragenter", function () { depth++; zone.classList.add("is-dragover"); });
     zone.addEventListener("dragleave", function () {
@@ -189,7 +190,8 @@
         // Not ">": the server's limit also counts the rest of the form. In a batch a wrong type is left to the server, so it doesn't stop the other files.
         problem = !f ? "" : f.size >= input.dataset.maxFileBytes
           ? f.name + " is too large. It must be under " + input.dataset.maxFileSize + "."
-          : /\.(pdf|docx)$/i.test(f.name) ? "" : f.name + " is not a PDF or Word (.docx) file.";
+          : (text ? /\.(pdf|docx|txt)$/i : /\.(pdf|docx)$/i).test(f.name) ? ""
+          : f.name + (text ? " is not a PDF, Word (.docx) or .txt file." : " is not a PDF or Word (.docx) file.");
         input.setCustomValidity(problem);
         if (problem && out) out.textContent = problem;
       }

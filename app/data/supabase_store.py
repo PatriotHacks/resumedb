@@ -14,7 +14,8 @@ Suggested mapping:
                        `Resume.from_dict`). The column is not unique on purpose
   add_upload        -> one transaction: pg_advisory_xact_lock on the email, then on the hash, duplicate check
                        (both rules of interface.py), insert the person if missing, insert the resume. If it fails, delete only this resume's own file
-  search_resumes    -> Postgres full-text search on a generated tsvector column; the filters are ordinary
+  search_resumes    -> Postgres full-text search on a generated tsvector column. shortcut: the column in schema.sql tells
+                       accents apart; words must match as in search_form(), so fill it from that form. The filters are ordinary
                        WHERE conditions, shared with count_resumes so pages and totals agree
   search_page       -> rows and total from one statement or one repeatable-read transaction
   tags              -> table `resume_tags` (set tag_key to tag.casefold() and compare on it)
@@ -86,6 +87,9 @@ class SupabaseStore(DataStore):
     def get_resumes(self, resume_ids: List[str]) -> List[Resume]:
         raise NotImplementedError(_MSG)
 
+    def get_resumes_named(self, names: List[str]) -> List[Resume]:
+        raise NotImplementedError(_MSG)
+
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         raise NotImplementedError(_MSG)
 
@@ -100,7 +104,8 @@ class SupabaseStore(DataStore):
     def add_resume(self, resume: Resume, file: Optional[StoredFile] = None) -> Resume:
         raise NotImplementedError(_MSG)
 
-    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False,
+                   headline_typed: bool = True) -> Resume:
         raise NotImplementedError(_MSG)
 
     def file_hash(self, resume_id: str) -> str:

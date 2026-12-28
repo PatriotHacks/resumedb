@@ -44,6 +44,8 @@ class MatchReport:
     warning: str = ""                # something went wrong / degraded
     scored_requirements: List[Requirement] = field(default_factory=list)
     candidates_considered: int = 0
+    tied_beyond: int = 0             # candidates with the score of the last one shown who didn't fit the list
+    left_out_scores: List[float] = field(default_factory=list)   # the built-in engine's, below its own cut
     # Which engine was used and, when it is "rules", why AI wasn't (shown on the results page).
     model: str = ""                  # AI model used (mode "ai")
     fallback_code: str = ""          # "" or one of ai.FALLBACK_TEXT's keys

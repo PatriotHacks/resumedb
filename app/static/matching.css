@@ -1,17 +1,6 @@
 /* Job match, saved jobs, history and analytics. Builds on style.css and recruiter.css (.split .side .list-rows). */
 .match-gap { margin-top: var(--gap); }
 .match-small { font-size: .85rem; }
-.match-file {
-  padding: .55rem .7rem; border: 1px dashed var(--edge); border-radius: var(--radius-sm);
-  background: var(--surface); cursor: pointer; transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
-}
-.match-file:hover { border-color: var(--teal); background: var(--tint-2); }
-.match-file::file-selector-button {
-  font: inherit; font-weight: 600; margin-right: .75rem; padding: .35rem .9rem; border-radius: var(--radius-sm);
-  border: 1px solid var(--edge); background: var(--surface); color: var(--teal-ink); cursor: pointer;
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
-}
-.match-file:hover::file-selector-button { background: var(--tint); color: var(--navy); }
 .list-search { margin-bottom: var(--s5); }
 .list-search > label { display: block; margin-bottom: var(--s2); }
 .list-search .hint { margin: var(--s2) 0 0; }
@@ -46,7 +35,7 @@
 .reasons-met .reasons-mark { color: var(--ok); }
 .reasons-partly .reasons-mark { color: var(--warn-ink); }
 .reasons-missing .reasons-mark, .reasons-missing .reasons-title { color: var(--danger); }
-@media (max-width: 860px) {
+@container page (max-width: 44rem) {         /* a window of 860 px at the usual text size */
   .reasons { grid-template-columns: minmax(0, 1fr); }
   .reasons li { display: block; position: relative; padding-left: 1.5rem; }     /* one running line: half the height */
   .reasons-mark { position: absolute; left: 0; }
@@ -70,7 +59,7 @@
 .criteria dt:first-child { margin-top: 0; }
 .criteria dd { margin: 0; }
 .criteria ul { list-style: none; margin: 0; padding: 0; }
-.criteria li { display: flex; justify-content: space-between; gap: 0 var(--s3); padding-block: var(--s1); border-bottom: 1px solid var(--border); }
+.criteria li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s3); padding-block: var(--s1); border-bottom: 1px solid var(--border); }
 .criteria li > span { flex: none; }
 .criteria .hint { margin-top: var(--s2); }
 
@@ -147,8 +136,10 @@
 .match-jobs tbody th { width: 34%; min-width: 9rem; overflow-wrap: anywhere; }
 .an-label { display: none; }
 
-@media (max-width: 860px) {
+@container page (max-width: 44rem) {         /* a window of 860 px at the usual text size */
+  .an-section { grid-template-columns: minmax(0, 1fr); }       /* twelve columns have eleven gaps, wider than a phone with large text */
   .an-section > * { grid-column: 1 / -1; }
+  .match-count { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   .match-tiles strong { font-size: var(--text-2xl); }
   /* Each job is a block of labelled figures, so nothing scrolls sideways. */
   .match-jobs, .match-jobs tbody, .match-jobs tbody th { display: block; }
@@ -160,7 +151,10 @@
 }
 @media (max-width: 600px) {
   .match-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
-  .match-count { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   .match-bars tbody th { width: 45%; }
   .match-jobs tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container page (max-width: 16rem) {         /* a phone with large text */
+  .match-tiles { grid-template-columns: minmax(0, 1fr); }
+  .match-bars th, .match-bars td { padding-inline: 0 var(--s1); overflow-wrap: anywhere; }
 }

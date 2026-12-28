@@ -10,6 +10,7 @@ details or address), so identity can't influence the result.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -17,9 +18,10 @@ from .redact import CandidateProfile
 from .requirements import DEV_ROLE_WORDS, Requirement, skill_spec
 from .titles import role_fit
 from .skills import IMPLIES
-from ..negation import first_affirmed
+from ..negation import first_affirmed, is_negated
+from ..resume_fields import resume_sections, section_kinds, unwrap, years_text
 from .text import (EDUCATION_LEVELS, GO_LANGUAGE_RE, YEARS_EXPERIENCE_RE, canonical_skill,
-                   cert_aliases, education_level, find_affirmed, only_negated, skill_aliases, snippet,
+                   cert_aliases, education_level, find_affirmed, find_any, only_negated, skill_aliases, snippet,
                    term_pattern, to_number)
 
 # A requirement counts as "met" (✓) at or above this credit; below it but
@@ -130,6 +132,92 @@ def _join(names: List[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+# AWS's certificates as a certifications section lists them, often without "Certified". Only there: elsewhere these are job titles.
+_AWS_CERTIFICATES = ["AWS " + name for name in ("Solutions Architect", "Developer", "SysOps Administrator", "DevOps Engineer", "Cloud Practitioner")]
+
+
+# Whether a resume says a certificate is held, read one item of a line at a time: a status or a renewal belongs to the
+# certificate in its own item. A status counts right before the name ("Studying for the …"), or after it when only dates and
+# other statuses follow ("… - exam scheduled on 03/20/2027", not "… scheduled backups") or when it opens a bracket.
+# Letter case means nothing. A heading such as "Certifications in progress" covers what is below it, up to the next heading.
+# shortcut: a status on another line, and a past "valid until" date, are not read. A sentence about work that ends in a
+# status ("… before the contract expired") reads as the certificate's.
+_UNHELD = r"(?:expired|lapsed|scheduled|booked|pending|planned|expected|in\s+progress|under\s*way|preparing|studying|pursuing)"
+_UNHELD_BEFORE = re.compile(rf"\b(?:{_UNHELD}|working\s+(?:towards?|on))(?:\s*:|\s+(?:for|to\s+(?:take|sit|earn|obtain)))?"
+                            r"(?:\s+(?:the|my|an?))?\s*$", re.I)
+_STATUS = re.compile(rf"\b(?:{_UNHELD}|not\s+yet(?:\s+\w+)?)\b", re.I)
+# Wording that holds a status word and yet says nothing against the certificate: an expiry that is denied and a renewal that
+# is still to come. It is taken out before a status is read.
+_LAPSE = r"(?:expired|lapsed)"
+_TO_COME = r"(?:scheduled|booked|pending|planned|expected|due|in\s+progress|under\s*way|preparing|studying|pursuing)"
+_STILL_HELD = re.compile(rf"\b(?:(?:not|never|non|(?:has|have|is|was)n['’]t)(?:[\s-]+(?:yet|currently))?[\s-]+{_LAPSE}(?:\s+(?:or|nor)\s+{_LAPSE})?"
+                         rf"|renewal(?:\s+(?:exam|date|is|has\s+been|currently|now))*(?:\s*[:–-])?\s*{_TO_COME}"
+                         rf"|{_TO_COME}(?:\s+(?:for|on|of))?(?:\s+(?:the|my|its|an?))?\s+renewal)\b", re.I)
+# "as planned" says how work went. It stays in the text: without it "booked as planned" would end in "booked".
+_AS_PLANNED = re.compile(r"\bas\s+(?:\w+\s+)?(?:planned|scheduled|expected)$", re.I)
+# The words a date is written with after a status; numbers and punctuation need none.
+_DATE_WORDS = set("""a an the and or for on in by at of from since until now currently yet exam renewal completion date last next this
+early mid late end spring summer autumn fall winter week weeks month months year years ago one two three four five six few couple
+january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct
+nov dec""".split())
+_RENEWED = re.compile(r"\b(?:renewed|re-?certified)\b", re.I)
+_MONTHS = r"(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
+# Where one item of a line ends: not where the next words are a date or a status, which go on about the same certificate.
+_ITEM_END = re.compile(rf"[|•·]|(?:[;,&+]|\.(?=\s)|\s/\s|\band\b)(?!\s*\(?\s*(?:\d|{_MONTHS}\.?\s+\d|"
+                       rf"(?:issued|earned|awarded|obtained|valid|exam|then|renewed|re-?certified|not\s+yet|{_UNHELD})\b))", re.I)
+_UNHELD_HEADING = re.compile(rf"\W*(?:{_UNHELD}\W+)?(?:(?:professional\s+)?(?:certifications?|certificates?|licen[cs]es?|credentials?)"
+                             rf"\W*(?:and\W+)?)+(?:{_UNHELD})?\W*", re.I)
+
+
+# Any other heading for certificates ("Earned Certifications") ends the part that is not held.
+_CERTIFICATES_HEADING = re.compile(r"(?:[\w&/-]+\s+){0,4}(?:certifications|certificates|licen[cs]es|credentials)(?:\s+[\w&/-]+){0,2}\s*:?", re.I)
+
+
+def _stated(text: str) -> str:
+    """The resume without what stands under a heading for certificates that are not held."""
+    lines = unwrap(text).split("\n")
+    kept, skip = [], False
+    for line, kind in zip(lines, section_kinds(lines)):
+        plain = _STILL_HELD.sub("", line).replace("()", "").strip()     # "Certifications (not expired)" is a plain heading
+        if _UNHELD_HEADING.fullmatch(line) and re.search(_UNHELD, line, re.I):
+            skip = True
+        elif kind or _CERTIFICATES_HEADING.fullmatch(plain) and not _STATUS.search(plain):
+            skip = False
+        if not skip:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def _status_after(after: str) -> bool:
+    """Does the rest of the certificate's item, after its name, give it a status: one that opens a bracket or ends the item?"""
+    return any(not _AS_PLANNED.search(after[:status.end()])
+               and (after[:status.start()].rstrip().endswith(("(", "["))
+                    or all(word in _DATE_WORDS for word in re.findall(r"\b[a-z]+\b", _STATUS.sub(" ", after[status.end():]).lower())))
+               for status in _STATUS.finditer(after))
+
+
+def _unheld(text: str, m: "re.Match") -> bool:
+    """Does the item that mentions the certificate say that it is not held?"""
+    start, end = text.rfind("\n", 0, m.start()) + 1, text.find("\n", m.end())
+    start, end = max(start, m.start() - 80), min(len(text) if end < 0 else end, m.end() + 120)
+    for cut in _ITEM_END.finditer(text, start, end):
+        if cut.end() <= m.start():
+            start = cut.end()
+        elif cut.start() >= m.end():
+            end = cut.start()
+            break
+    if _RENEWED.search(text, start, end):
+        return False
+    before, after = (_STILL_HELD.sub(" ", part) for part in (text[start:m.start()], text[m.end():end]))
+    return bool(_status_after(after) or _UNHELD_BEFORE.search(before) and not _AS_PLANNED.search(before.rstrip()))
+
+
+def _held(text: str, aliases: List[str]) -> Optional["re.Match"]:
+    """First mention of the certificate that is neither negated nor said to be not held, or None."""
+    return next((m for alias in aliases for m in term_pattern(alias).finditer(text)
+                 if not is_negated(text, m.start(), m.end()) and not _unheld(text, m)), None)
+
+
 def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -> Tuple[float, str]:
     """(credit, detail) for one requirement."""
     if req.kind == "skill":
@@ -159,22 +247,26 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
 
     if req.kind == "certification":
         aliases = cert_aliases(req.value)
-        m = find_affirmed(profile.text, aliases)          # "No AWS certification" earns nothing
+        text = _stated(profile.text)
+        m = _held(text, aliases)                          # "No AWS certification" and "… (expired)" earn nothing
         if not m:
-            if not only_negated(profile.text, aliases) and find_affirmed(" ; ".join(profile.skills), aliases):
+            # A tag counts only if the text says nothing at all about the certificate.
+            bare = _AWS_CERTIFICATES if req.value == "AWS Certified" else []
+            if not find_any(profile.text, aliases + bare) and find_affirmed(" ; ".join(profile.skills), aliases):
                 return 1.0, "listed in skills"
-            return 0.0, "not found in resume"
-        return 1.0, f"“{snippet(profile.text, m)}”"
+            listed = "\n".join(line for kind, _, body in resume_sections(text) if kind == "credentials" for line in body)
+            m = _held(listed, bare)
+            return (1.0, f"“{snippet(listed, m)}”") if m else (0.0, "not found in resume")
+        return 1.0, f"“{snippet(text, m)}”"
 
     if req.kind == "years":
         years, source = candidate_years(profile)
         need = float(req.value)
         if years is None:
             return 0.0, "years of experience not stated"
-        y = int(years) if years.is_integer() else years
         if years >= need:
-            return 1.0, f"{y} years (estimated from the resume)"
-        return max(0.0, years / need), f"{y} years, estimated (below the {req.label.split()[0]} asked for)"
+            return 1.0, f"{years_text(years)} (estimated from the resume)"
+        return max(0.0, years / need), f"{years_text(years)}, estimated (below the {req.label.split()[0]} asked for)"
 
     if req.kind == "education":
         have = education_level(profile.text, affirmed=True)
@@ -186,9 +278,8 @@ def _check(profile: CandidateProfile, req: Requirement, relevant: bool = True) -
             # experience stands in for the degree.
             years, _ = candidate_years(profile)
             if years is not None and years >= EQUIVALENT_EXPERIENCE_YEARS:
-                y = int(years) if float(years).is_integer() else years
                 have_txt = f"{EDUCATION_LEVELS[have]}, and " if have else "no degree listed, but "
-                return 1.0, f"{have_txt}{y} years of experience counts as equivalent"
+                return 1.0, f"{have_txt}{years_text(years)} of experience counts as equivalent"
         if have >= 1 and have == need - 1:   # (level 0 = no degree found: no credit)
             return 0.5, f"{EDUCATION_LEVELS[have]} (one level below)"
         return 0.0, "no matching degree found"

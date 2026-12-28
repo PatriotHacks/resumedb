@@ -16,6 +16,7 @@ import os
 import time
 import zipfile
 from dataclasses import dataclass
+from typing import List
 
 from app.validation import valid_unicode
 
@@ -104,6 +105,31 @@ class _TextLimit:
             raise UnsupportedFile(f"This {self._kind} contains too much text to process.")
 
 
+def _page_text(page) -> str:
+    """The page's text, with the line breaks that pypdf misses below larger type. It compares the step down to the next text
+    with the size of the text above, so a line set close under a large name was joined to it: "Ada SynthEngineer"."""
+    pieces: List[str] = []
+    breaks: List[int] = []                        # which pieces start a line that pypdf joined to the one above
+    above = None                                  # (height on the page, size) of the text before, None where nothing can be told
+
+    def visit(text, page, line, _font, size) -> None:                  # two PDF matrices: where the page's and the line's origin is
+        nonlocal above
+        if text.strip():
+            upright = not (page[1] or page[2] or line[1] or line[2])
+            here = (line[5] * page[3] + page[5], size * abs(line[3] * page[3])) if upright else None
+            if here and above and not pieces[-1].endswith("\n") and here[1] < above[1] and above[0] - here[0] > 0.8 * here[1]:
+                breaks.append(len(pieces))
+            above = here
+        if text:
+            pieces.append(text)
+    whole = page.extract_text(visitor_text=visit) or ""
+    if breaks and "".join(pieces) == whole:
+        for i in breaks:
+            pieces[i - 1], pieces[i] = pieces[i - 1].rstrip(" "), "\n" + pieces[i].lstrip(" ")
+        whole = "".join(pieces)
+    return whole
+
+
 def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     if b"%PDF-" not in data[:1024]:
         raise UnsupportedFile("This file isn't a PDF, even though its name says so.")
@@ -117,7 +143,7 @@ def _read_pdf(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
     parts, length = [], _TextLimit(limits.max_text_chars, "PDF")
     for page in reader.pages:
         deadline.check()
-        chunk = page.extract_text() or ""
+        chunk = _page_text(page)
         length.add("\n" + chunk if parts else chunk)
         parts.append(chunk)
     return "\n".join(parts)
@@ -180,7 +206,10 @@ def _read_docx(data: bytes, limits: ParseLimits, deadline: _Deadline) -> str:
             # The cells really in the file, each once. row.cells repeats a merged cell for every column it says it
             # spans, and that number is up to the file.
             length.add("\n" if parts else "")
-            parts.append(" | ".join([read(_Cell(tc, table), " | " if i else "") for i, tc in enumerate(row._tr.tc_lst)]))
+            cells = row._tr.tc_lst
+            # A cell of several paragraphs is a column of the page, so what it ends with and the next cell are not one line.
+            between = "\n" if any(len(tc.p_lst) > 1 for tc in cells) else " | "
+            parts.append(between.join([read(_Cell(tc, table), between if i else "") for i, tc in enumerate(cells)]))
     return "\n".join(parts)
 
 

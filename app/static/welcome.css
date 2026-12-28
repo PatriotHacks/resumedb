@@ -1,7 +1,7 @@
 /* Home pages (recruiter, admin, uploader). Builds on style.css.
    A 12-column grid: section headings take 4 columns, their content 8. Everything is on the page from the start;
    the only motion (last block) follows the scroll position and never hides or fades anything. */
-.home-hero, .home-section, .home-company { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--s5); }
+.home-hero, .home-section, .home-company { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: min(var(--s5), 3vw); }  /* eleven gaps: larger text must not fill the row */
 
 .home-hero { align-items: center; padding-block: var(--s6) var(--s9); }
 .home-hero > div { grid-column: span 7; }
@@ -41,7 +41,7 @@
 .home-arrow { color: var(--teal-ink); transition: transform var(--med) var(--ease); }
 .home-directory li:hover .home-arrow, .home-directory li:focus-within .home-arrow { transform: translateX(4px); }
 
-.home-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+.home-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); gap: var(--s5); }
 .home-steps h3 { margin-bottom: var(--s2); }
 
 /* ---- Who runs it ---------------------------------------------------------- */
@@ -50,6 +50,7 @@
 .home-company-name { display: flex; align-items: center; gap: var(--s3); color: #fff; font-weight: 600; }
 
 @media (max-width: 860px) {
+  .home-hero, .home-section, .home-company { column-gap: 0; }        /* everything spans all twelve */
   .home-hero { padding-block: var(--s5) var(--s8); row-gap: var(--s7); }
   .home-hero > div, .home-label, .home-body, .home-company p, .home-sheets { grid-column: 1 / -1; }
   .home-section { padding-bottom: var(--s8); row-gap: var(--s5); }

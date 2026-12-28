@@ -18,10 +18,10 @@ from app.views.recruiter import excerpt, place, reading_text, row_skills
 from tests.cross_industry import JOBS, RESUMES
 from tests.fixtures_util import make_docx
 
-ROLES = {   # how many positions each resume has, the first of them, and the years they span up to 2026
-    "nurse.pdf": (3, "Charge Nurse", 14), "electrician.pdf": (3, "Lead Electrician", 15), "chef.docx": (3, "Executive Chef", 17),
-    "teacher.docx": (3, "Head of Year 10", 17), "lawyer.pdf": (3, "Senior Employment Counsel", 14),
-    "logistics.pdf": (3, "Operations Manager", 11), "accountant.pdf": (3, "Finance Manager", 9), "site-manager.docx": (3, "Site Manager", 20),
+ROLES = {   # how many positions each resume has, the first of them, and the years they span up to the end of 2026
+    "nurse.pdf": (3, "Charge Nurse", 14.3), "electrician.pdf": (3, "Lead Electrician", 15.3), "chef.docx": (3, "Executive Chef", 17),
+    "teacher.docx": (3, "Head of Year 10", 17.2), "lawyer.pdf": (3, "Senior Employment Counsel", 14),
+    "logistics.pdf": (3, "Operations Manager", 11), "accountant.pdf": (3, "Finance Manager", 9), "site-manager.docx": (3, "Site Manager", 20.4),
 }
 CREDENTIAL = {"nurse.pdf": "CCRN", "electrician.pdf": "ECS Gold Card", "chef.docx": "ServSafe", "teacher.docx": "Qualified Teacher Status",
               "lawyer.pdf": "Illinois, 2011", "logistics.pdf": "OSHA 30", "accountant.pdf": "CPA", "site-manager.docx": "SMSTS"}

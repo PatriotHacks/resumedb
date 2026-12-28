@@ -166,6 +166,16 @@
     return css;
   }
 
+  // Word's bullets are codes that only its Symbol and Wingdings fonts know. Elsewhere they are empty boxes.
+  var BULLETS = { "\uf0b7": "\u2022", "\uf0a7": "\u25aa", "\uf0d8": "\u27a2", "\uf0fc": "\u2713", "\uf076": "\u2756", "\uf0a8": "\u25c7" };
+  var CODES = /[\uf076\uf0a7\uf0a8\uf0b7\uf0d8\uf0fc]/g;
+  // The font goes too, in the rules that hold such a code only: a Symbol font need not have the ordinary character.
+  function plainBullets(text) {
+    return text.replace(/\{[^{}]*[\uf076\uf0a7\uf0a8\uf0b7\uf0d8\uf0fc][^{}]*\}/g, function (rule) {
+      return rule.replace(/font-family:[^;}]*(Symbol|Wingdings)[^;}]*/gi, "font-family: inherit");
+    }).replace(CODES, function (c) { return BULLETS[c]; });
+  }
+
   function showDocx(buffer) {
     if (!window.docx || !window.JSZip) throw new Error("the Word viewer did not load");
     var body = document.createElement("div");
@@ -194,7 +204,7 @@
       frame.setAttribute("sandbox", "");               // no scripts, no same-origin, no navigation
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.setAttribute("title", viewer.getAttribute("aria-label") || "Resume document");
-      frame.srcdoc = doc;
+      frame.srcdoc = plainBullets(doc);
       viewer.textContent = "";
       viewer.appendChild(frame);
     });

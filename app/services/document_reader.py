@@ -131,7 +131,11 @@ def _main() -> None:
         raise
     except Exception as exc:                          # never its message: it may quote the file
         answer = {"error": type(exc).__name__, "at": safelog.error_at(exc)}
-    sys.stdout.write(json.dumps(answer))
+    reply = json.dumps(answer)
+    # The watching thread looks only now and then, and can miss a peak reached just before the end.
+    if sys.platform != "win32" and _memory_used() > limits.max_memory_bytes:
+        os._exit(_TOO_MUCH_MEMORY)
+    sys.stdout.write(reply)
 
 
 if __name__ == "__main__":

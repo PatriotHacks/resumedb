@@ -120,8 +120,13 @@
   </div>
   {% else %}
   <div class="empty">
+    {% if q or role_filter %}
     <p>No people match this filter.</p>
     <p><a href="{{ url_for('admin.index') }}">Show everyone</a></p>
+    {% else %}
+    <p><strong>Nobody has been added yet.</strong></p>
+    <p class="muted">People appear here when they upload a resume, or with “Add a person” above.</p>
+    {% endif %}
   </div>
   {% endif %}
 </section>

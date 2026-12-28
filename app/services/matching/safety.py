@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-from .sensitive import simple_letters
+from ..letters import simple_letters
 
 _AI = (r"(?:an?\s+|the\s+|any\s+|all\s+)?(?:automated\s+|large\s+)?(?:ai|a\.i\.|llms?|language\s+models?|chat\s?gpt|gpt(?:-?\d\w*)?|"
        r"claude|gemini|chat\s?bots?)(?:\s+(?:language\s+)?(?:models?|assistants?|reviewers?|recruiters?|screeners?|systems?|tools?|agents?))?")

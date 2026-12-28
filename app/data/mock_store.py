@@ -14,12 +14,13 @@ import threading
 from dataclasses import asdict
 from typing import Dict, List, Optional, Tuple
 
-from app.services.duplicates import is_same_upload
+from app.services.duplicates import is_same_upload, is_version_of
+from app.services.letters import search_form
 from app.validation import MAX_SHORTLIST, MAX_TAGS, valid_unicode
 
 from .interface import DataStore, DuplicateFile, EditedMeanwhile, FeedbackChanged, LastAdminError, NotFound, ResultDeleted
 from .models import (ASSESSMENTS, Feedback, Note, Person, Resume, ResumeFilters, Role, SavedCandidate, SavedJob, SavedMatch, Shortlist, StoredFile,
-                     utc_now, email_key)
+                     utc_now, email_key, name_key)
 
 
 class MockStore(DataStore):
@@ -143,9 +144,9 @@ class MockStore(DataStore):
 
     @staticmethod
     def _word_patterns(query: str) -> List[re.Pattern]:
-        """One pattern per query word, for lower-case text. Whole words only, so short terms like "go", "r" or
+        """One pattern per query word, for a text in search_form(), so accents don't matter. Whole words only, so short terms like "go", "r" or
         "c++" don't hit inside other words ("google", "react")."""
-        return [re.compile(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])") for w in query.lower().split()]
+        return [re.compile(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])") for w in search_form(query).split()]
 
     @staticmethod
     def _page(found: list, page: int, page_size: int) -> tuple:
@@ -153,7 +154,7 @@ class MockStore(DataStore):
         return found[(page - 1) * page_size:page * page_size], len(found), page
 
     def _filtered(self, resumes: List[Resume], f: ResumeFilters) -> List[Resume]:
-        title, location = f.title.casefold(), f.location.casefold()
+        title, location = search_form(f.title), search_form(f.location)
         skills = [{s.casefold() for s in spellings} for spellings in f.skills]
         tags = {t.casefold() for t in f.tags}
         tagged: Dict[str, set] = {}
@@ -166,7 +167,7 @@ class MockStore(DataStore):
                         (f.min_years or 0) <= r.years_experience <= (float("inf") if f.max_years is None else f.max_years)):
                     return False
             has = {s.casefold() for s in r.skills}
-            return (title in r.headline.casefold() and location in r.location.casefold()
+            return (title in search_form(r.headline) and location in search_form(r.location)
                     and all(has & spellings for spellings in skills) and tags <= tagged.get(r.id, set()))
         return [r for r in resumes if keep(r)]
 
@@ -179,7 +180,7 @@ class MockStore(DataStore):
         if sort == "oldest":
             resumes.reverse()
         elif sort == "name":
-            resumes.sort(key=lambda r: r.candidate_name.casefold())
+            resumes.sort(key=lambda r: search_form(r.candidate_name))
         elif sort in ("most_experience", "least_experience"):
             sign = -1 if sort == "most_experience" else 1
             resumes.sort(key=lambda r: (r.years_experience is None, sign * (r.years_experience or 0)))
@@ -188,10 +189,10 @@ class MockStore(DataStore):
             return resumes
         scored = []
         for r in resumes:
-            hay = " ".join([r.candidate_name, r.headline, " ".join(r.skills), r.text]).lower()
+            hay = search_form(" ".join([r.candidate_name, r.headline, " ".join(r.skills), r.text]))
             hits = [len(p.findall(hay)) for p in patterns]
             if all(hits):
-                named = sum(bool(p.search(r.candidate_name.lower())) for p in patterns)
+                named = sum(bool(p.search(search_form(r.candidate_name))) for p in patterns)
                 scored.append(((named, sum(hits)), r))
         # stable sort keeps newest-first (then id) among equal scores
         if not sort:
@@ -204,6 +205,13 @@ class MockStore(DataStore):
         wanted = set(resume_ids)
         found = {r["id"]: Resume.from_dict(r) for r in self._read()["resumes"] if r["id"] in wanted}
         return [found[i] for i in resume_ids if i in found]
+
+    def get_resumes_named(self, names: List[str]) -> List[Resume]:
+        wanted = {name_key(n) for n in names}
+        if not wanted:
+            return []
+        found = [Resume.from_dict(r) for r in self._read()["resumes"] if name_key(r["candidate_name"]) in wanted]
+        return sorted(found, key=lambda r: (r.uploaded_at, r.id))
 
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         return len(self._matching(query, filters))
@@ -239,10 +247,13 @@ class MockStore(DataStore):
         with self._lock:
             return self._save_resume(self._read(), resume, file)
 
-    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False,
+                   headline_typed: bool = True) -> Resume:
         with self._lock:
             copies = self.resumes_with_file(hashlib.sha256(file.data).hexdigest())
-            if copies and (unique_file or any(is_same_upload(resume, c) for c in copies)):
+            # A headline left blank corrects nothing: what was read from the file can differ from what was typed before.
+            same = is_same_upload if headline_typed else is_version_of
+            if copies and (unique_file or any(same(resume, c) for c in copies)):
                 raise DuplicateFile("this file is already stored")
             db = self._read()
             person = self.find_person_by_email(resume.email)
@@ -530,7 +541,7 @@ class MockStore(DataStore):
     def job_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedJob], int, int]:
         patterns = self._word_patterns(query)
         jobs = [SavedJob.from_dict(j) for j in self._read()["saved_jobs"]
-                if all(p.search(f"{j['title']} {j['description']}".lower()) for p in patterns)]
+                if all(p.search(search_form(f"{j['title']} {j['description']}")) for p in patterns)]
         jobs.sort(key=lambda j: (j.updated_at or j.created_at, j.id), reverse=True)
         return self._page(jobs, page, page_size)
 
@@ -579,7 +590,7 @@ class MockStore(DataStore):
     def saved_match_page(self, query: str, page: int, page_size: int) -> Tuple[List[SavedMatch], int, int]:
         patterns = self._word_patterns(query)
         found = [SavedMatch.from_dict(m) for m in self._read()["saved_matches"]
-                 if all(p.search(f"{m['title']} {m['job_text']}".lower()) for p in patterns)]
+                 if all(p.search(search_form(f"{m['title']} {m['job_text']}")) for p in patterns)]
         found.sort(key=lambda m: (m.matched_at, m.id), reverse=True)
         return self._page(found, page, page_size)
 

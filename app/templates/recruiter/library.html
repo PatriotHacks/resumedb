@@ -94,7 +94,7 @@
 
 {% if resumes or picked %}{{ compare_tray(max_compare, args, picked, resumes, ("recruiter.library", args)) }}{% endif %}
 {% if resumes %}
-{{ resume_rows(resumes, resume_tags, skills, top_skills, args, args.get("compare", []), excerpts=excerpts) }}
+{{ resume_rows(resumes, resume_tags, skills, top_skills, args, args.get("compare", []), excerpts=excerpts, versions=versions) }}
 {% if pages > 1 %}
 {{ pager("recruiter.library", args, page, pages, "Library pages") }}
 {% endif %}

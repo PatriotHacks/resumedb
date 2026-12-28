@@ -8,11 +8,7 @@ from __future__ import annotations
 import re
 from typing import List, Tuple
 
-from app.data.models import Resume, email_key
-
-
-def _name(resume: Resume) -> str:
-    return " ".join(resume.candidate_name.casefold().split())
+from app.data.models import Resume, email_key, name_key
 
 
 def _phone(resume: Resume) -> str:
@@ -31,7 +27,7 @@ def _same_contact(resume: Resume, other: Resume) -> bool:
 def is_version_of(resume: Resume, other: Resume) -> bool:
     """Same email and name: another version from the same candidate. This is the only rule for that, so a pair
     is never called a version in one place and a possible duplicate in another."""
-    return _same_contact(resume, other) and _name(resume) == _name(other)
+    return _same_contact(resume, other) and name_key(resume.candidate_name) == name_key(other.candidate_name)
 
 
 def is_same_upload(resume: Resume, other: Resume) -> bool:
@@ -51,5 +47,5 @@ def possible_duplicates(resume: Resume, others: List[Resume]) -> List[Tuple[Resu
             reason = "same phone number, different email address"
         else:
             continue
-        found.setdefault((email_key(other.email), _name(other)), (other, reason))
+        found.setdefault((email_key(other.email), name_key(other.candidate_name)), (other, reason))
     return list(found.values())

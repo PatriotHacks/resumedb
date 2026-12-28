@@ -10,7 +10,7 @@ import io
 import re
 from collections import Counter
 from itertools import islice
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from flask import (Blueprint, abort, flash, make_response, redirect, render_template,
                    request, send_file, url_for)
@@ -20,10 +20,11 @@ from app.auth import current_author, require_role
 from app.data import EditedMeanwhile, NotFound, get_store
 from app.data.models import SORTS, Resume, ResumeFilters, Role
 from app.services.duplicates import is_version_of, possible_duplicates
+from app.services.letters import same_letters, search_form, simple_letters
 from app.services.matching import forget_prepared
 from app.services.matching.redact import POSTAL_RE, STREET_FIRST_RE, STREET_RE, hide_contact_details, hide_personal_lines
 from app.services.matching.text import skill_aliases
-from app.services.resume_fields import find_education, find_roles, resume_sections, section_kinds, section_lines, unwrap
+from app.services.resume_fields import find_education, find_roles, resume_sections, section_kinds, section_lines, unwrap, years_text
 from app.validation import (MAX_COMPARE, MAX_NOTE, MAX_QUERY, MAX_SHORTLIST_NAME, MAX_TAG, MAX_TAGS, MAX_YEARS, clamp_query,
                             clean_label, clean_note, note_error, shortlist_error, tag_error)
 
@@ -52,20 +53,14 @@ MAX_MARKS = 1000
 
 
 def _query_terms(query: str) -> List[str]:
-    """Split a search query into distinct, non-empty words."""
-    seen, terms = set(), []
-    for word in query.split():
-        key = word.lower()
-        if key not in seen:
-            seen.add(key)
-            terms.append(word)
-    return terms
+    """The distinct words of a search query, in search_form()."""
+    return list(dict.fromkeys(search_form(query).split()))
 
 
 def _whole_words(terms: List[str]) -> "re.Pattern":
-    # Mirror the store's whole-word, case-insensitive matching. (?<!\w)/(?!\w)
+    # For a text in search_form(), like the store's whole-word matching. (?<!\w)/(?!\w)
     # are used instead of \b so terms like "c++" or "ci/cd" still match.
-    return re.compile(r"(?<!\w)(" + "|".join(re.escape(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
+    return re.compile(r"(?<!\w)(" + "|".join(re.escape(t) for t in terms) + r")(?!\w)")
 
 
 def highlight(text: str, query: str) -> Markup:
@@ -78,10 +73,10 @@ def highlight(text: str, query: str) -> Markup:
     terms = _query_terms(query)
     if not terms:
         return escape(text)
-    pattern = _whole_words(terms)
+    pattern, text = _whole_words(terms), same_letters(text)
     out, last = [], 0
-    for m in islice(pattern.finditer(text), MAX_MARKS):
-        out += [escape(text[last:m.start()]), Markup("<mark>"), escape(m.group(0)), Markup("</mark>")]
+    for m in islice(pattern.finditer(simple_letters(text)), MAX_MARKS):           # as long as the text, letter for letter
+        out += [escape(text[last:m.start()]), Markup("<mark>"), escape(text[m.start():m.end()]), Markup("</mark>")]
         last = m.end()
     return Markup("").join([*out, escape(text[last:])])
 
@@ -104,29 +99,30 @@ def excerpt(resume: Resume, query: str, skills: List[str]) -> Markup:
     """The words around the first search word that the resume's row in the library doesn't show, so that every
     result says why it was found. Empty if the row shows them all. Contact details stay out: a list shows many
     people at once, and they are one click away in the profile."""
-    row = " ".join([resume.candidate_name, resume.headline, *skills[:TOP_SKILLS]])
-    text = " ".join(hide_personal_lines(resume.text).split())
+    row = search_form(" ".join([resume.candidate_name, resume.headline, *skills[:TOP_SKILLS]]))
+    text = same_letters(" ".join(hide_personal_lines(resume.text).split()))
+    plain = simple_letters(text)                                # as long as the text, letter for letter
     for pattern in (_whole_words([t]) for t in _query_terms(query)):
         if pattern.search(row):
             continue
         seen = 0
         for _ in range(MAX_EXCERPT_TRIES):
-            found = pattern.search(text, seen)
+            found = pattern.search(plain, seen)
             if not found:
                 break
             # Hidden before it is cut to length, or half a phone number would be left at the edge.
             start = max(0, found.start() - 200)
             around = hide_contact_details(text[start:found.end() + 200])
-            again = pattern.search(around)
+            again = pattern.search(simple_letters(around))
             if again:
                 before, after = around[:again.start()], around[again.end():]
                 if start or len(before) > 60:
                     before = "…" + before[-60:].partition(" ")[2]
                 if len(after) > 90:
                     after = after[:90].rpartition(" ")[0] + "…"
-                return highlight(before + again.group() + after, query)
+                return highlight(before + around[again.start():again.end()] + after, query)
             seen = found.end() + 100                            # what comes before was in `around`
-        if seen or pattern.search(" ".join(resume.text.split())):
+        if seen or pattern.search(search_form(" ".join(resume.text.split()))):
             return Markup("Only in the contact details")
     return Markup("")
 
@@ -156,6 +152,11 @@ def place(location: str) -> str:
              else re.sub(r"^(?:[A-Z]{1,2}-)?\d{5,6} (?=\D+$)|(?<=\D) \d{5,6}$", "", part) for part in parts]
     kept = [part for part in parts if part and not re.search(r"\d", part)]
     return ", ".join(kept) or ("See profile" if parts != [""] else "")
+
+
+bp.add_app_template_filter(years_text, "years")
+# A headline in a list of several people. Also for records stored before headlines read from a file were checked.
+bp.add_app_template_filter(hide_contact_details, "listed")
 
 
 def _get_resume_or_404(resume_id: str) -> Resume:
@@ -268,6 +269,7 @@ def library():
                            resume_tags=store.get_tags([r.id for r in resumes]), max_compare=MAX_COMPARE,
                            picked=store.get_resumes(args.get("compare", [])),
                            max_years=MAX_YEARS, max_tags=MAX_TAGS,
+                           versions=_versions(resumes),
                            top_skills=TOP_SKILLS, total=total, page=page, pages=pages,
                            first=first, last=first + len(resumes) - 1 if resumes else 0), 400 if error else 200
 
@@ -286,6 +288,17 @@ def _newer_version(resume: Resume, everyone):
     newer = [r for r in everyone
              if is_version_of(resume, r) and r.id != resume.id and r.uploaded_at > resume.uploaded_at]
     return max(newer, key=lambda r: r.uploaded_at) if newer else None
+
+
+def _versions(shown: List[Resume]) -> Dict[str, Tuple[int, int]]:
+    """Resume id -> (which version, of how many), oldest first, for each of `shown` whose candidate has several."""
+    named = get_store().get_resumes_named([r.candidate_name for r in shown])      # versions have the same name
+    found = {}
+    for r in shown:
+        same = [o.id for o in named if o.id == r.id or is_version_of(r, o)]
+        if len(same) > 1 and r.id in same:                  # not if it was deleted since the page read it
+            found[r.id] = same.index(r.id) + 1, len(same)
+    return found
 
 
 def _viewer_kind(filename: str, content_type: str) -> str:
@@ -475,6 +488,7 @@ def _shortlist_page(shortlist, status: int = 200, **form_state):
                            skills={r.id: row_skills(r) for r in resumes},
                            resume_tags=store.get_tags([r.id for r in resumes]), top_skills=TOP_SKILLS,
                            args=args, max_compare=MAX_COMPARE, max_name=MAX_SHORTLIST_NAME,
+                           versions=_versions(resumes),
                            picked=store.get_resumes(args.get("compare", [])),
                            **form_state), status
 

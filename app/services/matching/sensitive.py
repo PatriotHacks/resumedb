@@ -13,31 +13,15 @@ kept is always the original text.
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import Callable, List, Optional, Tuple
 
+from app.services.letters import PLAIN, same_letters, simple_letters
 from app.services.resume_fields import SKILLS as RESUME_SKILLS, shorten_blanks
 
 from .skills import CERTIFICATIONS, SKILLS
 
 # ---- look-alike characters ---------------------------------------------------------------------------
 _INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
-_PLAIN = {c: "-" for c in (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2043, 0x2212, 0xFE58, 0xFE63, 0xFF0D)}
-_PLAIN.update({c: " " for c in (0x00A0, 0x1680, *range(0x2000, 0x200B), 0x202F, 0x205F, 0x3000)})
-_PLAIN.update({c: chr(c - 0xFEE0) for c in range(0xFF01, 0xFF5F) if c != 0xFF0D})      # full-width ASCII
-
-
-# Not basic Latin, so no "ª" and "µ"; and not the two ligatures that stand for whole phrases of up to 18 characters.
-_LATER_LETTERS = re.compile("[^\\W\\d_\x00-\u02ff\ufdfa\ufdfb]+")
-
-
-def same_letters(text: str) -> str:
-    """One spelling for letters Unicode can write in several ways: "é" as one character or as "e" and an accent, "ﬁ"
-    as a ligature or as "fi". Names must be compared in this form. Signs such as "™" stay what they are."""
-    if text.isascii():
-        return text
-    text = _LATER_LETTERS.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
-    return unicodedata.normalize("NFC", text)
 
 
 def drop_invisible(text: str) -> str:
@@ -49,36 +33,10 @@ def drop_invisible(text: str) -> str:
 
 def shadow(text: str) -> str:
     """`text` with look-alike characters made plain. Always the same length as `text`."""
-    return text.translate(_PLAIN)
+    return text.translate(PLAIN)
 
 
 # ---- names, however they are typed -------------------------------------------------------------------
-# Letters of other alphabets that look like a Latin one, and Latin letters whose stroke is not an accent. Lower case only.
-_LOOKS_LIKE = dict(zip("авекмнорстухіјѕԁһӏԛԝ" "αβεζηικμνορτυχϲ" "øłđðħıŧſɑɡ",
-                       "abekmhopctyxijsdhlqw" "abezhikmnoptyxc" "olddhitsag", strict=True))
-
-
-class _Simple(dict):
-    """Character code -> its simple form, worked out when first needed."""
-
-    def __missing__(self, code: int) -> str:
-        char = chr(code).lower()[0]
-        base, *marks = unicodedata.normalize("NFD", char)
-        if marks and base < "\u0530" and all(map(unicodedata.combining, marks)):      # Latin, Greek and Cyrillic accents
-            char = base
-        self[code] = char = {"ς": "σ", "µ": "m"}.get(char) or _LOOKS_LIKE.get(char, char)
-        return char
-
-
-_SIMPLE = _Simple(_PLAIN)
-
-
-def simple_letters(text: str) -> str:
-    """`text` in lower case, without accents, and with look-alike letters as Latin ones, so "Núñez", "NUNEZ" and a
-    "Nunez" with a Cyrillic "e" are equal. Always the same length as `text`. Only for finding names, never kept."""
-    return text.translate(_SIMPLE)
-
-
 # Letters that are also written as two, and two that may stand for such a letter: "Müller" and "Mueller". Digits in place of
 # letters: "J0rdan". Only in names of five letters or more, where nothing else looks the same.
 _TWO_LETTERS = {"ä": "ae", "ö": "oe", "ü": "ue", "å": "aa", "ø": "oe", "æ": "ae", "œ": "oe", "ß": "ss"}
@@ -107,11 +65,43 @@ def value_pattern(value: str) -> str:
     parts = [part for part in ([p for p in word if re.search(r"[^\W\d_]", p)] for word in letters) if len(part) >= 2]
     if len(parts) >= 2 and sum(map(len, parts)) >= 6:
         forms.append(r"(?<![^\W\d_])" + r"[\W_]{0,10}".join(r"[\W_]{0,2}".join(p) for p in parts) + r"(?![^\W\d_])")
+        # What follows may be joined to the name where a file lost a line break: "Jordan SynthEngineer", "JordanSynthCV".
+        forms.append(r"(?<![^\W\d_])" + r"[\W_]{1,10}".join(r"[\W_]{0,2}".join(p) for p in parts))
         if sum(map(len, parts)) >= 8:
-            forms.append("".join(map("".join, parts)))                          # "JordanSynthCV"
+            forms.append("".join(map("".join, parts)))
     elif len(words) == 1 and len(words[0]) >= 4 and words[0].isalpha():
         forms.append(r"(?<![^\W\d_])" + r"[\W_]".join(letters[0]) + r"(?![^\W\d_])")
     return "|".join(forms)
+
+
+def glued_name(value: str) -> Optional["re.Pattern"]:
+    """A name of two words or more wherever it begins a word, also joined to what follows or to itself, as a file that lost a
+    break gives it: "Bo LinEngineer", "BoLinEngineer". lost_break() says which matches are meant. Search in simple_letters(text)."""
+    words = [simple_letters(w) for w in drop_invisible(value).split()]
+    if len(words) < 2 or len(words[-1]) < 2 or not all(w[0].isalpha() for w in words):
+        return None
+    return re.compile(r"(?<![^\W\d_])" + r"([\W_]{0,10})".join(map(re.escape, words)))
+
+
+def lost_break(text: str, match: "re.Match") -> bool:
+    """Does the casing of `text` show that the words of this match are a name, and that the name ends where the match ends?
+    Words written together need a capital each ("BoLin"). The name ends before a capitalised word ("LinEngineer"), at a
+    change from small letters to a capital ("LinQA"), or, all in capitals, before more of them ("LINENGINEER", which over a
+    short name also takes "LINUX"). "Bo Linux" stays."""
+    start, end = match.span()
+    joined = [i for i in range(1, len(match.groups()) + 1) if not match.group(i)]
+    if any(not text[match.end(i)].isupper() for i in joined):
+        return False
+    after = text[end:end + 2]
+    if len(after) == 2 and after[0].isupper() and after[1].islower():
+        return True
+    if match.start(1) - start < 2:                      # after an initial, "a LiDAR" is not "A. Li"
+        return False
+    if joined and not after[:1].isalpha():
+        return True
+    if text[end - 1].islower():
+        return after[:1].isupper()
+    return text[start:end].isupper() and len(after) == 2 and after.isupper()
 
 
 # ---- email written to dodge scrapers -----------------------------------------------------------------

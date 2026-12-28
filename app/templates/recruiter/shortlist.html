@@ -40,7 +40,7 @@
 {% set here = dict(args, shortlist=shortlist.id) %}
 {% if resumes or picked %}{{ compare_tray(max_compare, here, picked, resumes, ("recruiter.shortlist", dict(args, shortlist_id=shortlist.id))) }}{% endif %}
 {% if resumes %}
-{{ resume_rows(resumes, resume_tags, skills, top_skills, here, args.get("compare", []), shortlist) }}
+{{ resume_rows(resumes, resume_tags, skills, top_skills, here, args.get("compare", []), shortlist, versions=versions) }}
 {% else %}
 <div class="empty">
   <p><strong>This shortlist is empty.</strong></p>

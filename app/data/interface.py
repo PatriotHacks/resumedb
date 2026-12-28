@@ -78,6 +78,10 @@ class DataStore(ABC):
         """The resumes with these ids, in the order given. Ids that don't exist are left out."""
 
     @abstractmethod
+    def get_resumes_named(self, names: List[str]) -> List[Resume]:
+        """Every resume whose candidate has one of these names (compared by name_key), oldest first."""
+
+    @abstractmethod
     def count_resumes(self, query: str = "", filters: Optional[ResumeFilters] = None) -> int:
         """How many resumes match `query` and `filters` (all of them if both are empty). Same
         matching as search_resumes, so counts and pages always agree."""
@@ -86,8 +90,8 @@ class DataStore(ABC):
     def search_resumes(self, query: str, limit: int = 50, offset: int = 0,
                        filters: Optional[ResumeFilters] = None, sort: str = "") -> List[Resume]:
         """Keyword search over name, headline, skills and text.
-        All query words must appear as whole words (case-insensitive). Empty query returns
-        everything. `filters` narrow the result further (see ResumeFilters).
+        All query words must appear as whole words, in any letter case and with or without accents
+        (search_form() in app/services/letters.py). Empty query returns everything. `filters` narrow the result further (see ResumeFilters).
         Results are ordered by how many of the words are in the name, then by number of hits, or by `sort` (one of models.SORTS; unknown experience
         always comes last), then newest first, then id, so the order is total and stable: paging with
         limit/offset reaches every match exactly once."""
@@ -103,10 +107,12 @@ class DataStore(ABC):
         """Store a resume and, optionally, its original file."""
 
     @abstractmethod
-    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False) -> Resume:
+    def add_upload(self, resume: Resume, file: StoredFile, unique_file: bool = False,
+                   headline_typed: bool = True) -> Resume:
         """Store an uploaded resume and its file, linked to the person with its email. That person is created
         if there is none; an existing one is never changed. Raises DuplicateFile if a record with the same
-        bytes has the same details too (is_same_upload), and with `unique_file` whatever its details are. All of it is one atomic step: on any error nothing is stored, and
+        bytes has the same details too (is_same_upload), and with `unique_file` whatever its details are. With
+        `headline_typed` false the headline was read from the file and is not one of the details (is_version_of). All of it is one atomic step: on any error nothing is stored, and
         nothing that another upload stored or uses is touched."""
 
     @abstractmethod

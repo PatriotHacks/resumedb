@@ -16,6 +16,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from app.auth import require_role
 from app.data import LastAdminError, NotFound, get_store
 from app.data.models import Role
+from app.services.letters import search_form
 from app.validation import MAX_EMAIL, MAX_NAME, clamp_query, email_error, name_error
 
 bp = Blueprint("admin", __name__, url_prefix="/recruiter/admin")
@@ -64,8 +65,8 @@ def _people_page(form, adding=False):
     if role_filter:
         shown = [p for p in shown if p.role.value == role_filter]
     if q:
-        needle = q.lower()
-        shown = [p for p in shown if needle in p.name.lower() or needle in p.email.lower()]
+        needle = search_form(q)
+        shown = [p for p in shown if needle in search_form(p.name) or needle in search_form(p.email)]
 
     return render_template(
         "admin/index.html",
