@@ -238,6 +238,8 @@ PMP = Requirement("cert:pmp", "certification", "PMP", "must", 3.0, "PMP")
     (PMP, "AWS Certified Developer and PMP (expired)", 0), (AWS, "AWS Certified Developer and PMP (expired)", 1),
     (AWS, "AWS Certified Developer, January 2019 - expired", 0), (AWS, "AWS Certified Developer expired 2019; renewed 2023", 1),
     (AWS, "AWS Certified Developer. Expired 2020", 0), (AWS, "AWS Certified Developer – status: expired", 0),
+    (AWS, "AWS Certified Developer (in progress, expected June)", 0), (AWS, "AWS Certified Developer (lapsed, not renewing)", 0),
+    (AWS, "AWS Certified Developer, expired last year", 0), (AWS, "AWS Certification expired two years ago", 0),
 ])
 def test_a_status_belongs_to_the_certificate_in_its_own_item(requirement, line, met):
     assert _check(build_profile(Resume("Ada Synth", f"Certifications\n{line}")), requirement)[0] == met
