@@ -206,6 +206,13 @@
       frame.setAttribute("title", viewer.getAttribute("aria-label") || "Resume document");
       frame.srcdoc = plainBullets(doc);
       viewer.textContent = "";
+      // The frame stays blank for a moment while it lays the document out.
+      if (status) {
+        status.textContent = "Preparing the document…";
+        status.classList.add("is-over");
+        frame.addEventListener("load", function () { status.remove(); });
+        viewer.appendChild(status);
+      }
       viewer.appendChild(frame);
     });
   }

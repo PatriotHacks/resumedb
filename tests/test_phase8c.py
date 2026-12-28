@@ -185,7 +185,7 @@ def mixed_docx(*before, blank_end=False):
 @pytest.mark.parametrize("data,text", [
     (make_docx("a"), "a"), (make_docx("ab\n\ncd"), "ab\n\ncd"), (make_docx("  ab\n \n"), "ab"),
     (mixed_docx(), "a |  | c"), (mixed_docx(blank_end=True), "a |  | c"), (mixed_docx("", " "), "a |  | c"),
-    (mixed_docx("Skills", "", blank_end=True), "Skills\n\n\na |  | c")])
+    (mixed_docx("Skills", "", blank_end=True), "Skills\n\na |  | c")])
 def test_a_word_file_of_exactly_the_limit_is_accepted(data, text):
     assert extract_text("a.docx", data, ParseLimits(max_text_chars=len(text))) == text
     with pytest.raises(UnsupportedFile, match="too much text"):

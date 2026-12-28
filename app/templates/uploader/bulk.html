@@ -13,7 +13,7 @@
 <div class="split">
   <div>
     <noscript><p class="flash">This page needs JavaScript to ask for a name and email per file.
-      Without it, please <a href="{{ url_for('uploader.index') }}">upload one resume at a time</a>.</p></noscript>
+      Without it, please <a href="{{ url_for('uploader.index' if preview_role == 'admin' else 'uploader.home') }}">upload one resume at a time</a>.</p></noscript>
     <form class="stack up-form" method="post" enctype="multipart/form-data" data-busy-submit
           action="{{ url_for('uploader.bulk') }}">{{ csrf_field() }}
       <div class="field">
@@ -61,7 +61,7 @@
     </section>
     <section aria-labelledby="one-heading">
       <h2 id="one-heading">Only one resume?</h2>
-      <p><a class="up-link" href="{{ url_for('uploader.index') }}">Upload a single resume</a></p>
+      <p><a class="up-link" href="{{ url_for('uploader.index' if preview_role == 'admin' else 'uploader.home') }}">Upload a single resume</a></p>
     </section>
   </div>
 </div>

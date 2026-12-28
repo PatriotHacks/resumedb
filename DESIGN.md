@@ -37,7 +37,7 @@ text sizes (`@container page`), so larger text gets the narrower layout; list ro
 ## Components
 
 - **Sidebar** `.sidebar`: one for every role, with the same brand, icons, spacing and mark for the current page; only the entries differ
-  (uploaders: Home, Upload, Bulk upload). The preview notice and "Viewing as" stand at its foot. On phones the brand and the notice are
+  (uploaders: Home, which holds the upload form, and Bulk upload). The preview notice and "Viewing as" stand at its foot. On phones the brand and the notice are
   at the top of the page and the entries in a bar at the bottom, in rows of three when large text would not fit them in one.
   There is no second bar above the content.
 - **Page heading** `.page-head`: small label, title, one line of help, the page's main link at the right, a navy rule below.

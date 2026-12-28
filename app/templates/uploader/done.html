@@ -28,6 +28,6 @@
     Details are picked up automatically and may be incomplete; your full resume is
     kept as uploaded. Need to make a change? Just upload a new version.
   </p>
-  <p><a class="btn btn-secondary" href="{{ url_for('uploader.index') }}">Upload another version</a></p>
+  <p><a class="btn btn-secondary" href="{{ url_for('uploader.index' if preview_role == 'admin' else 'uploader.home') }}">Upload another version</a></p>
 </div>
 {% endblock %}

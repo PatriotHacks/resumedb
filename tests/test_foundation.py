@@ -115,7 +115,7 @@ def test_navigation_offers_each_role_its_own_pages(client):
         return re.findall(r'href="([^"]+)"', nav), (re.findall(r'href="([^"]+)"[^>]*aria-current="page"', nav) or [None])[0]
 
     staff = ["/welcome/", "/recruiter/", "/recruiter/shortlists", "/recruiter/match/"]
-    own = {"recruiter": staff, "admin": staff + ["/upload/", "/recruiter/admin/"], "uploader": ["/upload/home", "/upload/", "/upload/bulk"]}
+    own = {"recruiter": staff, "admin": staff + ["/upload/", "/recruiter/admin/"], "uploader": ["/upload/home", "/upload/bulk"]}
     for role, expected in own.items():
         as_role(client, role)
         for url in dict.fromkeys(expected):
@@ -134,4 +134,4 @@ def test_every_role_has_the_same_sidebar_with_the_preview_notice(client):
         assert 'aria-label="Main"' in sidebar
         for part in ("Preview mode", 'id="role-select"'):
             assert part in sidebar and page.count(part) == 1
-    assert re.findall(r'title="([^"]+)"', as_role(client, "uploader").get("/upload/").get_data(as_text=True)) == ["Home", "Upload", "Bulk upload"]
+    assert re.findall(r'title="([^"]+)"', as_role(client, "uploader").get("/upload/").get_data(as_text=True)) == ["Home", "Bulk upload"]
