@@ -130,7 +130,7 @@ main:focus { outline: none; }
 
 .preview-note { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; font-size: var(--text-xs); line-height: 1.4; }
 .preview-note .icon { flex: none; margin-top: 1px; }
-.role-switcher { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.role-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 .role-switcher label { font-size: var(--text-xs); }
 .role-switcher select { min-height: var(--control-sm); padding: var(--s1) var(--s2); font-size: var(--text-sm); }
 

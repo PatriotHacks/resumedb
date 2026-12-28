@@ -42,6 +42,14 @@ INK = """() => { const c = document.querySelector('.rec-page'); if (!c) return 0
   for (let i = 0; i < d.length; i += 16) if (d[i] < 200) n++; return n; }"""
 
 
+def settle(page):
+    """Wait until no style is still changing: a page read in its first moment can show a link's default colours. Also without scripts."""
+    for _ in range(100):
+        if page.evaluate("document.readyState === 'complete' && document.getAnimations().every(a => a.playState === 'finished')"):
+            return
+        page.wait_for_timeout(50)
+
+
 def switch_role(context, base, role):
     """Choose the preview role the way the page does: with the CSRF token from the form."""
     html = context.request.get(base + "/welcome/").text()
@@ -218,6 +226,7 @@ def main():
                 for w in (320, 390, 768, 1024, 1280):
                     hpg.set_viewport_size({"width": w, "height": 800})
                     hpg.goto(base + path)
+                    settle(hpg)
                     if hpg.evaluate(unseen) or hpg.evaluate("document.documentElement.scrollWidth") > w:
                         faults.append(f"{kind} {w}")
                     if not hpg.locator("nav[aria-label=Main] a[aria-current]").is_visible():
@@ -254,6 +263,7 @@ def main():
             for w in (1440, 820, 390):
                 spg.set_viewport_size({"width": w, "height": 900})
                 spg.goto(base + path)
+                settle(spg)
                 look = spg.evaluate(sidebar_look)
                 looks[role, w] = [part for part in look if w <= 600 or not str(part).startswith(".nav ")]      # its height depends on the entries
             side.close()

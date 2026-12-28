@@ -51,7 +51,7 @@
     <div class="rr-who">
       {# The name link stretches over the whole row, so anywhere on it opens the resume. #}
       <a class="rec-name stretched" href="{{ url_for('recruiter.resume_detail', resume_id=r.id, **link_args) }}">{{ r.candidate_name }}</a>
-      {% if r.headline %}<div class="muted">{{ r.headline }}</div>{% endif %}
+      {% if r.headline %}<div class="muted">{{ r.headline|listed }}</div>{% endif %}
       {% if resume_tags[r.id] %}<div class="rec-badges rec-row-tags" aria-label="Tags" role="group">{% for t in resume_tags[r.id] %}<span class="badge">{{ t }}</span>{% endfor %}</div>{% endif %}
     </div>
     <div class="rr-skills">

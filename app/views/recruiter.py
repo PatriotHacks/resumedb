@@ -155,6 +155,8 @@ def place(location: str) -> str:
 
 
 bp.add_app_template_filter(years_text, "years")
+# A headline in a list of several people. Also for records stored before headlines read from a file were checked.
+bp.add_app_template_filter(hide_contact_details, "listed")
 
 
 def _get_resume_or_404(resume_id: str) -> Resume:

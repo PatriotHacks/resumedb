@@ -75,19 +75,33 @@ def value_pattern(value: str) -> str:
 
 
 def glued_name(value: str) -> Optional["re.Pattern"]:
-    """A name of two words or more with whatever follows, as a file that lost a line break gives it: "Bo LinEngineer". For
-    names of any length, also those too short for value_pattern() to find joined; lost_break() says which matches are meant.
-    Search in simple_letters(text)."""
+    """A name of two words or more wherever it begins a word, also joined to what follows or to itself, as a file that lost a
+    break gives it: "Bo LinEngineer", "BoLinEngineer". lost_break() says which matches are meant. Search in simple_letters(text)."""
     words = [simple_letters(w) for w in drop_invisible(value).split()]
     if len(words) < 2 or len(words[-1]) < 2 or not all(w[0].isalpha() for w in words):
         return None
-    return re.compile(r"(?<![^\W\d_])" + r"[\W_]{1,10}".join(map(re.escape, words)))
+    return re.compile(r"(?<![^\W\d_])" + r"([\W_]{0,10})".join(map(re.escape, words)))
 
 
 def lost_break(text: str, match: "re.Match") -> bool:
-    """Does a capitalised word of `text` begin where the match ends? "Bo LinEngineer", not "Bo Linux"."""
-    after = text[match.end():match.end() + 2]
-    return len(after) == 2 and after[0].isupper() and after[1].islower()
+    """Does the casing of `text` show that the words of this match are a name, and that the name ends where the match ends?
+    Words written together need a capital each ("BoLin"). The name ends before a capitalised word ("LinEngineer"), at a
+    change from small letters to a capital ("LinQA"), or, all in capitals, before more of them ("LINENGINEER", which over a
+    short name also takes "LINUX"). "Bo Linux" stays."""
+    start, end = match.span()
+    joined = [i for i in range(1, len(match.groups()) + 1) if not match.group(i)]
+    if any(not text[match.end(i)].isupper() for i in joined):
+        return False
+    after = text[end:end + 2]
+    if len(after) == 2 and after[0].isupper() and after[1].islower():
+        return True
+    if match.start(1) - start < 2:                      # after an initial, "a LiDAR" is not "A. Li"
+        return False
+    if joined and not after[:1].isalpha():
+        return True
+    if text[end - 1].islower():
+        return after[:1].isupper()
+    return text[start:end].isupper() and len(after) == 2 and after.isupper()
 
 
 # ---- email written to dodge scrapers -----------------------------------------------------------------

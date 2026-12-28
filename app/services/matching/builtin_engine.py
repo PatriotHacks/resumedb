@@ -35,7 +35,7 @@ AI_ONLY = "(only the AI credits this; the rule check didn't find it)"
 class BuiltinEngine(MatchEngine):
     engine_id = "builtin"
     display_name = "Built-in matcher"
-    version = "2"                    # raise when the same resume and job can score differently: saved results record it
+    version = "3"                    # raise when the same resume and job can score differently: saved results record it
 
     def __init__(self, allow_ai: bool = True, ai_seconds: float = AI_DEADLINE_SECONDS, ai_off_code: str = ""):
         # allow_ai=False: rules only, nothing leaves the process (used for the fallback unless

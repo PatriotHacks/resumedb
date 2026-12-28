@@ -46,7 +46,7 @@
     </tr>
   </thead>
   <tbody role="rowgroup">
-    {% call(r) row("Job title") %}{% if r.headline %}{{ r.headline }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
+    {% call(r) row("Job title") %}{% if r.headline %}{{ r.headline|listed }}{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {% call(r) row("Experience") %}{% if r.years_experience is not none %}<span class="cmp-figure">{{ r.years_experience|years }}</span>{% else %}<span class="muted">Not found</span>{% endif %}{% endcall %}
     {# The same skills in the same order in every column, so each line can be read across. #}
     {% if shared_skills %}

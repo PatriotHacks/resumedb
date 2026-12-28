@@ -206,3 +206,72 @@ def test_only_a_whole_month_name_counts(period, years):
 def test_the_job_file_is_measured_in_the_browser_too(app):
     text = page(client(app, "recruiter"), "/recruiter/match/")
     assert 'data-max-file-bytes="' in text.split('id="job_file"')[1].split(">")[0]
+
+
+# ---- Headlines stored before they were checked --------------------------------------------------------------------
+
+@pytest.mark.parametrize("detail", ["pat@mail.example", "+1 202-555-0108", "patfake.dev", "12 Example Street"])
+def test_lists_hide_contact_details_in_a_stored_headline(app, store, detail):
+    kept = store.add_resume(Resume("Pat Fakename", "Python", headline=f"Technician {detail}"))
+    other = store.add_resume(Resume("Sam Fakename", "Python", headline="ASP.NET Developer"))
+    shortlist = store.add_shortlist("Both")
+    for r in (kept, other):
+        store.add_to_shortlist(shortlist.id, r.id)
+    recruiter = client(app, "recruiter")
+    shown = [page(recruiter, url) for url in ("/recruiter/", f"/recruiter/shortlists/{shortlist.id}",
+                                              f"/recruiter/compare?compare={kept.id}&compare={other.id}")]
+    shown.append(recruiter.post("/recruiter/match/", data={"job_text": "Developer\nRequired: Python"}).get_data(as_text=True))
+    for text in shown:
+        assert detail not in text and "Technician …" in text and "ASP.NET Developer" in text
+    assert store.get_resume(kept.id).headline == f"Technician {detail}"          # what is stored stays
+
+
+# ---- Each certificate has its own status --------------------------------------------------------------------------
+
+PMP = Requirement("cert:pmp", "certification", "PMP", "must", 3.0, "PMP")
+
+
+@pytest.mark.parametrize("requirement, line, met", [
+    (AWS, "AWS Certified Developer expired; PMP renewed 2023", 0), (PMP, "AWS Certified Developer expired; PMP renewed 2023", 1),
+    (PMP, "PMP expired; AWS Certified Developer renewed 2023", 0), (AWS, "PMP expired; AWS Certified Developer renewed 2023", 1),
+    (PMP, "PMP expired, AWS Certified Developer renewed 2023", 0), (AWS, "AWS Certified Developer expired and PMP renewed 2023", 0),
+    (PMP, "AWS Certified Developer and PMP (expired)", 0), (AWS, "AWS Certified Developer and PMP (expired)", 1),
+    (AWS, "AWS Certified Developer, January 2019 - expired", 0), (AWS, "AWS Certified Developer expired 2019; renewed 2023", 1),
+    (AWS, "AWS Certified Developer. Expired 2020", 0), (AWS, "AWS Certified Developer – status: expired", 0),
+])
+def test_a_status_belongs_to_the_certificate_in_its_own_item(requirement, line, met):
+    assert _check(build_profile(Resume("Ada Synth", f"Certifications\n{line}")), requirement)[0] == met
+
+
+@pytest.mark.parametrize("line", [
+    "AWS Certified architect who delivered the service as planned", "AWS Certified engineer whose migrations finished as scheduled",
+    "AWS Certified, delivered the service as planned"])
+def test_work_that_went_as_planned_leaves_the_certificate(line):
+    assert _check(build_profile(Resume("Ada Synth", f"Experience\n{line}")), AWS)[0] == 1
+
+
+@pytest.mark.parametrize("heading", ["Certifications in progress", "Planned certifications", "Pursuing Licenses and Certifications"])
+def test_a_heading_says_it_for_what_is_below(heading):
+    for requirement, line in ((AWS, "AWS Certified Developer"), (AWS, "AWS Solutions Architect"), (PMP, "PMP")):
+        body = f"Certifications\nScrum Master\n{heading}\n{line}\nExperience\nClerk, Elm, 2019 - 2024"
+        assert _check(build_profile(Resume("Ada Synth", body, skills=["AWS Certified"])), requirement)[0] == 0
+        assert _check(build_profile(Resume("Ada Synth", f"{body}\nCertifications\n{line}")), requirement)[0] == 1
+
+
+# ---- Names written together ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name, written", [
+    ("Bo Lin", "Bo LinQA Engineer"), ("Bo Lin", "BoLinEngineer"), ("Bo Lin", "BO LINENGINEER"), ("Bo Lin", "BOLINENGINEER"),
+    ("Li Wu", "LiWuEngineer"), ("Bo Lin", "BoLin"), ("Bo Lín", "BoLinEngineer")])
+def test_a_name_is_removed_however_the_break_was_lost(name, written):
+    resume = Resume(name, f"{written}\nPython developer", headline=written)
+    profile = build_profile(resume)
+    first = (profile.text.split("\n")[0] + profile.headline).lower()
+    assert "lin" not in first and "wu" not in first
+    assert privacy_findings(written, identity_values(resume)) == ["name or contact value"]
+
+
+@pytest.mark.parametrize("word", ["Linux", "LINUX-based", "Linengineer", "bolin"])
+def test_ordinary_words_stay(word):
+    text = f"Python developer\nWorked with {word} daily"
+    assert word.split("-")[0] in build_profile(Resume("Bolt Ng" if word == "bolin" else "Zed Lin", text)).text

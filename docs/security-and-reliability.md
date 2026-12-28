@@ -42,10 +42,12 @@ name at the top of the resume, such as a nickname or a maiden name, is removed t
 What stays: a nickname the header doesn't state, a different name in a header without contact details, a name in another alphabet than on file (except in the header), and
 look-alikes from other alphabets or digits for letters.
 
-A name that a file has joined to the next word is removed where that word begins with a capital ("Bo LinEngineer"), however short the name is.
+A name of two words or more that a file has joined to what follows is removed where the casing shows the break ("Bo LinEngineer", "BoLinEngineer",
+"Bo LinQA", "BO LINENGINEER"), however short the name is. A break that leaves no trace in the casing ("Bo Linengineer") is not found.
 
 **Headlines read from the file** are shown in lists, so one that holds an email address, web address, phone number or other contact detail is not
-kept. A headline typed by the uploader is shown as typed.
+kept. Lists of several people also show contact details in any headline as "…", which covers records stored earlier. The profile shows the
+headline as stored.
 
 **Names that are also skills.** Someone called Ruby or Scála can know Ruby or Scala. Such a word is removed as a name next to the other name, a title or an
 initial, or where the sentence speaks of a person ("Ruby led the team"), and kept in a list of skills or with words about the skill ("Ruby on Rails"). Where the
@@ -174,8 +176,10 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
   dates never count.
 - A certifications section that lists an AWS certificate without the word "Certified" ("AWS Solutions Architect") counts for
   "AWS Certified". Elsewhere in a resume those words are a job title.
-- A certificate that the same item of a line calls expired, lapsed, scheduled, booked, expected, planned, in progress or being studied for earns
-  nothing. A status on another line, a past "expires" or "valid until" date and other wordings are not read.
+- A certificate that its own item of a line calls expired, lapsed, scheduled, booked, expected, planned, in progress or being studied for earns
+  nothing, and neither does one under a heading such as "Certifications in progress". A renewal counts only for the certificate in the same item.
+  A status after the name counts when the words between read as part of the title: capitalised words and words such as "exam" or "associate".
+  A status on another line, a past "expires" or "valid until" date and other wordings are not read.
 - An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
   labelled so.
 

@@ -83,7 +83,7 @@
         <span class="match-rank"><span class="visually-hidden">Rank </span>{{ m.rank }}</span>
         <div class="match-who">
           <{{ h }}>{% if url %}<a href="{{ url }}"{% if new_tab %} target="_blank" rel="noopener"{% endif %}>{{ name }}{% if new_tab %}<span class="visually-hidden"> (new tab)</span>{% endif %}</a>{% else %}<span class="muted">{{ name }}</span>{% endif %}</{{ h }}>
-          {% if headline %}<p>{{ headline }}</p>{% endif %}
+          {% if headline %}<p>{{ headline|listed }}</p>{% endif %}
           <p class="muted match-tally">{% if full or part or m.missing %}{{ full|length }} met{% if part %} · {{ part|length }} partly met{% endif %} · {{ m.missing|length }} missing{% else %}The requirements were not explained.{% endif %}</p>
         </div>
         <div class="match-score">
