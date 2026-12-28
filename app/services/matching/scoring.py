@@ -144,10 +144,10 @@ _AWS_CERTIFICATES = ["AWS " + name for name in ("Solutions Architect", "Develope
 _UNHELD = r"(?:expired|lapsed|scheduled|booked|pending|planned|expected|in\s+progress|under\s*way|preparing|studying|pursuing)"
 _UNHELD_BEFORE = re.compile(rf"\b(?:{_UNHELD}|working\s+(?:towards?|on))(?:\s*:|\s+(?:for|to\s+(?:take|sit|earn|obtain)))?"
                             r"(?:\s+(?:the|my|an?))?\s*$", re.I)
-_UNHELD_AFTER = re.compile(rf"(?:\b{_UNHELD}|\bnot\s+yet(?:\s+\w+)?)(?:\s+(?:for|on|in|by))?(?:\s+[a-z]{{3,9}}\.?)?"
-                           r"(?:\s*\d{1,2}[/.-])?(?:\s*(?:19|20)\d{2})?(?:\s+(?:last\s+(?:year|month)|\w+\s+(?:years?|months?)\s+ago))?"
-                           r"[\s).\]]*$", re.I)
-_UNHELD_BRACKET = re.compile(rf"\s*[(\[]\s*{_UNHELD}\b", re.I)          # "… (lapsed, not renewing)": whatever follows
+_UNHELD_AFTER = re.compile(rf"(?:\b{_UNHELD}|\bnot\s+yet(?:\s+\w+)?)(?:\s+(?:for|on|in|by))?"
+                           r"(?:\s+\d{1,2}(?:st|nd|rd|th)?(?=\s+[a-z]))?(?:\s+[a-z]{3,9}\.?)?(?:\s*\d{1,2}[/.-])?(?:\s*(?:19|20)\d{2})?"
+                           r"(?:\s+(?:(?:last|next)\s+(?:week|month|year)|\w+\s+(?:years?|months?)\s+ago))?[\s).\]]*$", re.I)
+_UNHELD_BRACKET = re.compile(rf"[(\[]\s*{_UNHELD}\b", re.I)          # "… (lapsed, not renewing)": whatever follows
 # Besides capitalised words, what a certificate's title or its status is written with.
 _TITLE_FILLER = set("""exam certification certificate credential license licence level associate professional specialty foundational
 practitioner solution solutions architect developer engineer administrator sysops devops cloud security status is was has have had been
@@ -188,9 +188,9 @@ def _unheld(text: str, m: "re.Match") -> bool:
     if _RENEWED.search(text, start, end):
         return False
     after = text[m.end():end]
-    status = _UNHELD_AFTER.search(after)
+    status = _UNHELD_BRACKET.search(after) or _UNHELD_AFTER.search(after)
     titled = status and all(w[0].isupper() or w.lower() in _TITLE_FILLER for w in re.findall(r"[^\W\d_]+", after[:status.start()]))
-    return bool(titled or _UNHELD_BRACKET.match(after) or _UNHELD_BEFORE.search(text[start:m.start()]))
+    return bool(titled or _UNHELD_BEFORE.search(text[start:m.start()]))
 
 
 def _held(text: str, aliases: List[str]) -> Optional["re.Match"]:
