@@ -1,11 +1,8 @@
 # Security, reliability and testing
 
-How the app protects candidate data, handles untrusted input and stays available, which tests cover each area, and what is
-still open. Setup and configuration are in the [README](../README.md); the engine interface is in the
-[matching engine integration guide](matcher-integration.md); planned work is in the [roadmap](../ROADMAP.md).
-
-The app is a prototype on mock data. **Do not load real resumes** until the README's "Before real resumes are used"
-checklist is complete.
+This guide describes how Resume DB handles candidate information and untrusted input,
+and what needs to be in place before real resumes are used. See the [README](../README.md)
+for setup and checks, and the [matching engine guide](matcher-integration.md) for the engine contract.
 
 ## Design principles
 
@@ -85,18 +82,52 @@ Tests: `tests/test_phase2_privacy.py`, `tests/test_phase5b.py`, `tests/test_phas
 
 ## Identity, roles and requests
 
-- **Identity.** The app has no sign-in of its own. `RESUMEDB_IDENTITY` supplies a verified `subject` (a non-empty string) and `role`.
-  A missing or malformed identity gets 401 and an unknown role 403. Client-supplied fields never affect the role.
+Set `app.config["RESUMEDB_IDENTITY"]` to a function
+`identity(request) -> {"subject": "<stable user id>", "role": "uploader|recruiter|admin"} | None`
+that reads the identity Salam's gateway verified. Then the role comes only from
+that function: no identity gets **401**, an unknown role **403**, the preview
+switcher and `/preview-role` are gone, and form fields or headers the client sends can't
+change the role. `subject` must be a non-empty string that never changes for that user (convert
+numeric ids to text). A missing, empty or non-string subject, any answer that is not a dict, and a
+function that raises all fail closed (**401**), whatever role they claim. Pass the function in when the app is created:
+```python
+# Example wsgi.py
+from app import create_app
+
+def identity(request):
+    user = verified_user(request)          # Verify the gateway’s proof here
+    if user is None or user.id in (None, ""):
+        return None                        # not signed in; str(None) would be a valid-looking id
+    return {"subject": str(user.id),       # must be text, so 42 becomes "42"
+            "role": user.role}             # "uploader", "recruiter" or "admin", as text
+
+app = create_app({"RESUMEDB_IDENTITY": identity})
+```
+It needs a `SECRET_KEY` other than the development defaults.
+
+| Kind of record | Uploader | Recruiter | Admin |
+|---|---|---|---|
+| Resumes | Upload; sees what was read from their last upload | Read, download, delete all; can't upload | As a recruiter, and upload |
+| Tags, notes, shortlists | - | Read, add, change and delete all | As a recruiter |
+| Saved jobs | - | Read, add, change and delete all | As a recruiter |
+| Saved results | - | Read, save and delete all; nobody can edit one | As a recruiter |
+| Feedback, analytics | - | Read all; give, change and remove any feedback | As a recruiter |
+| People and roles | - | No access (403) | Read, add, remove, change roles |
+
+### Request handling
+
 - **CSRF.** Every state-changing request needs a token tied to the current role and, with an integrated identity, the subject. The token
-  is replaced when either changes.
+  is replaced when either changes. Send it in the hidden form field or the `X-CSRF-Token` header. An invalid token returns 400.
 - **Session.** Emptied before anything reads it when the subject or role differs from the one that filled it, or there is no identity
   (`bind_session` in `app/auth.py`). The upload confirmation also checks who uploaded. Queued messages carry no names or emails.
   Static files, their errors included, neither read nor change the session; their errors are plain text and `no-store`.
 - **Limit: no sign-out revocation.** Contexts are a user and a role, not one sign-in. An unexpired save token, or an old session cookie,
   works again once the same user is back in the same role. Ending that needs a sign-in id from the gateway or sessions kept on the server.
-- **Cookies.** `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
+- **Cookies.** Signed session cookies use `HttpOnly` and `SameSite=Lax`, plus `Secure` in production.
+  Set `RESUMEDB_COOKIE_SECURE` and `RESUMEDB_COOKIE_SAMESITE` to override the defaults. `SameSite=None` forces `Secure`.
+  For a cross-site embed, also configure `RESUMEDB_FRAME_ANCESTORS`.
 - **Browser headers.** Every page: a Content-Security-Policy with scripts only from the app's own files, no framing unless
-  `RESUMEDB_FRAME_ANCESTORS` names a site, `nosniff`, and a same-origin referrer policy.
+  `RESUMEDB_FRAME_ANCESTORS` names a site, `nosniff`, and a same-origin referrer policy. The CSP restricts form submissions to the app’s origin.
 - **Host names.** Preview mode answers only to `localhost` and `127.0.0.1`, so another site can't reach it by pointing its own name here.
   `RESUMEDB_TRUSTED_HOSTS` changes that. With an identity function and no setting any name is accepted in development; in production the app doesn't start without it.
   IPv6 addresses can't be listed.
@@ -119,7 +150,10 @@ Tests: `tests/test_phase4_findings.py`, `tests/test_phase5b.py`, `tests/test_pha
 - A failed save leaves no file, record or new person behind. Files without records are never served and are removed at
   startup.
 - PDF.js runs with `isEvalSupported: false`. Word output is cleaned and shown in a sandboxed frame. The detail page has a strict
-  Content-Security-Policy.
+  Content-Security-Policy. The original file is also available as a download, with `nosniff` and a sandbox CSP.
+  The viewer libraries are served locally from versioned folders under `app/static/vendor/`.
+- The profile links to the latest version of a resume. Its document preview, download, and extracted text all refer to the selected submission.
+  If the original is unavailable or the viewer cannot display it, the profile switches to extracted text.
 
 - Bulk uploads go through the same checks, one file at a time. The larger request limit applies to that page only, and only for roles
   allowed to use it. Each file is stored completely or not at all, whatever happens to the others.
@@ -145,6 +179,35 @@ briefly. On Windows only the time limit applies. In production add a container l
 
 Tests: `tests/test_phase2_parsing.py`, `tests/test_viewer.py`, `tests/test_uploader.py`, `tests/test_bulk_upload.py`,
 `tests/test_phase8c.py`, `tests/test_phase8e_uploads.py`, `tests/test_phase8e_reader_memory.py`.
+
+## Input limits
+
+Enforced by the routes themselves (over-limit input is refused with a message, or cut, never a server error);
+the numbers live in `app/validation.py` and file limits in `app/services/parsing.py`:
+
+| Input | Limit |
+|---|---|
+| Any request body (uploads) | 10 MiB (413 page), except a bulk upload |
+| Bulk upload | 20 files, 10 MiB each, 50 MiB request body, 60 seconds to read them all; files not read by then are reported as not processed (`BATCH_MAX_BYTES`, `BATCH_MAX_SECONDS`) |
+| Job description (pasted + uploaded text) | 200,000 characters (400, text kept) |
+| Uploaded files | [parser limits](#document-parser-limits); file name 255 characters |
+| Names / emails / headline | 120 / 254 / 120 characters |
+| Search boxes (library, highlight, admin filter) | 200 characters (longer input is cut) |
+| Library filters | 200 characters each, years 0 to 80 (refused with a message, never cut) |
+| Tags | 40 characters, 20 per resume, 20 different ones per filter (more are refused with a message) |
+| Notes | 4,000 characters (400, text kept) |
+| Saved jobs | title 120 characters, description as for a job description (400, text kept) |
+| All text fields of one form | 2 MiB (`MAX_FORM_MEMORY_SIZE`, 413 page) |
+| Shortlists | name 80 characters, 100 candidates per list |
+| Comparison | 4 candidates (more are refused with a message) |
+
+### Document parser limits
+
+Defaults in [the parser](../app/services/parsing.py) are 60 pages, 400,000 extracted characters, and 60 MiB of
+unpacked Word content, including up to 5 MiB of XML. Word archives are limited to 3,000 entries and a 200:1
+compression ratio per entry. The reader defaults to 20 seconds of work, a 5-second startup allowance, and a 512 MiB memory cap.
+Set the `PARSE_MAX_*` options through `create_app()` configuration. Legacy Word `.doc` files are unsupported,
+and scanned PDFs require a text layer.
 
 ## Matching engines
 
@@ -209,6 +272,21 @@ been agreed, and AI quality has not been measured.
 
 Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_phase3_reliability.py`, `tests/test_phase8e_requirements.py`.
 
+### Resume field extraction
+
+- Experience uses explicit statements or dates in employment entries. Overlapping periods count once.
+  Months count when both endpoints name one, and the total rounds down to a tenth of a year. Adjacent
+  lines can form a single date range. Missing or unusual headings can affect which entries count.
+- Employment at a school can count. For student roles at the same school, enrollment overlap is
+  excluded unless the work is identified as paid or regular employment. Some titles beginning with
+  “Master” are mistaken for education. Review the source resume when experience looks incomplete.
+- Location is inferred from a labeled location or a city and state line. Short names such as Go, R
+  and C are excluded from automatic skill tags. Ambiguous terms can produce false matches.
+- Word extraction follows paragraph and table order. Text boxes and columns can read out of order.
+  Stored fields reflect the extraction performed when the resume was uploaded.
+- Profile qualifications and comparison education excerpts are approximate. A missing field should
+  be checked against the original document.
+
 ## Storage and scale
 
 - **Tags, notes and shortlists** are stored apart from the resume record, which is all that engine input is built from, so they can't reach an
@@ -235,6 +313,10 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 - **Saved jobs, results and feedback** have no owner limits: any recruiter or admin can delete all of them and change saved jobs and feedback (a saved result is never edited), there is no change history or retention
   period, and preview mode records no author. Someone who saves a job or note that another person has changed since they opened it is told so, keeps their text, and can save it again to replace the
   other version. A shortlist's name has no such check.
+- **Library search** matches all search words, with name hits first, and can show a redacted excerpt for a resume text match.
+  Filters combine with AND, skill aliases are recognized, and a years filter excludes unknown experience.
+- **Tags and notes** belong to individual resume records. Tag names are case-insensitive and an unused tag disappears.
+  Notes record timestamps and, with integrated identity, the author and last editor.
 - **Comparison** is read-only and stores nothing. Its address holds random record and shortlist ids and the
   library's current search and filters.
 - **Limit.** Notes are free text about a person, with no retention period, edit history or, in preview mode, author. Agree on a policy
@@ -249,26 +331,39 @@ Tests: `tests/test_accuracy_phase1.py`, `tests/test_eval_rules.py`, `tests/test_
 Tests: `tests/test_foundation.py`, `tests/test_phase4_findings.py`, `tests/test_candidate_management.py`,
 `tests/test_shortlists_compare.py`, `tests/test_saved_matching.py`, `tests/test_feedback_analytics.py`, `tests/test_schema.py`, `tests/test_phase8e_saved.py`.
 
-## Verification
+## Switching to Supabase
 
-| Check | Command |
-|---|---|
-| Test suite (synthetic data, stubbed AI) | `python -m pytest -q tests` |
-| Engine contract | `python -m app.matching_engine.check builtin` (and `template`) |
-| Browser smoke test: viewer and 320 px layouts | `python scripts/browser_smoke.py` |
-| Python dependencies | `pip-audit --require-hashes --disable-pip -r locks/requirements.txt` |
-| Vendored browser libraries | `python scripts/check_vendor_advisories.py` |
+The proposed [schema](../supabase/schema.sql) and [adapter stub](../app/data/supabase_store.py)
+describe the storage model. Approve the tenant, ownership, and access rules before choosing credentials
+or applying the schema. A service-role key bypasses row-level security.
 
-`.github/workflows/ci.yml` runs all of these on every push to `main` and `first-build` and on pull requests, with the suite on Python 3.11
-and 3.12.
+1. Adapt the schema, grants, and policies to the approved permissions and the connection the app will use.
+   Store original files in a private bucket, with authorization on each read.
+2. Implement the [store interface](../app/data/interface.py), including file operations, atomic writes,
+   duplicate checks, and deletion from saved results. Verify behavior with the credentials the app will use.
+3. Test against an isolated database and storage bucket. The schema tests exercise temporary PostgreSQL,
+   while the application store tests use the mock store.
+4. Connect verified identity and enforce record- and tenant-level access in addition to role checks.
 
-**Not covered:** screen readers, sustained load, a live AI provider, a live identity provider, and PostgreSQL.
+## Before real resumes are used
 
-## Maintaining this
+- Integrate verified sign-in and approve permissions for each role, operation, and tenant.
+  Define ownership and visibility for recruiter records, including notes, shortlists, saved jobs, results, and feedback.
+- Implement durable storage and private file access. Test permissions, backups, and recovery with the deployed configuration.
+- Use HTTPS, a production WSGI server, secure cookies, a strong signing key, and server-side secret storage.
+  Put malware scanning and quarantine in place and retain upload limits.
+- Agree on candidate notices, consent where required, retention, export, and erasure procedures.
+  Deleting a resume leaves the associated person entry, and deleting a person leaves their resumes.
+  Erasure must address both, plus any copies retained in backups.
+- Agree on and implement access auditing for viewing and downloading resumes. Review AI data processing terms
+  and retention before enabling any external matching with real resumes.
+- Keep a human review step. Check the rules, weights, and results with recruiters for relevance and bias before relying on rankings.
 
-- Installations use the hashed files in `locks/`. After changing a requirements file or `constraints.txt`, run `scripts/lock.sh` (needs `uv`) and commit the result.
-- A bug fix comes with a test that fails without it. Use synthetic data only.
-- Before growing a redaction word list, check that real job requirements still survive (`tests/test_phase5b_remediation.py`).
-- Vendored libraries live in versioned folders under `app/static/vendor/`. When upgrading one, rename its folder, update the templates and
-  rerun the advisory check and the browser test.
-- `pypdf` is held at 7.4.2 or newer: 6.x has CVE-2026-150312 (a crafted PDF can use a lot of memory). Python 3.11 is the oldest supported version.
+## Verification coverage
+
+Use the [README check commands](../README.md#running-the-checks). The test references above identify
+coverage by subsystem. The suite uses synthetic resumes and stubs external AI. It does not cover
+screen readers, sustained load, a live AI or identity provider, or a deployed Supabase backend.
+
+Vendored browser libraries live in versioned folders under `app/static/vendor/`. Update template
+references when a version changes and run the advisory and browser checks.

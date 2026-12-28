@@ -50,7 +50,7 @@ cp app/matching_engine/template_engine.py matchers/my_engine.py
 python -m app.matching_engine.check matchers.my_engine:MyEngine
 
 # 3. try it in the website
-RESUMEDB_MATCH_ENGINE=matchers.my_engine:MyEngine flask --app app run --port 5050
+RESUMEDB_MATCH_ENGINE=matchers.my_engine:MyEngine flask --app run run --port 5050
 #    open http://127.0.0.1:5050, choose Recruiter, then "Job match"
 
 # 4. run the whole test suite
@@ -156,7 +156,7 @@ def test_scores_and_order():
 ```bash
 python -m app.matching_engine.check matchers.my_engine:MyEngine      # PASS  Weighted skills (weighted-skills 1.0) meets the contract
 python -m pytest -q tests/test_my_engine.py
-RESUMEDB_MATCH_ENGINE=matchers.my_engine:MyEngine flask --app app run --port 5050
+RESUMEDB_MATCH_ENGINE=matchers.my_engine:MyEngine flask --app run run --port 5050
 ```
 
 **What the example leaves to you:**
@@ -545,7 +545,7 @@ One JSON line per event on the `resumedb` logger (to stderr unless you configure
 Never logged: resume or job text, names, contact details, keys, exception messages or tracebacks. To debug your own
 engine, use your own tests with synthetic data.
 
-## 7. Configuration (nothing else needs to change)
+## 7. Configuration
 
 | Setting | Environment variable | Values |
 |---|---|---|
@@ -643,3 +643,45 @@ Use your own synthetic or recruiter-reviewed examples to measure quality. `tests
 | The framework (redaction, gate, validation, fallback) | `app/services/matching/pipeline.py` |
 | The original algorithm (default engine) | `app/services/matching/builtin_engine.py` and the modules beside it |
 | Test doubles and swap-in tests | `tests/engines.py`, `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tests/test_audit75_findings.py` |
+
+
+## Built-in scoring and optional AI
+
+The built-in matcher extracts requirements from the job description. When it recognizes a qualifications
+section, skills there can be required, while skills from the introduction, responsibilities, and
+preferred sections generally receive preferred weight. Without a recognized section, skills default
+to required unless the wording says otherwise. Waivers and words such as “preferred” apply by clause.
+A preferred degree can be scored separately from a required degree.
+
+The score is `100 × Σ(weight × credit) / Σ(weight)`. Required skills, years, and certifications
+weigh 3. Role fit and required degrees weigh 2. Preferred requirements weigh 1.
+Experience below the minimum earns proportional credit, and a degree one level below the requirement
+earns half credit. A degree requirement that explicitly accepts equivalent experience can grant
+full credit for at least two years when a skill or role match supports relevance.
+
+- An explicit “or” group needs one matching option. “At least N of” groups earn the fraction of N
+  met, capped at full credit. Plain “and” lists require each item. In an unqualified “A, B or C”
+  list, the rules treat B and C as alternatives and A as a separate requirement.
+- The job title comes from the description. Without a recognized title, role fit is omitted.
+  For software roles, related developer specialties can earn partial credit and software-adjacent
+  titles can earn lower credit. Title matching ignores generic words such as “engineer” on their own.
+- Qualifications the rules cannot assess are listed as unscored. The skill dictionary and synonyms
+  live in [skills.py](../app/services/matching/skills.py).
+- The main ranking contains up to five positive scores. Ties under the built-in rules use the number of must-haves met,
+  then the record ID. See [matching accuracy](security-and-reliability.md#matching-accuracy) for limits.
+
+### Anthropic configuration
+
+With the built-in engine, set `RESUMEDB_AI_ENABLED=true` and supply `ANTHROPIC_API_KEY` in the server
+environment or a local, ignored `.env` file. Restart and check the scorer label on a match.
+`ANTHROPIC_MODEL` overrides the application default, `claude-opus-5-5`. The account that owns
+the key pays for API usage.
+
+Claude extracts requirements and assesses up to 15 candidates shortlisted by the rules. The app
+calculates the weighted percentages and preserves grouped requirements. Candidates the privacy gate
+withholds or the provider cannot assess fall back to rules. The results show the method and any
+fallback reason, with scores from different methods grouped separately. A failed custom matcher
+can use Anthropic through the built-in fallback only when `RESUMEDB_MATCH_FALLBACK_AI=true` is also set.
+
+The request can contain redacted resumes and job text. Treat this as personal data and review the
+[privacy limits](security-and-reliability.md#privacy-and-redaction) before enabling external AI.
