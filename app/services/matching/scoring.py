@@ -137,21 +137,22 @@ _AWS_CERTIFICATES = ["AWS " + name for name in ("Solutions Architect", "Develope
 
 
 # Whether a resume says a certificate is held, read one item of a line at a time: a status or a renewal belongs to the
-# certificate in its own item. A status counts right before the name ("Studying for the …"), or at the end of the item when
-# what stands between reads as part of the certificate's title ("… Architect - Associate (exam scheduled 2027)", not
-# "… architect who delivered it as planned"). A heading such as "Certifications in progress" covers what is below it.
-# shortcut: a status on another line, and a past "valid until" date, are not read.
+# certificate in its own item. A status counts right before the name ("Studying for the …"), or after it when only dates and
+# other statuses follow ("… - exam scheduled on 03/20/2027", not "… scheduled backups") or when it opens a bracket.
+# Letter case means nothing. A heading such as "Certifications in progress" covers what is below it, up to the next heading.
+# shortcut: a status on another line, and a past "valid until" date, are not read. A sentence about work that ends in a
+# status ("… before the contract expired") reads as the certificate's.
 _UNHELD = r"(?:expired|lapsed|scheduled|booked|pending|planned|expected|in\s+progress|under\s*way|preparing|studying|pursuing)"
 _UNHELD_BEFORE = re.compile(rf"\b(?:{_UNHELD}|working\s+(?:towards?|on))(?:\s*:|\s+(?:for|to\s+(?:take|sit|earn|obtain)))?"
                             r"(?:\s+(?:the|my|an?))?\s*$", re.I)
-_UNHELD_AFTER = re.compile(rf"(?:\b{_UNHELD}|\bnot\s+yet(?:\s+\w+)?)(?:\s+(?:for|on|in|by))?"
-                           r"(?:\s+\d{1,2}(?:st|nd|rd|th)?(?=\s+[a-z]))?(?:\s+[a-z]{3,9}\.?)?(?:\s*\d{1,2}[/.-])?(?:\s*(?:19|20)\d{2})?"
-                           r"(?:\s+(?:(?:last|next)\s+(?:week|month|year)|\w+\s+(?:years?|months?)\s+ago))?[\s).\]]*$", re.I)
-_UNHELD_BRACKET = re.compile(rf"[(\[]\s*{_UNHELD}\b", re.I)          # "… (lapsed, not renewing)": whatever follows
-# Besides capitalised words, what a certificate's title or its status is written with.
-_TITLE_FILLER = set("""exam certification certificate credential license licence level associate professional specialty foundational
-practitioner solution solutions architect developer engineer administrator sysops devops cloud security status is was has have had been
-now currently issued earned awarded obtained valid until since then and""".split())
+_STATUS = re.compile(rf"\b(?:{_UNHELD}|not\s+yet(?:\s+\w+)?)\b", re.I)
+# "as planned" says how work went, and "renewal pending" is about the renewal of a certificate that is held.
+_NOT_A_STATUS = re.compile(r"\b(?:as\s+(?:\w+\s+)?(?:planned|scheduled|expected)|renewal\s+(?:is\s+|exam\s+)?(?:planned|scheduled|pending))$", re.I)
+# The words a date is written with after a status; numbers and punctuation need none.
+_DATE_WORDS = set("""a an the and or for on in by at of from since until now currently yet exam renewal completion date last next this
+early mid late end spring summer autumn fall winter week weeks month months year years ago one two three four five six few couple
+january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct
+nov dec""".split())
 _RENEWED = re.compile(r"\b(?:renewed|re-?certified)\b", re.I)
 _MONTHS = r"(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
 # Where one item of a line ends: not where the next words are a date or a status, which go on about the same certificate.
@@ -161,6 +162,10 @@ _UNHELD_HEADING = re.compile(rf"\W*(?:{_UNHELD}\W+)?(?:(?:professional\s+)?(?:ce
                              rf"\W*(?:and\W+)?)+(?:{_UNHELD})?\W*", re.I)
 
 
+# Any other heading for certificates ("Earned Certifications") ends the part that is not held.
+_CERTIFICATES_HEADING = re.compile(r"(?:[\w&/-]+\s+){0,4}(?:certifications|certificates|licen[cs]es|credentials)(?:\s+[\w&/-]+){0,2}\s*:?", re.I)
+
+
 def _stated(text: str) -> str:
     """The resume without what stands under a heading for certificates that are not held."""
     lines = unwrap(text).split("\n")
@@ -168,11 +173,19 @@ def _stated(text: str) -> str:
     for line, kind in zip(lines, section_kinds(lines)):
         if _UNHELD_HEADING.fullmatch(line) and re.search(_UNHELD, line, re.I):
             skip = True
-        elif kind:
+        elif kind or _CERTIFICATES_HEADING.fullmatch(line.strip()) and not _STATUS.search(line):
             skip = False
         if not skip:
             kept.append(line)
     return "\n".join(kept)
+
+
+def _status_after(after: str) -> bool:
+    """Does the rest of the certificate's item, after its name, give it a status: one that opens a bracket or ends the item?"""
+    return any(not _NOT_A_STATUS.search(after[:status.end()])
+               and (after[:status.start()].rstrip().endswith(("(", "["))
+                    or all(word in _DATE_WORDS for word in re.findall(r"\b[a-z]+\b", _STATUS.sub(" ", after[status.end():]).lower())))
+               for status in _STATUS.finditer(after))
 
 
 def _unheld(text: str, m: "re.Match") -> bool:
@@ -187,10 +200,7 @@ def _unheld(text: str, m: "re.Match") -> bool:
             break
     if _RENEWED.search(text, start, end):
         return False
-    after = text[m.end():end]
-    status = _UNHELD_BRACKET.search(after) or _UNHELD_AFTER.search(after)
-    titled = status and all(w[0].isupper() or w.lower() in _TITLE_FILLER for w in re.findall(r"[^\W\d_]+", after[:status.start()]))
-    return bool(titled or _UNHELD_BEFORE.search(text[start:m.start()]))
+    return bool(_status_after(text[m.end():end]) or _UNHELD_BEFORE.search(text[start:m.start()]))
 
 
 def _held(text: str, aliases: List[str]) -> Optional["re.Match"]:

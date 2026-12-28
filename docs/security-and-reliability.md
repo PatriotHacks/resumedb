@@ -178,8 +178,10 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
   "AWS Certified". Elsewhere in a resume those words are a job title.
 - A certificate that its own item of a line calls expired, lapsed, scheduled, booked, expected, planned, in progress or being studied for earns
   nothing, and neither does one under a heading such as "Certifications in progress". A renewal counts only for the certificate in the same item.
-  A status after the name counts when the words between read as part of the title: capitalised words and words such as "exam" or "associate".
-  A status on another line, a past "expires" or "valid until" date and other wordings are not read.
+  Letter case makes no difference. A status after the name counts when it opens a bracket or only a date or other statuses follow it in that item.
+  "As planned", "as scheduled", "as expected" and a planned or pending renewal do not count. A heading for pending certificates ends at the next heading, such as "Earned Certifications".
+  A status on another line, a past "expires" or "valid until" date and other wordings are not read, and a sentence about work that ends in one
+  of these words ("… before the contract expired") is read as the certificate's status.
 - An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
   labelled so.
 

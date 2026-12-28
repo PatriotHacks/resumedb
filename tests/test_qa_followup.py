@@ -279,3 +279,28 @@ def test_a_name_is_removed_however_the_break_was_lost(name, written):
 def test_ordinary_words_stay(word):
     text = f"Python developer\nWorked with {word} daily"
     assert word.split("-")[0] in build_profile(Resume("Bolt Ng" if word == "bolin" else "Zed Lin", text)).text
+
+
+# ---- One rule, whatever the case of the letters -------------------------------------------------------------------
+
+@pytest.mark.parametrize("case", [str, str.lower, str.upper, str.title])
+@pytest.mark.parametrize("line, met", [
+    ("AWS Certified architect who delivered the cloud service rollout as planned", 1),
+    ("AWS Certified engineer whose work finished as originally scheduled", 1),
+    ("AWS Certified engineer running scheduled backups", 1),
+    ("AWS Certified Cloud Practitioner exam scheduled on 03/20/2027", 0),
+    ("AWS Certified Developer (Professional, in progress, exam scheduled)", 0),
+    ("AWS Certified Machine Learning Specialty expected Q3 2027", 0),
+    ("AWS Certified Developer, expired in summer 2023", 0),
+    ("AWS Certified Developer (expired) - see appendix", 0), ("AWS Certified Developer (lapsed - not renewing)", 0),
+    ("AWS Certified Developer (renewal pending)", 1), ("AWS Certified Developer - renewal exam scheduled", 1),
+    ("AWS Certified Developer (expired - renewal pending)", 0)])
+def test_the_case_of_the_letters_changes_nothing(line, met, case):
+    assert _check(build_profile(Resume("Ada Synth", f"Certifications\n{case(line)}")), AWS)[0] == met
+
+
+@pytest.mark.parametrize("heading", ["Earned Certifications", "Active Certifications", "Certifications Earned", "COMPLETED LICENCES:"])
+def test_a_later_heading_ends_the_pending_part(heading):
+    body = f"Pending Certifications\nAWS Certified Developer\n{heading}\nPMP"
+    profile = build_profile(Resume("Ada Synth", body))
+    assert _check(profile, PMP)[0] == 1 and _check(profile, AWS)[0] == 0
