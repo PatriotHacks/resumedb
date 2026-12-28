@@ -668,5 +668,8 @@ the numbers live in `app/validation.py` and file limits in `app/services/parsing
 - **The rule-based matcher** only recognises skills in its dictionary. In
   "A, B or C", only B and C are treated as alternatives; commas separate
   independent requirements.
+- **Certificates** are judged by wording, not dates. A past "valid until" date or a status on another line is not
+  read, and some sentences about work are mistaken for a status. Check the resume
+  ([details](docs/security-and-reliability.md)).
 - **The mock store** isn't safe for multiple server processes or concurrent
   production use.

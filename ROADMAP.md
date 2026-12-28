@@ -46,6 +46,11 @@ features, frameworks or dependencies. The rules are in [DESIGN.md](DESIGN.md).
 | 9A.5 | One sidebar for every role, single and bulk uploads, analytics, administration, error pages | Complete: `93136cb` to `99e5441` |
 | 9A.6 | Exact upload limits, last notes on accessibility and narrow screens, long file names, testing of all roles from end to end, guide and setup checked for the hand-over | Complete: `e642d1e` to `6fb7ea0` |
 
+### Fixes after 9A
+
+Testing with a wider set of resumes led to fixes in PDF reading, redaction, duplicate detection, experience estimates, search, large-text
+layout and the built-in matcher's reading of certificates: `b8d4650` to `9b5aeb9`.
+
 ## Upcoming
 
 - **8B: identity, permissions and storage.** Needs the decisions below.
