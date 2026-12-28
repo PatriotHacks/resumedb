@@ -304,3 +304,30 @@ def test_a_later_heading_ends_the_pending_part(heading):
     body = f"Pending Certifications\nAWS Certified Developer\n{heading}\nPMP"
     profile = build_profile(Resume("Ada Synth", body))
     assert _check(profile, PMP)[0] == 1 and _check(profile, AWS)[0] == 0
+
+
+# ---- A denied expiry and a renewal still to come leave the certificate held ----------------------------------------
+
+@pytest.mark.parametrize("case", [str, str.upper])
+@pytest.mark.parametrize("wording", [
+    "(not expired)", "(not yet expired)", "- has not expired", ", never lapsed", "(hasn't expired)", "(non-expired)",
+    "(not currently expired)", "(not expired or lapsed)", "(renewal expected in May)", "(renewal is expected 2027)",
+    "(renewal pending)", "- renewal: scheduled", "(renewal currently in progress)", "(renewal due 2027)", "(renewal exam booked)",
+    "(pending renewal)", ", expected renewal May 2027", ", due for renewal", "- exam scheduled for renewal", "(not expired; renewal planned)"])
+def test_wording_about_a_held_certificate_takes_nothing_away(wording, case):
+    assert _check(build_profile(Resume("Ada Synth", f"Certifications\n{case('AWS Certified Developer ' + wording)}")), AWS)[0] == 1
+
+
+@pytest.mark.parametrize("wording", [
+    "(expired)", "(expired, renewal pending)", "(lapsed - renewal expected in May)", "expired - pending renewal",
+    "(renewal lapsed)", "(not expired, exam scheduled)", "(not yet earned)", "exam not yet scheduled",
+    "(expected in May)"])
+def test_the_same_words_still_count_when_they_are_about_the_certificate(wording):
+    assert _check(build_profile(Resume("Ada Synth", f"Certifications\nAWS Certified Developer {wording}")), AWS)[0] == 0
+
+
+@pytest.mark.parametrize("line", ["Renewal pending: AWS Certified Developer", "AWS Certified Developer"])
+@pytest.mark.parametrize("heading", ["Certifications (not expired)", "Certifications pending renewal"])
+def test_such_a_heading_ends_the_pending_part(heading, line):
+    body = f"Pending Certifications\nScrum Master\n{heading}\n{line}"
+    assert _check(build_profile(Resume("Ada Synth", body)), AWS)[0] == 1

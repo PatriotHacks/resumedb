@@ -179,7 +179,7 @@ Tests: `tests/test_engine_contract.py`, `tests/test_engine_integration.py`, `tes
 - A certificate that its own item of a line calls expired, lapsed, scheduled, booked, expected, planned, in progress or being studied for earns
   nothing, and neither does one under a heading such as "Certifications in progress". A renewal counts only for the certificate in the same item.
   Letter case makes no difference. A status after the name counts when it opens a bracket or only a date or other statuses follow it in that item.
-  "As planned", "as scheduled", "as expected" and a planned or pending renewal do not count. A heading for pending certificates ends at the next heading, such as "Earned Certifications".
+  "Not expired", "has not yet lapsed", a renewal that is expected, pending or booked, and "as planned", "as scheduled" or "as expected" do not count. A heading for pending certificates ends at the next heading, such as "Earned Certifications".
   A status on another line, a past "expires" or "valid until" date and other wordings are not read, and a sentence about work that ends in one
   of these words ("… before the contract expired") is read as the certificate's status.
 - An AI assessment counts only if it is complete, with known ids and finite numbers. Other candidates are scored by the rules and
